@@ -44,6 +44,10 @@ final class TechnicalRoomScanCoordinator: NSObject, @preconcurrency ARSessionDel
     }
     func flushAndWait() async { await persistenceTask?.value; flushIncremental(force:true); await persistenceTask?.value }
 
+    // Renderer lifetime follows the survey, not SwiftUI's representable host.
+    // Recreated hosts must not display an idle ARView beside the active session.
+    @ObservationIgnored private(set) lazy var captureViewport = ARView(frame:.zero,cameraMode:.ar,automaticallyConfigureSession:false)
+    @ObservationIgnored let previewAnchor = AnchorEntity(world:SIMD3<Float>.zero)
     private(set) var session = ARSession()
     /// Bind the renderer's native session before any world coordinates exist.
     /// Never exchange sessions underneath a running or previously tracked survey.

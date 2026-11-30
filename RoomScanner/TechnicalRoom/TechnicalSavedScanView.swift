@@ -53,6 +53,46 @@ struct TechnicalSavedScanView: View {
     @State private var renderError: String?
 
     var body: some View {
+        scanContent
+        .accessibilityIdentifier("technical.savedScanViewer")
+        .sheet(item:$photoPanel) { photo in
+            SurveyPhotoGallery(photos:SurveyPhotoStore.images(technical:package),initial:photo.id) {
+                flyTo = $0.photo; resetID = UUID()
+            }
+        }
+
+        .onChange(of: package.recognition) { _,_ in resetID = UUID() }
+        .onChange(of: selectedSuggestion) { _,_ in resetID = UUID() }
+        .onChange(of: appearance) { _,_ in resetID = UUID() }
+        .task(id:(noteReference?.id ?? package.manifest.id.uuidString)+notesRoot.path) {
+            await loadVoiceNotes()
+        }
+        .sheet(item:$selectedVoice) { note in VoiceNotePlayerSheet(note:note,root:notesRoot) }
+        .onChange(of:showPins) { _,_ in resetID = UUID() }
+        .onChange(of: showAudio) { _,_ in resetID = UUID() }
+        .onChange(of: voiceNotes) { _,_ in resetID = UUID() }
+        .onChange(of: showPhotos) { _,_ in resetID = UUID() }
+        .onChange(of: showRoomSurfaces) { _,_ in renderError = nil; resetID = UUID() }
+        .onChange(of: showCeiling) { _,_ in renderError = nil; resetID = UUID() }
+        .studioPresentation(isPresented: $expanded) {
+            TechnicalSavedScanView(package: package,noteReference:noteReference,notesRoot:notesRoot, immersive: true, closeImmersive: { expanded = false }, selectedSuggestion: selectedSuggestion, onPhotoLink: onPhotoLink)
+        }
+        .studioPresentation(item: $fullPhoto) { photo in
+            TechnicalSurveyPhotoView(photo: photo,number: surveyPhotos.firstIndex(where: { $0.id == photo.id }).map { $0 + 1 },persistLink: onPhotoLink)
+        }
+    }
+
+    private func loadVoiceNotes() async {
+        let reference = noteReference ?? ProjectReference(kind:.technicalRoom,itemID:package.manifest.id,library:"local")
+        let root = notesRoot, survey = package
+        let loaded:[ARNote] = (try? await BackgroundWork.run {
+            let notes = try ScanVoiceNoteLibrary.notes(for:reference,root:root)
+            return TechnicalMarkerSurface.registered(notes,package:survey,studio:false)
+        }) ?? []
+        guard !Task.isCancelled else { return }; voiceNotes = loaded
+    }
+
+    private var scanContent: some View {
         VStack(spacing: 0) {
             if let snapshot = TechnicalSavedMeshGeometry.latest(in: package.journal.meshes) {
                 meshViewport(snapshot)
@@ -101,6 +141,11 @@ struct TechnicalSavedScanView: View {
                     Button { selectedVoice = note } label: { Label(note.title ?? AppLanguage.text("Voice note"),systemImage:"mic.circle.fill") }.buttonStyle(.bordered)
                 } }.padding(8) }
             }
+            photoControls
+        }
+    }
+
+    @ViewBuilder private var photoControls: some View {
             if showPhotos {
                 ScrollView(.horizontal) {
                     HStack {
@@ -123,40 +168,6 @@ struct TechnicalSavedScanView: View {
                     }.buttonStyle(.plain)
                 }
             }
-        }
-        .accessibilityIdentifier("technical.savedScanViewer")
-        .sheet(item:$photoPanel) { photo in
-            SurveyPhotoGallery(photos:SurveyPhotoStore.images(technical:package),initial:photo.id) {
-                flyTo = $0.photo; resetID = UUID()
-            }
-        }
-
-        .onChange(of: package.recognition) { _,_ in resetID = UUID() }
-        .onChange(of: selectedSuggestion) { _,_ in resetID = UUID() }
-        .onChange(of: appearance) { _,_ in resetID = UUID() }
-        .task(id:(noteReference?.id ?? package.manifest.id.uuidString)+notesRoot.path) {
-            let reference = noteReference ?? ProjectReference(kind:.technicalRoom,itemID:package.manifest.id,library:"local")
-            let root = notesRoot
-            let survey = package
-            let loaded = (try? await BackgroundWork.run {
-                let notes = try ScanVoiceNoteLibrary.notes(for: reference, root: root)
-                return TechnicalMarkerSurface.registered(notes, package: survey, studio: false)
-            }) ?? []
-            guard !Task.isCancelled else { return }; voiceNotes = loaded
-        }
-        .sheet(item:$selectedVoice) { note in VoiceNotePlayerSheet(note:note,root:notesRoot) }
-        .onChange(of:showPins) { _,_ in resetID = UUID() }
-        .onChange(of: showAudio) { _,_ in resetID = UUID() }
-        .onChange(of: voiceNotes) { _,_ in resetID = UUID() }
-        .onChange(of: showPhotos) { _,_ in resetID = UUID() }
-        .onChange(of: showRoomSurfaces) { _,_ in renderError = nil; resetID = UUID() }
-        .onChange(of: showCeiling) { _,_ in renderError = nil; resetID = UUID() }
-        .studioPresentation(isPresented: $expanded) {
-            TechnicalSavedScanView(package: package,noteReference:noteReference,notesRoot:notesRoot, immersive: true, closeImmersive: { expanded = false }, selectedSuggestion: selectedSuggestion, onPhotoLink: onPhotoLink)
-        }
-        .studioPresentation(item: $fullPhoto) { photo in
-            TechnicalSurveyPhotoView(photo: photo,number: surveyPhotos.firstIndex(where: { $0.id == photo.id }).map { $0 + 1 },persistLink: onPhotoLink)
-        }
     }
 
     private func meshViewport(_ snapshot: TechnicalMeshSnapshot) -> some View {

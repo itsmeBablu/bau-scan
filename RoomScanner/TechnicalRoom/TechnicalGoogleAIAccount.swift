@@ -19,6 +19,7 @@ final class TechnicalGoogleAIAccount {
     var error: String?
     var signedIn: Bool { email != nil }
     static var configured: Bool {
+        guard !BuildDistribution.isAppStore else { return false }
         let bundle = Bundle.main
         guard let client = bundle.object(forInfoDictionaryKey: "GIDClientID") as? String,
               let server = bundle.object(forInfoDictionaryKey: "GIDServerClientID") as? String,
@@ -209,20 +210,23 @@ struct GoogleAccountSettingsView: View {
     }
 }
 
-/// Consent is explicit; enabling AI alone never sends a photo. Review confirms each upload.
+/// Visible placeholder. Scanning stays offline while this integration is unavailable.
 struct GoogleAIConsentToggle: View {
     @AppStorage("technical.googleAI.enabled") private var enabled = false
-    @AppStorage("renovation.aiConsentVersion") private var consentVersion = 0
-    @State private var consent = false
     var body: some View {
-        Toggle("Google AI mode",isOn:Binding(get:{ enabled },set:{ value in if value { consent = true } else { enabled = false } }))
-            .confirmationDialog("Enable optional Google AI?",isPresented:$consent,titleVisibility:.visible) {
-                Button("Enable Google AI") { consentVersion = 1; enabled = true }
-                Button("Cancel",role:.cancel) {}
-            } message: {
-                Text("Only images you select and confirm in review are sent to your configured service and its AI provider. They may show private rooms, people or labels. Google sign-in identifies your account. Depth stays local. Provider retention depends on your service configuration. You can switch AI off at any time; scans still work offline.")
+        Toggle(isOn:.constant(false)) {
+            ViewThatFits(in:.horizontal) {
+                HStack(spacing:DS.Spacing.s) {
+                    Text("Google AI mode")
+                    Text("Coming soon").dsBadge().fixedSize()
+                }
+                VStack(alignment:.leading,spacing:DS.Spacing.xs) {
+                    Text("Google AI mode")
+                    Text("Coming soon").dsBadge().fixedSize()
+                }
             }
-            .onAppear { if enabled && consentVersion < 1 { enabled = false } }
+        }.disabled(true)
+            .onAppear { enabled = false }
     }
 }
 

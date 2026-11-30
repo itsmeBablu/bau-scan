@@ -7,6 +7,14 @@ actor AudioWaveformCache {
     static let shared = AudioWaveformCache()
     private var values: [String:[Double]] = [:]
     private var order: [String] = []
+    /// Serialize preview reads/decoding so a list never holds many full clips
+    /// at once. This does not allocate a player or take audio-session ownership.
+    func peaks(for note:ARNote,root:URL) throws -> [Double] {
+        try Task.checkCancellation()
+        let data = try ARNoteStore.audio(for:note,root:root)
+        try Task.checkCancellation()
+        return try peaks(for:data)
+    }
     func peaks(for data:Data) throws -> [Double] {
         let key = SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined()
         if let cached = values[key] { return cached }

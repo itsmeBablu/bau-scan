@@ -348,12 +348,7 @@ final class RoomStore {
         var rebuilt = try HouseBuilder().build(from: structure, name: record.name)
         rebuilt.id = stored.id
         if record.schemaVersion >= FloorPlan.schemaVersion {
-            let storedNames = Dictionary(stored.allRooms.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
-            for s in rebuilt.stories.indices {
-                for r in rebuilt.stories[s].rooms.indices {
-                    if let n = storedNames[rebuilt.stories[s].rooms[r].id] { rebuilt.stories[s].rooms[r].name = n }
-                }
-            }
+            rebuilt = HouseBuilder.retainingRoomIdentity(rebuilt,from:stored)
         }
         var updated = HouseRecord(house: rebuilt, createdAt: record.createdAt)
         updated.incomplete = record.incomplete

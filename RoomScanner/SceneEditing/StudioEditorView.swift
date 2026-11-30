@@ -54,14 +54,18 @@ struct StudioProjectView: View {
                 let url = SceneEditStore.url(root: storageRoot,source: seed.source,id: seed.sourceID)
                 let document = try await Task.detached { () throws -> SceneEditDocument in
                     var value = try SceneEditStore.read(url,source: seed.source,id: seed.sourceID) ?? seed
-                    if value.floorRegions == nil {
+                    if value.source != .technical {
                         let location = StorageLocation(kind: .local,documentsURL: storageRoot)
                         if value.source == .house {
                             let package = location.housesURL.appendingPathComponent(value.sourceID.uuidString).appendingPathExtension(FileLayout.housePackageExtension)
-                            value.recoverFloorRegions(scans: (try? HousePackage.readStructure(from: package))?.rooms ?? [])
+                            let scans = (try? HousePackage.readStructure(from: package))?.rooms ?? []
+                            value.recoverFloorRegions(scans:scans)
+                            value.recoverObjectElevations(scans:scans)
                         } else if value.source == .room {
                             let package = location.roomsURL.appendingPathComponent(value.sourceID.uuidString).appendingPathExtension(FileLayout.packageExtension)
-                            value.recoverFloorRegions(scans: (try? RoomPackage.readScan(from: package)).map { [$0] } ?? [])
+                            let scans = (try? RoomPackage.readScan(from: package)).map { [$0] } ?? []
+                            value.recoverFloorRegions(scans:scans)
+                            value.recoverObjectElevations(scans:scans)
                         }
                     }
                     return value
@@ -73,6 +77,9 @@ struct StudioProjectView: View {
 }
 
 struct StudioEditorView: View {
+    @State private var modelTransparency = 0.0
+    @State private var showVisualStyle = false
+    @State private var visualStyle = StudioVisualStyle.realistic
     var notes:[ARNote] = []
     var notesRoot:URL = ScanVoiceNoteLibrary.root
     @State private var selectedNote:ARNote?
@@ -114,12 +121,12 @@ struct StudioEditorView: View {
     @State private var exportProgress = 0.0
     @State private var importing = false
     @State private var equipmentEditor: SceneEditObject?
-    @State private var confirmClose = false
     @State private var confirmRestore = false
     @FocusState private var viewportFocused: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.locale) private var locale
+    @Environment(\.colorScheme) private var colorScheme
     init(document: SceneEditDocument,storageURL: URL,photos: [SurveyPhotoImage] = [],notes:[ARNote] = [],notesRoot:URL = ScanVoiceNoteLibrary.root) {
         self.notes = notes; self.notesRoot = notesRoot
         self.photos = photos
@@ -128,7 +135,24 @@ struct StudioEditorView: View {
         _story = State(initialValue: document.shell.stories.first?.index ?? 0)
     }
     var body:some View {
-        baseEditor
+        StudioViewSection { interactionEditor }
+        .interactiveDismissDisabled(session.dirty || busy)
+        .confirmationDialog("Restore design from scan?",isPresented:$confirmRestore,titleVisibility:.visible) {
+            Button("Restore from scan",role:.destructive) { restoreFromScan() }
+            Button("Cancel",role:.cancel) {}
+        } message: { Text("Replace design edits with the original saved scan. You can undo this change. Save to update the existing design.") }
+        .sheet(isPresented: $showAppearance) { StudioViewSection { appearance } }
+        .sheet(isPresented: $showModelLibrary) { StudioViewSection { modelLibrary } }
+        #if os(macOS)
+        .sheet(item: $equipmentEditor) { item in StudioViewSection { equipmentSheet(item) } }
+        #endif
+        .alert("Studio",isPresented: Binding(get: { error != nil },set: { if !$0 { error = nil } })) { Button("OK") { error = nil } } message: { Text(error ?? "") }
+        .modifier(StudioExportPresentation(exporting:$exporting,document:exportFile,type:exportType,name:exportName,error:$error))
+        .fileImporter(isPresented: $importing,allowedContentTypes: [.json]) { result in importProject(result) }
+    }
+
+    private var mediaEditor:some View {
+        StudioViewSection { baseEditor }
 
         #if os(macOS)
         .toolbar { selectionToolbar }
@@ -138,14 +162,45 @@ struct StudioEditorView: View {
         #endif
         .sheet(item:$selectedNote) { note in VoiceNotePlayerSheet(note:note,root:notesRoot,displayTitle:VoiceNoteDisplayName.title(note,summary:ProjectScanSummary(house:session.document.shell),locale:locale),onSave:savedDisplayedNote) }
         .onChange(of:notes) { _,_ in refreshNoteVisibility() }
+        .sheet(isPresented:$showVisualStyle) {
+            NavigationStack {
+                Form {
+                    Picker("Visual style",selection:$visualStyle) {
+                        ForEach(StudioVisualStyle.allCases,id:\.self) { Text(LocalizedStringKey($0.rawValue)).tag($0) }
+                    }
+                    LabeledContent("Transparency",value:"\(Int(modelTransparency*100))%")
+                    Slider(value:$modelTransparency,in:0...0.9,step:0.05) { Text("Transparency") }
+                }.navigationTitle("Visual style")
+                    .toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done") { showVisualStyle = false } } }
+            }
+            #if os(iOS)
+            .presentationDetents([.medium])
+            #endif
+        }
+    }
+
+    private var preferenceEditor:some View {
+        StudioViewSection { mediaEditor }
+        .onChange(of:colorScheme) { _,scheme in controller.darkAppearance = scheme == .dark }
+        .onChange(of:modelTransparency) { _,value in controller.modelOpacity = 1-value }
+        .onChange(of:visualStyle) { _,value in controller.visualStyle = value }
         .onChange(of:showPins) { _,_ in refreshNoteVisibility() }
         .onChange(of:showNotes) { _,_ in refreshNoteVisibility() }
         .onChange(of:showPhotos) { _,value in controller.setPhotos(value ? photos : []) }
         .onChange(of:photos) { _,value in controller.setPhotos(showPhotos ? value : []) }
         .onChange(of:selectedPhoto?.id) { _,id in controller.selectPhotoMarker(id) }
+    }
+
+    private var lifecycleEditor:some View {
+        StudioViewSection { preferenceEditor }
         .onAppear { configureInteraction() }
         .onDisappear(perform:releaseInteraction)
-        .sheet(isPresented: Binding(get: { showEngineering && !inspectorPresentedModally },set: { showEngineering = $0 })) { StudioEngineeringView(session: session) }
+        .task(id:session.document) { await autosaveAfterDelay() }
+        .sheet(isPresented: engineeringPresented) { StudioEngineeringView(session: session) }
+    }
+
+    private var interactionEditor:some View {
+        StudioViewSection { lifecycleEditor }
         .onChange(of: story) { _,_ in session.select(nil,multiple:false) }
         .onChange(of: session.selectedIDs) { _,ids in
             controller.selectedIDs = ids
@@ -162,29 +217,22 @@ struct StudioEditorView: View {
             session.selectedIDs.formIntersection(Set(ids))
             if let selected = session.selectedID,!ids.contains(selected) { session.selectedID = nil }
         }
-        .interactiveDismissDisabled(session.dirty || busy)
-        .confirmationDialog("Save this design before closing?",isPresented: $confirmClose,titleVisibility: .visible) {
-            Button("Save and close") { save(close: true) }
-            Button("Discard unsaved edits",role: .destructive) { dismiss() }
-        }
-        .confirmationDialog("Restore design from scan?",isPresented:$confirmRestore,titleVisibility:.visible) {
-            Button("Restore from scan",role:.destructive) { restoreFromScan() }
-            Button("Cancel",role:.cancel) {}
-        } message: { Text("Replace design edits with the original saved scan. You can undo this change. Save to update the existing design.") }
-        .sheet(isPresented: $showAppearance) { appearance }
-        .sheet(isPresented: $showModelLibrary) { modelLibrary }
-        #if os(macOS)
-        .sheet(item: $equipmentEditor) { item in equipmentSheet(item) }
-        #endif
-        .alert("Studio",isPresented: Binding(get: { error != nil },set: { if !$0 { error = nil } })) { Button("OK") { error = nil } } message: { Text(error ?? "") }
-        .modifier(StudioExportPresentation(exporting:$exporting,document:exportFile,type:exportType,name:exportName,error:$error))
-        .fileImporter(isPresented: $importing,allowedContentTypes: [.json]) { result in importProject(result) }
     }
 
+    private func autosaveAfterDelay() async {
+        do {
+            try await Task.sleep(for:.milliseconds(900))
+            guard !Task.isCancelled,!busy,session.dirty else { return }
+            try await persistDesign()
+        } catch is CancellationError {} catch { self.error = error.localizedDescription }
+    }
+    private var engineeringPresented:Binding<Bool> {
+        Binding(get:{ showEngineering && !inspectorPresentedModally },set:{ showEngineering = $0 })
+    }
     private func refreshNoteVisibility() { controller.setNotes(notes.filter { $0.audioFileName == nil ? showPins : showNotes }) }
 
     private var baseEditor:some View {
-        editorLayout
+        StudioViewSection { editorLayout }
         .disabled(busy).allowsHitTesting(!busy)
         .overlay {
             if exportTask != nil {
@@ -225,6 +273,7 @@ struct StudioEditorView: View {
     }
     private func releaseInteraction() {
         exportTask?.cancel()
+        session.onSave = nil; session.selectAllOnFloor = nil
         controller.onSelect = nil; controller.onMove = nil; controller.onRotate = nil
         controller.onPhoto = nil; controller.onNote = nil
     }
@@ -254,6 +303,7 @@ struct StudioEditorView: View {
         session.selectedIDs = Set(session.document.presentationObjects.filter { $0.story == story }.map(\.id))
     }
     private func configureInteraction() {
+            controller.darkAppearance = colorScheme == .dark
             hasSaved = FileManager.default.fileExists(atPath: storageURL.path)
             session.onSave = { save() }
             session.selectAllOnFloor = {
@@ -383,10 +433,10 @@ struct StudioEditorView: View {
                 }
             }
             HStack {
-                Text(busy ? "Working…" : status.isEmpty ? rotating ? "Drag the rotation ring. Changes are design edits." : moving ? "Drag an object to move it. Changes are design edits." : "Tap furniture to select · drag to orbit · pinch to zoom" : status)
+                Text(AppLanguage.text(busy ? "Working…" : status.isEmpty ? rotating ? "Drag the rotation ring. Changes are design edits." : moving ? "Drag an object to move it. Changes are design edits." : "Tap furniture to select · drag to orbit · pinch to zoom" : status))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 Spacer()
-                Text(session.dirty || !hasSaved ? "Unsaved design" : "Design saved").font(.caption).foregroundStyle(.secondary)
+                Text(AppLanguage.text(session.dirty || !hasSaved ? "Unsaved design" : "Design saved")).font(.caption).foregroundStyle(.secondary)
             }.padding(10)
         }
         #endif
@@ -431,8 +481,8 @@ struct StudioEditorView: View {
         VStack(alignment: .leading,spacing:DS.Spacing.s) {
             if textSize.isAccessibilitySize || canvasWidth < 350 { phoneDocumentLabel }
             HStack(spacing:DS.Spacing.s) {
-                Button { requestClose() } label: { Image(systemName:"xmark").frame(width:DS.Size.minimumTouchTarget,height:DS.Size.minimumTouchTarget) }
-                    .accessibilityLabel("Close Studio").dsMaterial(in:Circle())
+                Button { requestClose() } label: { Image(systemName:"chevron.left").frame(width:DS.Size.minimumTouchTarget,height:DS.Size.minimumTouchTarget) }
+                    .accessibilityLabel("Back").dsMaterial(in:Circle())
                 if !textSize.isAccessibilitySize && canvasWidth >= 350 { phoneDocumentLabel }
                 Spacer(minLength:0)
                 HStack(spacing:0) {
@@ -450,10 +500,11 @@ struct StudioEditorView: View {
     private var phoneDocumentLabel:some View {
         VStack(alignment:.leading,spacing:DS.Spacing.xs) {
             Text(session.document.title).font(.headline)
-            Text(session.dirty || !hasSaved ? "Unsaved design" : "Design saved").font(.caption).foregroundStyle(.secondary)
+            Text(AppLanguage.text(session.dirty || !hasSaved ? "Unsaved design" : "Design saved")).font(.caption).foregroundStyle(.secondary)
         }.lineLimit(1).padding(.horizontal,DS.Spacing.m).padding(.vertical,DS.Spacing.s).dsMaterial(in:Capsule())
     }
-    @ViewBuilder private var phoneDock: some View {
+    private var phoneDock:some View { StudioViewSection { phoneDockContent } }
+    @ViewBuilder private var phoneDockContent: some View {
         if textSize.isAccessibilitySize {
             ScrollView(.horizontal) {
                 HStack(spacing: 8) { phoneDockActions }.frame(minWidth: 660).padding(.horizontal,8).padding(.vertical,6)
@@ -480,7 +531,7 @@ struct StudioEditorView: View {
             HStack {
                 VStack(alignment: .leading,spacing: 3) {
                     Text(item.name).font(.subheadline.bold())
-                    if rotating { Text(snapping ? "Drag the ring to rotate · snapping uses 15° steps" : "Drag the ring to rotate").font(.caption).foregroundStyle(.secondary) }
+                    if rotating { Text(AppLanguage.text(snapping ? "Drag the ring to rotate · snapping uses 15° steps" : "Drag the ring to rotate")).font(.caption).foregroundStyle(.secondary) }
                     else if moving { Text("Drag X / Y / Z arrows or drag the object across the floor").font(.caption).foregroundStyle(.secondary) }
                     Text("\(item.size.x,specifier: "%.2f") × \(item.size.y,specifier: "%.2f") × \(item.size.z,specifier: "%.2f") m").font(.caption).monospacedDigit()
                 }
@@ -502,6 +553,7 @@ struct StudioEditorView: View {
         Button { rotating.toggle(); moving = false } label: { dockLabel("Rotate",icon:"arrow.triangle.2.circlepath",active:rotating) }
             .disabled(showPlan || multipleSelection)
         Button { selectedPhoto = nil; showInspector.toggle() } label: { dockLabel("Edit",icon: "slider.horizontal.3",active: showInspector) }
+        Button { showVisualStyle = true } label: { dockLabel("Visual style",icon:"paintpalette",active:visualStyle != .realistic) }
         Menu { designActions } label: { dockLabel("More",icon: "ellipsis",active: showPlan || showEngineering) }
     }
     private var interaction: Binding<String> {
@@ -533,12 +585,15 @@ struct StudioEditorView: View {
             var updated = item; updated.technicalData = data; try session.update(updated)
         }
     }
-    private func requestClose() { if session.dirty { confirmClose = true } else { dismiss() } }
+    private func requestClose() {
+        guard !busy else { return }
+        if session.dirty || !hasSaved { save(close:true) } else { dismiss() }
+    }
     private var saveButton: some View { Button("Save") { save() }.disabled(busy || (!session.dirty && hasSaved)) }
     private var undoButton: some View { Button { session.undo() } label: { Label("Undo",systemImage: "arrow.uturn.backward") }.disabled(session.undoStack.isEmpty || busy) }
     private var catalogue: [SceneFurniture] {
         if session.document.source == .technical { return [.pipe,.roundDuct,.rectangularDuct,.boiler,.tank,.radiator,.pump,.manifold,.electricalPanel,.box,.cylinder] }
-        return [.sofa,.bed,.chair,.table,.television,.cabinet,.refrigerator,.stove,.sink,.toilet,.bathtub,.shower,.washer,.desk,.officeChair,.conferenceTable,.computer,.monitor,.bookshelf,.whiteboard,.radiator,.box,.cylinder]
+        return [.sofa,.bed,.chair,.table,.television,.cabinet,.refrigerator,.stove,.sink,.toilet,.bathtub,.shower,.washer,.desk,.officeChair,.conferenceTable,.computer,.monitor,.bookshelf,.whiteboard,.radiator,.box,.cylinder,.car,.plant,.stairs]
     }
     private var filteredCatalogue: [SceneFurniture] {
         catalogue.filter { family in
@@ -557,11 +612,12 @@ struct StudioEditorView: View {
             }
         }
     }
-    private var modelMenu: some View { ForEach(catalogue) { family in Button(family.title) { add(family) } }.disabled(session.document.objects.count >= 500) }
+    private var modelMenu:some View { StudioModelMenu(catalogue:catalogue,disabled:session.document.objects.count >= 500,onAdd:add) }
     private var designOptions: some View {
         Menu { designActions } label: { Label("Design options",systemImage:DS.Symbol.options) }.disabled(busy)
     }
-    @ViewBuilder private var designActions: some View {
+    private var designActions:some View { StudioViewSection { designActionContent } }
+    @ViewBuilder private var designActionContent: some View {
                     Button { confirmRestore = true } label: { Label("Restore from scan",systemImage:DS.Symbol.restoreScan) }
                     undoButton
                     Button("Redo") { session.redo() }.disabled(session.redoStack.isEmpty)
@@ -576,7 +632,7 @@ struct StudioEditorView: View {
                     Toggle("Photos",isOn:$showPhotos)
                     Toggle("Voice notes",isOn:$showNotes)
                     Toggle("Pins",isOn:$showPins)
-                    Button(showPlan ? "Show 3D" : "Show 2D plan") { showPlan.toggle() }
+                    Button(AppLanguage.text(showPlan ? "Show 3D" : "Show 2D plan")) { showPlan.toggle() }
                     Button("Reset camera") { reset += 1 }
                     Toggle("3D dimensions",isOn: $showDimensions)
                     if session.document.shell.stories.count > 1 {
@@ -599,7 +655,7 @@ struct StudioEditorView: View {
                     Button("Import design project…") { importing = true }
                     Menu("Export edited design") {
                         Button("PNG image · current view") { image() }.disabled(showPlan)
-                        ForEach(StudioExporter.Format.allCases,id: \.self) { format in Button(format == .csv ? "Engineering register · CSV" : format == .project ? "Editable project · JSON" : format == .obj ? "OBJ + materials · current floor · ZIP" : format == .usdz ? "USDZ · current floor" : format.rawValue.uppercased()) { export(format) } }
+                        ForEach(StudioExporter.Format.allCases,id: \.self) { format in Button(AppLanguage.text(format == .csv ? "Engineering register · CSV" : format == .project ? "Editable project · JSON" : format == .obj ? "OBJ + materials · current floor · ZIP" : format == .usdz ? "USDZ · current floor" : format.rawValue.uppercased())) { export(format) } }
                     }
     }
     private func dockLabel(_ title: String,icon: String,active: Bool = false) -> some View {
@@ -765,6 +821,11 @@ struct StudioEditorView: View {
                         Text("Generic equipment shapes stay within the measured envelope. Category colours are a display palette, not system identification. Captured colours restores retained camera samples. Templates never alter dimensions, routes or source evidence.").font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                Section("Visual style") {
+                    Picker("Visual style",selection:$visualStyle) {
+                        ForEach(StudioVisualStyle.allCases,id:\.self) { Text(LocalizedStringKey($0.rawValue)).tag($0) }
+                    }
+                }
                 Section("Interior") {
                   if session.document.source != .technical {
                     Picker("Style",selection: Binding(get: { session.document.interior },set: { value in perform { try session.change { $0.apply(value) } } })) {
@@ -884,7 +945,7 @@ struct StudioEditorView: View {
         busy = true; defer { busy = false }
         let document = session.document
         let committed = try await Task.detached { try SceneEditStore.write(document,to:storageURL) }.value
-        session.markSaved(committed); hasSaved = true; status = "Design saved separately from the scan."
+        session.markSaved(committed,expected:document); hasSaved = true; status = "Design saved separately from the scan."
     }
     private func image() {
         perform { exportFile = StudioFile(try controller.png()); exportType = .png; exportName = "Edited-design.png"; exporting = true }
@@ -936,7 +997,7 @@ private struct StudioObjectFields: View {
         HStack { number("Width (m)",\.size.x); number("Height / length (m)",\.size.y); number("Depth (m)",\.size.z) }
         TextField("Rotation (degrees)",value: Binding(get: { item.yaw*180 / .pi },set: { var next = item; next.yaw = $0 * .pi/180; update(next) }),format: .number)
         ColorPicker("Colour",selection: Binding(get: { Self.color(item.color) },set: { value in if let rgb = Self.rgb(value) { var next = item; next.color = rgb; next.colorSource = .user; update(next) } }),supportsOpacity: false)
-        Text(item.colorSource == .cameraSample ? "Camera-sampled base colour; material finish unverified" : item.colorSource == .user ? "Custom design colour" : "Display preset · no captured colour").font(.caption2).foregroundStyle(.secondary)
+        Text(AppLanguage.text(item.colorSource == .cameraSample ? "Camera-sampled base colour; material finish unverified" : item.colorSource == .user ? "Custom design colour" : "Display preset · no captured colour")).font(.caption2).foregroundStyle(.secondary)
         if let captured = item.capturedColor,item.colorSource != .cameraSample {
             Button("Restore captured colour") { var next = item; next.color = captured; next.colorSource = .cameraSample; update(next) }
         }
@@ -978,5 +1039,23 @@ private struct StudioExportPresentation:ViewModifier {
         content.fileExporter(isPresented:$exporting,document:document,contentType:type,defaultFilename:name) { result in
             if case .failure(let failure) = result { error = failure.localizedDescription }
         }
+    }
+}
+
+/// Store the builder rather than its constructed value. SwiftUI evaluates this
+/// child body after the parent body returns, breaking nested menu stack growth.
+struct StudioViewSection:View {
+    private let content:()->AnyView
+    init<Content:View>(@ViewBuilder content:@escaping ()->Content) {
+        self.content = { AnyView(content()) }
+    }
+    var body:some View { content() }
+}
+private struct StudioModelMenu:View {
+    let catalogue:[SceneFurniture]
+    let disabled:Bool
+    let onAdd:(SceneFurniture)->Void
+    var body:some View {
+        ForEach(catalogue) { family in Button(family.title) { onAdd(family) } }.disabled(disabled)
     }
 }

@@ -18,12 +18,11 @@ struct ProjectDetailsEditor:View {
     var body:some View {
         Form {
             if settings {
-                Section("Project defaults") {
-                    Picker("Language",selection:preferences.language.text) { Text("Use app default").tag(""); ForEach(["system","en","de"],id:\.self) { Text($0).tag($0) } }
-                    Text("Defaults apply to future scans. Existing files are not moved.").font(.caption)
-                }
                 Section("Measurement") {
-                    Picker("Units",selection:preferences.units.text) { Text("Use app default").tag(""); Text("Meters").tag("m"); Text("Millimeters").tag("mm"); Text("Both").tag("both") }
+                    Picker("Units",selection:preferences.units.text) { Text("Use app default").tag(""); Text("Meters").tag("m"); Text("Millimeters").tag("mm"); Text("Both").tag("both"); Text("Feet").tag("ft"); Text("Inches").tag("in"); Text("Feet and inches").tag("ft-in") }
+                }
+                Section {
+                    Text("Defaults apply to future scans. Existing files are not moved.").font(.caption)
                 }
                 Section("Capture defaults") {
                     Toggle("Voice notes",isOn:Binding(get:{ preferences.wrappedValue.voice ?? true },set:{ preferences.wrappedValue.voice = $0 }))
@@ -32,14 +31,17 @@ struct ProjectDetailsEditor:View {
                 Section("Export defaults") {
                     Picker("Export default",selection:preferences.exportFormat.text) { Text("Use app default").tag(""); ForEach(["pdf","dxf","json","usdzParametric"],id:\.self) { Text($0 == "usdzParametric" ? "USDZ" : $0.uppercased()).tag($0) } }
                 }
+                Section("Reports and exports") {
+                    NavigationLink("Reports and exports") { ProjectDeliverablesView(projectID:projectID) }
+                }
                 Section("Storage and recovery") {
                     Picker("Storage location",selection:preferences.storage.text) { Text("Use app default").tag(""); Text("Local").tag("local"); Text("iCloud").tag("icloud") }
                 }
                 Section {
                     Button("App settings") { appSettings = true }
+                    NavigationLink("Project data and deletion") { ProjectPrivacyView(projectID:projectID) }
                     DisclosureGroup("Advanced") {
                         VoiceDiagnosticsView()
-                        NavigationLink("Project data and deletion") { ProjectPrivacyView(projectID:projectID) }
                     }
                 }
             } else {

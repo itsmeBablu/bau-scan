@@ -5,8 +5,9 @@ import SceneKit
 /// into the original package. The bounded cache is disposable presentation data.
 struct ProjectStudioCover:View {
     let entry:ProjectLibraryEntry
+    @Environment(\.colorScheme) private var colorScheme
     @State private var image:CGImage?
-    private var key:String { entry.id+entry.root.path+entry.date.description }
+    private var key:String { entry.id+entry.root.path+entry.date.description+"|"+String(colorScheme == .dark) }
     var body:some View {
         Group {
             if let image { Image(decorative:image,scale:1).resizable().scaledToFit() }
@@ -32,7 +33,7 @@ struct ProjectStudioCover:View {
                     }
                     guard !Task.isCancelled else { return }
                     let view = SCNView(frame:CGRect(x:0,y:0,width:320,height:240))
-                    let controller = StudioSceneController(); controller.view = view
+                    let controller = StudioSceneController(); controller.view = view; controller.darkAppearance = colorScheme == .dark
                     controller.configure(document,story:document.shell.stories.first?.index ?? 0,cutaway:true,selected:nil,moving:false,reset:0)
                     let data = try controller.png(size:.init(width:400,height:300))
                     guard !Task.isCancelled else { return }

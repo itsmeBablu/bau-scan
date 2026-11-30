@@ -19,6 +19,19 @@ final class ProjectIndexTests: XCTestCase {
         XCTAssertEqual(index.projects[1].references, [reference]); XCTAssertTrue(index.projects[0].references.isEmpty)
         XCTAssertThrowsError(try index.assign(reference, to: UUID()))
     }
+    func testDiscoveredStudioDesignJoinsSourceWithoutCreatingUnsorted() throws {
+        let source = ProjectReference(kind:.house,itemID:UUID(),library:"local")
+        let project = RenovationProject(name:"Home",references:[source])
+        var index = ProjectIndex(); index.projects = [project]
+        index.reconcile([source,source.designReference])
+        XCTAssertEqual(index.projects.count,1)
+        XCTAssertEqual(Set(index.projects[0].references),Set([source,source.designReference]))
+        // A genuine orphan in another library must remain recoverable.
+        let orphan = ProjectReference(kind:.designHouse,itemID:source.itemID,library:"icloud")
+        index.reconcile([orphan]); try index.validate()
+        XCTAssertEqual(index.projects.first(where: \.isUnsorted)?.references,[orphan])
+    }
+
     func testSeparateStorePreservesExistingLibraryBytes() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

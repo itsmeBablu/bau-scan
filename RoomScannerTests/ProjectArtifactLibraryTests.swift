@@ -2,6 +2,32 @@ import XCTest
 @testable import RoomScanner
 
 final class ProjectArtifactLibraryTests:XCTestCase {
+    func testIndividualExportsStayInTheirProjectAndKeepEarlierRevisions() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        let project = UUID(),other = UUID(),source = root.appendingPathComponent("Plan.dxf")
+        let bytes = Data("CAD export".utf8); try bytes.write(to:source)
+        let destination = ProjectExportDestination(root:root,projectID:project)
+        let first = try destination.retain(source),second = try destination.retain(source)
+        XCTAssertEqual(first.resolvingSymlinksInPath(),second.resolvingSymlinksInPath())
+        let changed = Data("Updated CAD export".utf8)
+        try changed.write(to:source,options:.atomic)
+        let third = try destination.retain(source)
+        XCTAssertNotEqual(first,third)
+        XCTAssertEqual(try Data(contentsOf:third),changed)
+        try bytes.write(to:source,options:.atomic)
+        XCTAssertEqual(try Data(contentsOf:first),bytes)
+        XCTAssertEqual(try Data(contentsOf:second),bytes)
+        XCTAssertEqual(try Data(contentsOf:source),bytes)
+        XCTAssertEqual(try ProjectArtifacts.inspect(root:root,projectID:project).count,2)
+        XCTAssertTrue(try ProjectArtifacts.inspect(root:root,projectID:other).isEmpty)
+        let link = root.appendingPathComponent("Link.dxf")
+        try FileManager.default.createSymbolicLink(at:link,withDestinationURL:source)
+        XCTAssertThrowsError(try destination.retain(link))
+        XCTAssertEqual(try ProjectArtifacts.inspect(root:root,projectID:project).count,2)
+    }
+
     func testRenameAndDeleteRollBackWhenTheirIndexCannotBeRead() throws {
         for rename in [true,false] {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

@@ -170,6 +170,7 @@ import Observation
         let roots: [(String, URL)] = location.kind == .iCloud ? [("icloud",location.documentsURL),("local",local)] : [("local",local)]
         do {
             let result = try await BackgroundWork.run(priority: .userInitiated) {
+                try RetiredDemoRemoval.remove(root:local,roots:Dictionary(uniqueKeysWithValues:roots))
                 var found: [ProjectLibraryEntry] = [], warnings: [String] = []
                 for (library, root) in roots {
                     try Task.checkCancellation()
@@ -259,16 +260,28 @@ import Observation
         if index.projects.contains(where:{ $0.id == project.id }) { currentProjectID = project.id }
     }
     func assign(_ reference: ProjectReference, to id: UUID) { change { try $0.assign(reference,to:id) } }
-    func remove(_ entry:ProjectLibraryEntry,beforePublication:(@MainActor () async -> Void)? = nil) async {
+    func remove(_ entry:ProjectLibraryEntry,permanentlyDelete:Bool = false,beforePublication:(@MainActor () async -> Void)? = nil) async {
         guard ready else { error = AppLanguage.text("Wait for the project catalogue to finish loading."); return }
         let expected = index,root = catalogueRoot
         do {
-            _ = try await Task.detached(priority:.utility) { try ProjectScanRemoval.remove(entry,expected:expected,catalogueRoot:root) }.value
+            _ = try await Task.detached(priority:.utility) { try ProjectScanRemoval.remove(entry,expected:expected,catalogueRoot:root,permanentlyDelete:permanentlyDelete) }.value
             if let beforePublication { await beforePublication() }
             guard ready,root == catalogueRoot else { return }
             index = try ProjectIndexStore.read(root:root)
-            libraryEntries.removeAll { $0.reference == entry.reference }; scanSummaries.removeValue(forKey:entry.id); catalogueRevision &+= 1
-        } catch { if ready,root == catalogueRoot { self.error = error.localizedDescription } }
+            libraryEntries.removeAll { $0.reference == entry.reference || (permanentlyDelete && !entry.isDesign && $0.reference == entry.reference.designReference) }; scanSummaries.removeValue(forKey:entry.id); catalogueRevision &+= 1
+        } catch {
+            if ready,root == catalogueRoot {
+                // A post-publication purge error must not leave an already
+                // removed item visible with a stale catalogue.
+                if permanentlyDelete,let current = try? ProjectIndexStore.read(root:root),current != expected {
+                    index = current
+                    let retained = Set(current.projects.flatMap(\.references))
+                    libraryEntries.removeAll { !retained.contains($0.reference) && ($0.reference == entry.reference || $0.reference == entry.reference.designReference) }
+                    catalogueRevision &+= 1
+                }
+                self.error = error.localizedDescription
+            }
+        }
     }
     func saveDetails(_ details:ProjectDetails,projectID:UUID,expected:ProjectDetails?) throws {
         guard ready else { throw CocoaError(.fileReadUnknown) }

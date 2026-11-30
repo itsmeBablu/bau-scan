@@ -2,6 +2,7 @@ import XCTest
 import SceneKit
 import simd
 import ModelIO
+import SwiftUI
 #if os(iOS)
 import SwiftUI
 import UIKit
@@ -9,6 +10,46 @@ import UIKit
 @testable import RoomScanner
 
 final class SceneStudioTests: XCTestCase {
+    @MainActor func testStudioSectionDefersMenuConstruction() {
+        var builds = 0
+        func build() -> Text { builds += 1; return Text("Models") }
+        let section = StudioViewSection { build() }
+        XCTAssertEqual(builds,0,"A parent body must not eagerly build the nested menu tree")
+        _ = section.body
+        XCTAssertEqual(builds,1)
+    }
+
+    @MainActor func testStudioBackgroundFollowsThemeAcrossStyleChangesWithoutMovingCamera() throws {
+        let controller = StudioSceneController(),view = SCNView()
+        controller.view = view; controller.darkAppearance = true
+        controller.configure(seed(),story:0,cutaway:false,selected:nil,moving:false,reset:0)
+        let camera = controller.camera.simdTransform
+        func brightness() throws -> CGFloat {
+            let color = try XCTUnwrap(view.scene?.background.contents as? AppPlatformColor)
+            return try XCTUnwrap(color.cgColor.components?.first)
+        }
+        XCTAssertLessThan(try brightness(),0.1)
+        controller.visualStyle = .paper
+        XCTAssertLessThan(try brightness(),0.1)
+        controller.darkAppearance = false
+        XCTAssertGreaterThan(try brightness(),0.5)
+        XCTAssertEqual(controller.camera.simdTransform,camera)
+    }
+
+    #if os(iOS)
+    @MainActor func testStudioMenusCanRebuildInAHostingControllerRepeatedly() {
+        for _ in 0..<4 {
+            autoreleasepool {
+                let editor = StudioEditorView(document:seed(),storageURL:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".json"))
+                let host = UIHostingController(rootView:editor)
+                host.loadViewIfNeeded(); host.view.frame = CGRect(x:0,y:0,width:393,height:852)
+                host.view.setNeedsLayout(); host.view.layoutIfNeeded()
+                XCTAssertNotNil(host.view)
+            }
+        }
+    }
+    #endif
+
     @MainActor func testObjectEditPreservesStudioSceneShellCameraAndOtherObjects() throws {
         var document = seed()
         let original = try XCTUnwrap(document.objects.first)
@@ -94,6 +135,71 @@ final class SceneStudioTests: XCTestCase {
         XCTAssertEqual(scene.rootNode.childNodes.filter { $0.name == "shell:door" }.count,2)
         XCTAssertEqual(document.shell.allRooms.flatMap(\.openings).count,3,"Source records must remain intact")
     }
+    @MainActor func testFaceEdgesRemoveFlatTriangleDiagonal() throws {
+        let source = SCNGeometrySource(vertices:[SCNVector3(0,0,0),SCNVector3(1,0,0),SCNVector3(1,1,0),SCNVector3(0,1,0)])
+        let geometry = SCNGeometry(sources:[source],elements:[SCNGeometryElement(indices:[Int32(0),1,2,0,2,3],primitiveType:.triangles)])
+        let edges = try XCTUnwrap(StudioSceneBuilder.faceEdges(geometry))
+        XCTAssertEqual(edges.elements.first?.primitiveType,.line)
+        XCTAssertEqual(edges.elements.first?.primitiveCount,4)
+        XCTAssertEqual(geometry.elements.first?.primitiveCount,2)
+    }
+
+    @MainActor func testVisualStylesDoNotMutateSourceDocumentOrShareMaterials() throws {
+        let house = try HouseBuilder().build(from:SyntheticRooms.twoRoomApartment(),name:"Style")
+        let document = SceneEditDocument.seed(house:house,source:.house,id:house.id)
+        let original = document
+        for style in StudioVisualStyle.allCases {
+            let scene = StudioSceneBuilder.scene(document,story:0,cutaway:false,visualStyle:style)
+            var geometries = 0
+            scene.rootNode.enumerateChildNodes { node,_ in
+                guard let geometry = node.geometry else { return }; geometries += 1
+                if style == .wireframe {
+                    let isEdge = node.name?.hasPrefix("style:") == true
+                    XCTAssertTrue(geometry.materials.allSatisfy { isEdge ? !$0.colorBufferWriteMask.isEmpty : $0.colorBufferWriteMask.isEmpty })
+                }
+            }
+            XCTAssertGreaterThan(geometries,0)
+            XCTAssertEqual(document,original)
+        }
+    }
+
+    @MainActor func testWireframeUsesPhysicalPartEdgesAndPaperHasNoFurnitureCages() throws {
+        let document = seed()
+        let wire = StudioSceneBuilder.scene(document,story:0,cutaway:false,visualStyle:.wireframe)
+        let objects = wire.rootNode.childNodes.filter { $0.name?.hasPrefix("object:") == true }
+        XCTAssertFalse(objects.isEmpty)
+        for object in objects {
+            var edges = 0
+            object.enumerateChildNodes { node,_ in
+                XCTAssertNotEqual(node.name,"style:objectEnvelope")
+                if node.name == "style:objectEdges" { edges += 1; XCTAssertNotNil(node.parent?.geometry) }
+            }
+            XCTAssertGreaterThan(edges,0); XCTAssertLessThanOrEqual(edges,8)
+        }
+        let paper = StudioSceneBuilder.scene(document,story:0,cutaway:false,visualStyle:.paper)
+        paper.rootNode.enumerateChildNodes { node,_ in
+            XCTAssertNotEqual(node.name,"style:objectEnvelope"); XCTAssertNotEqual(node.name,"style:objectEdges")
+            if node.name == "style:faceEdges" { return }
+            if let geometry = node.geometry { XCTAssertTrue(geometry.materials.allSatisfy { $0.lightingModel == .lambert }) }
+        }
+    }
+
+    @MainActor func testSwitchingWireframeToPaperClearsEdgesAndKeepsCamera() throws {
+        let controller = StudioSceneController(),view = SCNView()
+        controller.view = view
+        controller.configure(seed(),story:0,cutaway:false,selected:nil,moving:false,reset:0)
+        let camera = view.pointOfView
+        controller.visualStyle = .wireframe
+        controller.visualStyle = .paper
+        XCTAssertTrue(view.pointOfView === camera)
+        XCTAssertFalse(controller.camera.camera?.wantsHDR ?? true)
+        var furnitureLines = 0
+        view.scene?.rootNode.enumerateChildNodes { node,_ in
+            if node.name == "style:objectEdges" || node.name == "style:objectEnvelope" { furnitureLines += 1 }
+        }
+        XCTAssertEqual(furnitureLines,0)
+    }
+
     func testCompoundFloorKeepsConcaveShapeAndCourtyard() {
         var room = seed().shell.allRooms[0]; room.transform = .identity; room.walls = []
         room.floorPolygon = [.init(x: 0,y: 0),.init(x: 3,y: 0),.init(x: 3,y: 1),.init(x: 1,y: 1),.init(x: 1,y: 3),.init(x: 0,y: 3)]
@@ -110,6 +216,19 @@ final class SceneStudioTests: XCTestCase {
         XCTAssertFalse(courtyard.contains(CGPoint(x: 2,y: 2)))
         XCTAssertTrue(courtyard.contains(CGPoint(x: 3.5,y: 2)))
     }
+    func testLegacyPartitionPreviewIgnoresDetachedCachedFloorWithoutChangingDocument() {
+        var room = seed().shell.allRooms[0]
+        room.sourceCaptureID = room.id
+        let detached = room.floorPolygon.map { Point2D(x:$0.x+100,y:$0.y+100) }
+        let region = SceneEditDocument.FloorRegion(roomID:room.id,polygon:detached)
+        let before = room
+        let outline = StudioFloorSlab.outline(rooms:[room],regions:[region])
+        let center = Polygon2D.interiorPoint(room.floorPolygon)
+        XCTAssertTrue(outline.contains(CGPoint(x:center.x,y:center.y)))
+        XCTAssertFalse(outline.contains(CGPoint(x:center.x+100,y:center.y+100)))
+        XCTAssertEqual(room,before); XCTAssertEqual(region.polygon,detached)
+    }
+
     func testStudioRetainsAllRawFloorRegionsAndRoundTrips() throws {
         let scan = SyntheticRooms.rectangularRoom().scan
         var extra = try XCTUnwrap(scan.floors.first)

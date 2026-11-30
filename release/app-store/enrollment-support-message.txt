@@ -1,0 +1,13 @@
+Subject: Unable to continue Apple Developer Program enrollment
+
+Hello Apple Developer Support,
+
+When I tap Enroll, I receive:
+“Unable to Continue. Contact support at https://developer.apple.com/contact/.”
+
+Please review my enrollment and tell me which verification or correction is needed to continue. I would also like to know whether I should complete enrollment in the Apple Developer app or on the website for this Apple Account.
+
+I can provide the screenshot and any requested enrollment reference through your secure support process.
+
+Thank you,
+Babu Reddy Kanala

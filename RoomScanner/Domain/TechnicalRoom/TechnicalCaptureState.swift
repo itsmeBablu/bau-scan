@@ -2,7 +2,18 @@ import Foundation
 
 /// Capture permission is revoked after any interruption until alignment is checked.
 struct TechnicalCaptureState: Equatable {
-    enum Phase: String, Codable { case idle, capturing, alignmentRequired, stopped, failed }
+    enum Phase: String, Codable {
+        case idle, capturing, alignmentRequired, stopped, failed
+        func displayName(locale:Locale) -> String {
+            switch self {
+            case .idle: AppLanguage.text("Ready to scan",locale:locale)
+            case .capturing: AppLanguage.text("Scanning",locale:locale)
+            case .alignmentRequired: AppLanguage.text("Alignment verification required",locale:locale)
+            case .stopped: AppLanguage.text("Scan stopped",locale:locale)
+            case .failed: AppLanguage.text("Scan failed",locale:locale)
+            }
+        }
+    }
     private(set) var phase: Phase = .idle
     private(set) var trackingNormal = false
     private(set) var checkpointResidualMm: Double?

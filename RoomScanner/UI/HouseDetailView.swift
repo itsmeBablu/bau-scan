@@ -12,6 +12,7 @@ struct HouseDetailView: View {
     @State private var actionError: String?
     @State private var tab: Tab = .plan
     @State private var storyIndex: Int?
+    @State private var selectedInitialStory = false
     @State private var renaming = false
     @State private var exporting = false
     @State private var showingRadiators = false
@@ -173,7 +174,11 @@ struct HouseDetailView: View {
             let h = try store.house(for: currentRecord)
             house = h
             radiators = (try? HousePackage.readRadiators(from: store.packageURL(for: currentRecord)))?.radiators ?? []
-            if let storyIndex, !h.stories.contains(where: { $0.index == storyIndex }) { self.storyIndex = nil }
+            // Start a multi-level plan on one physical floor. Explicit All selection
+            // remains available and survives subsequent reloads/renames.
+            if !selectedInitialStory {
+                storyIndex = h.stories.map(\.index).min(); selectedInitialStory = true
+            } else if let storyIndex, !h.stories.contains(where: { $0.index == storyIndex }) { self.storyIndex = h.stories.map(\.index).min() }
         } catch { loadError = error.localizedDescription }
     }
 

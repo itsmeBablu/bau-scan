@@ -5,8 +5,9 @@ import ARKit
 import RoomPlan
 import AVFoundation
 
-/// RoomPlan rooms share one ARSession. Completed rooms are stored before
-/// continuing; the structure is built from disk when Finish is selected.
+/// Continuous House capture uses the November 23 RoomPlan session path.
+/// Checkpoints, notes and recovery observe that world; they never replace the
+/// final RoomCaptureView result with a live snapshot.
 @Observable
 @MainActor
 final class ScanCoordinator {
@@ -251,17 +252,26 @@ final class ScanCoordinator {
         }
     }
 
-    private func finishHouse() {
+    private func finishHouse(finalRoom: CapturedRoom? = nil) {
         guard mode == .house,state == .processing,let persistence else { return }
         state = .merging
+        // Match the stable continuous flow: final RoomCaptureView processing has
+        // finished, so release capture before StructureBuilder performs assembly.
+        captureView.captureSession.stop()
         Task { [weak self] in
             do {
                 await persistence.state(.finalizing)
-                let saved = try await persistence.rooms().filter { !$0.partial }
-                guard !saved.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
-                let rooms = try await Task.detached(priority:.userInitiated) {
+                let saved = try await persistence.rooms().filter {
+                    !$0.partial && $0.scan.id != finalRoom?.identifier
+                }
+                var rooms = try await Task.detached(priority:.userInitiated) {
                     try saved.map { try JSONDecoder().decode(CapturedRoom.self,from:$0.raw) }
                 }.value
+                // The normal one-Finish path hands Apple's final processed room
+                // directly to StructureBuilder, as on November 23. Disk decoding
+                // is reserved for previously completed rooms and explicit retry.
+                if let finalRoom { rooms.append(finalRoom) }
+                guard !rooms.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
                 let structure = try await StructureBuilder(options:[.beautifyObjects]).capturedStructure(from:rooms)
                 self?.receive(structure:structure)
             } catch {
@@ -323,7 +333,7 @@ final class ScanCoordinator {
                     self?.saveWorldMapCandidate()
                     guard let self,self.active else { return }
                     self.latestRoom = nil
-                    if self.finishingHouse { self.finishHouse() } else { self.state = .roomSaved }
+                    if self.finishingHouse { self.finishHouse(finalRoom:room) } else { self.state = .roomSaved }
                 } catch { self?.state = .failed(.storageFailed(error.localizedDescription)) }
             }
             return

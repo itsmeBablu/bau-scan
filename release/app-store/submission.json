@@ -1,0 +1,23 @@
+{
+  "name": "dWalkScan",
+  "bundleID": "io.github.itsmebablu.dwalkscan",
+  "version": "1.0.0",
+  "build": "1",
+  "platforms": [
+    "iOS (iPhone and iPad)"
+  ],
+  "primaryCategorySuggested": "PRODUCTIVITY",
+  "secondaryCategorySuggested": "UTILITIES",
+  "supportEmail": "kanala.babureddy@gmail.com",
+  "supportURL": null,
+  "privacyPolicyURL": null,
+  "releaseOptionSuggested": "manual",
+  "enrollmentStatus": "blocked — user confirmed 2026-11-28",
+  "submissionStatus": "Not submitted; public policy/support URLs, distribution signing, store questionnaires and physical acceptance remain required",
+  "pricingAndTerritories": "Owner selection required",
+  "ageRating": "Complete current Apple questionnaire; do not infer a rating from this file",
+  "tracking": false,
+  "ads": false,
+  "inAppPurchases": false,
+  "privacyAnswers": "Review privacy-notes.md against final archive and SDK report before saving answers"
+}

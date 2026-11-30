@@ -4,8 +4,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const output = (...command) => execFileSync(command[0], command.slice(1), { encoding: 'utf8' }).trim();
-const run = (...command) => execFileSync(command[0], command.slice(1), { stdio: 'inherit' });
+const appStore = process.argv.includes('--app-store');
+const keepSimulators = process.argv.includes('--keep-simulators');
+const output = (...command) => execFileSync(command[0], command.slice(1), { encoding: 'utf8', timeout:60000, killSignal:'SIGINT' }).trim();
+const run = (...command) => execFileSync(command[0], command.slice(1), { stdio: 'inherit', timeout:15*60*1000, killSignal:'SIGINT' });
 const simctl = (...args) => output('xcrun', 'simctl', ...args);
 
 function selectDevices() {
@@ -15,7 +17,8 @@ function selectDevices() {
         .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }));
     for (const runtime of runtimes) {
         const models = ['iPhone', 'iPad'].map(family =>
-            devices[runtime].find(device => device.isAvailable && device.name.startsWith(family) && device.deviceTypeIdentifier));
+            devices[runtime].find(device => device.isAvailable && device.name.startsWith(family) && device.deviceTypeIdentifier &&
+                (!appStore || (family === 'iPhone' ? device.name.includes('Pro Max') : device.name.includes('Pro') && device.name.includes('13-inch')))));
         if (models.every(Boolean)) return models.map(model => ({ model, runtime }));
     }
     throw new Error('Xcode needs an iOS 18+ simulator runtime with both an iPhone and an iPad device.');
@@ -29,7 +32,7 @@ async function captureScreen(device, bundle, root, destination, language, appear
         '-ui.appearance', appearance, '-renovation.language', language,
         '-AppleLanguages', '(' + language + ')', '-AppleLocale', language === 'de' ? 'de_DE' : 'en_GB');
     try {
-        const deadline = Date.now() + 30000;
+        const deadline = Date.now() + 90000;
         while (!(existsSync(marker) && readFileSync(marker, 'utf8') === destination)) {
             if (Date.now() > deadline) throw new Error('Timed out opening ' + destination + ' on ' + device);
             await delay(200);
@@ -49,25 +52,28 @@ async function captureScreen(device, bundle, root, destination, language, appear
 async function main() {
     if (process.platform !== 'darwin') throw new Error('Apple simulator screenshots require macOS and Xcode.');
     const models = selectDevices();
-    const base = resolve('build/ui-screenshots');
+    const base = resolve(process.env.DWALK_SCREENSHOT_OUTPUT || 'build/ui-screenshots');
     mkdirSync(base, { recursive: true });
     const directory = mkdtempSync(join(base, 'run-'));
-    const derived = resolve('build/ui-screenshot-derived');
+    const derived = resolve(process.env.DWALK_SCREENSHOT_DERIVED || 'build/ui-screenshot-derived');
     const manifest = {
         commit: output('git', 'rev-parse', 'HEAD'),
         workingTree: output('git', 'status', '--porcelain'),
         xcode: output('xcodebuild', '-version'),
         images: [],
+        devices: [],
     };
     console.log('Screenshot directory:', directory);
     run('xcodegen', 'generate');
     for (const { model, runtime } of models) {
         const device = simctl('create', 'dWalkScan screenshots ' + model.name, model.deviceTypeIdentifier, runtime);
+        manifest.devices.push({device, model:model.name, runtime});
+        writeFileSync(join(directory, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
         try {
             simctl('boot', device);
             run('xcrun', 'simctl', 'bootstatus', device, '-b');
             run('xcodebuild', '-project', 'RoomScanner.xcodeproj', '-scheme', 'RoomScanner',
-                '-configuration', 'Debug', '-destination', 'platform=iOS Simulator,id=' + device,
+                '-configuration', 'Debug', '-disableAutomaticPackageResolution', '-skipPackageUpdates', '-destination', 'platform=iOS Simulator,id=' + device,
                 '-derivedDataPath', derived, '-parallel-testing-enabled', 'NO',
                 '-only-testing:RoomScannerTests/DemoDataTests/testWriteDemoStorage',
                 'CODE_SIGNING_ALLOWED=NO', 'CODE_SIGNING_REQUIRED=NO', 'test');
@@ -78,7 +84,7 @@ async function main() {
             simctl('status_bar', device, 'override', '--time', '9:41');
             for (const [language, appearance] of [['en', 'light'], ['de', 'dark']]) {
                 simctl('ui', device, 'appearance', appearance);
-                for (const destination of ['projects', 'dashboard', 'scanSetup', 'gallery']) {
+                for (const destination of (appStore ? ['projects', 'dashboard'] : ['projects', 'dashboard', 'scanSetup', 'gallery'])) {
                     const file = [model.name.split(' ')[0], destination, language, appearance].join('-') + '.png';
                     const size = await captureScreen(device, bundle, root, destination, language, appearance, join(directory, file));
                     manifest.images.push({ file, model: model.name, runtime, destination, language, appearance, ...size });
@@ -87,7 +93,7 @@ async function main() {
             }
         } finally {
             // This UUID belongs to the disposable device created by this run.
-            simctl('delete', device);
+            if (!keepSimulators) simctl('delete', device);
         }
     }
 }

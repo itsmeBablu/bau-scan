@@ -286,7 +286,9 @@ enum StudioFloorSlab {
         }
         var walls = 0
         for room in rooms where room.displayFloorSlabThickness >= minimumDepth-1e-8 {
-            let captured = regions.filter { $0.roomID == room.id }
+            // Saved pre-fix designs can contain a misaligned full-capture region.
+            // Present the partition's authoritative contour without rewriting it.
+            let captured = room.sourceCaptureID == nil ? regions.filter { $0.roomID == room.id } : []
             if !captured.isEmpty { for region in captured { add(region.polygon.map(room.transform.apply)) } }
             else {
                 let b = room.floorBounds

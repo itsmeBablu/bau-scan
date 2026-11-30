@@ -6,6 +6,7 @@ enum SceneFurniture: String,Codable,CaseIterable,Identifiable {
     case sofa, bed, chair, table, television, cabinet, refrigerator, stove, sink, toilet, bathtub, shower, washer
     case desk, officeChair, conferenceTable, computer, monitor, bookshelf, whiteboard
     case radiator, boiler, tank, pump, manifold, electricalPanel, pipe, roundDuct, rectangularDuct, box, cylinder
+    case car, plant, stairs
     var id: String { rawValue }
     var symbol: String {
         switch self {
@@ -18,6 +19,7 @@ enum SceneFurniture: String,Codable,CaseIterable,Identifiable {
         case .boiler,.tank: "waterbottle.fill"; case .pump,.manifold,.pipe: "pipe.and.drop"
         case .roundDuct,.rectangularDuct: "wind"; case .electricalPanel: "bolt.fill"
         case .box: "cube.fill"; case .cylinder: "cylinder.fill"
+        case .car: "car.side"; case .plant: "leaf"; case .stairs: "stairs"
         }
     }
     var title: String {
@@ -54,10 +56,14 @@ enum SceneFurniture: String,Codable,CaseIterable,Identifiable {
         if c.contains("bathtub") { return .bathtub }; if c.contains("shower") { return .shower }
         if c.contains("washer") || c.contains("dryer") { return .washer }
         if c.contains("storage") || c.contains("cabinet") { return .cabinet }
+        if let exact = allCases.first(where:{ $0.rawValue.lowercased() == c }) { return exact }
         return .box
     }
     var defaultSize: TechnicalPoint3 {
         switch self {
+        case .car: .init(x: 1.8,y: 1.5,z: 4.4)
+        case .plant: .init(x: 1.2,y: 2.0,z: 1.2)
+        case .stairs: .init(x: 1.2,y: 2.8,z: 3.4)
         case .sofa: .init(x: 2,y: 0.85,z: 0.9); case .bed: .init(x: 1.6,y: 0.9,z: 2)
         case .chair: .init(x: 0.5,y: 0.85,z: 0.55); case .table: .init(x: 1.4,y: 0.75,z: 0.85)
         case .desk: .init(x: 1.6,y: 0.75,z: 0.80); case .officeChair: .init(x: 0.65,y: 0.95,z: 0.65)
@@ -481,7 +487,7 @@ struct SceneEditDocument: Codable,Equatable,Identifiable {
                 let point = room.transform.apply(object.center)
                 let size = TechnicalPoint3(x: max(0.005,object.size.width),y: max(0.005,object.height),z: max(0.005,object.size.depth))
                 let family = SceneFurniture.detected(object.category, size: size)
-                let scan = scans.first { $0.id == room.id }
+                let scan = scans.first { $0.id == (room.sourceCaptureID ?? room.id) }
                 let raw = scan?.objects.first { $0.id == object.id }
                 let elevation = raw.map { Double($0.transform.translation.y)-(scan.map { StoryDetector.floorHeight(of: $0) } ?? 0) } ?? size.y/2
                 objects.append(.init(sourceID: object.id,origin: "RoomPlan category and bounding dimensions; modelled appearance",name: family.title,family: family,position: .init(x: point.x,y: elevation,z: -point.y),size: size,yaw: object.angle+room.transform.rotation,story: room.story))
@@ -493,10 +499,36 @@ struct SceneEditDocument: Codable,Equatable,Identifiable {
         result.recoverFloorRegions(scans: scans)
         return result
     }
+    /// Repair only the old floor-height fallback on untouched scan furniture.
+    /// Imported/added, moved, resized or replaced objects keep their design edits.
+    mutating func recoverObjectElevations(scans:[ScanInput]) {
+        guard source != .technical else { return }
+        for i in objects.indices {
+            let object = objects[i]
+            guard let id = object.sourceID,var reference = object.scanReference,
+                  object.position == reference.position,object.size == reference.size,
+                  object.yaw == reference.yaw,object.axis == reference.axis,
+                  object.family == reference.family,
+                  abs(reference.position.y-reference.size.y/2) < 0.001,
+                  let scan = scans.first(where:{ $0.objects.contains { $0.id == id } }),
+                  let raw = scan.objects.first(where:{ $0.id == id }) else { continue }
+            let elevation = Double(raw.transform.translation.y)-StoryDetector.floorHeight(of:scan)
+            guard elevation.isFinite,abs(elevation-reference.position.y) > 0.001 else { continue }
+            objects[i].position.y = elevation
+            reference.position.y = elevation; objects[i].scanReference = reference
+        }
+    }
+
     mutating func recoverFloorRegions(scans: [ScanInput]) {
         guard floorRegions == nil else { return }
         var regions: [FloorRegion] = []
         for room in shell.allRooms {
+            // Partition boundaries already use the original House capture frame.
+            // Their walls may be clipped/reversed and cannot align a raw floor.
+            if room.sourceCaptureID != nil {
+                regions.append(.init(roomID:room.id,polygon:room.floorPolygon))
+                continue
+            }
             guard let scan = scans.first(where: { $0.id == room.id }) else { continue }
             var placement = Transform2D.identity
             if let raw = scan.walls.first(where: { raw in room.walls.contains { $0.id == raw.id } }),
@@ -612,13 +644,26 @@ struct SceneEditDocument: Codable,Equatable,Identifiable {
     }
     func undo() {
         guard let previous = undoStack.popLast() else { return }; undoBytes.removeLast()
-        remember(document,stack:&redoStack,bytes:&redoBytes); document = previous
+        remember(document,stack:&redoStack,bytes:&redoBytes); document = historySnapshot(previous)
     }
     func redo() {
         guard let next = redoStack.popLast() else { return }; redoBytes.removeLast()
-        remember(document,stack:&undoStack,bytes:&undoBytes); document = next
+        remember(document,stack:&undoStack,bytes:&undoBytes); document = historySnapshot(next)
     }
-    func markSaved(_ committed: SceneEditDocument? = nil) { if let committed { document = committed }; saved = document }
+    private func historySnapshot(_ value:SceneEditDocument) -> SceneEditDocument {
+        var result = value; result.revision = document.revision; result.modifiedAt = document.modifiedAt
+        return result
+    }
+    func markSaved(_ committed: SceneEditDocument? = nil, expected: SceneEditDocument? = nil) {
+        guard let committed else { saved = document; return }
+        if expected == nil || document == expected { document = committed }
+        else {
+            // A durable write may finish after a newer edit. Keep that edit and
+            // advance only the persisted revision used by the next save.
+            document.revision = committed.revision; document.modifiedAt = committed.modifiedAt
+        }
+        saved = committed
+    }
 }
 
 enum SceneEditStore {

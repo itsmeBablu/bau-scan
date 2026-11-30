@@ -54,6 +54,16 @@ struct ProjectIndex: Codable, Equatable {
 
     /// Idempotent discovery preserves missing references for offline/cloud recovery.
     mutating func reconcile(_ discovered: [ProjectReference], now: Date = Date()) {
+        // Discover a design in its source project before recovery reconciliation.
+        // Otherwise each first autosave manufactures an empty Unsorted project.
+        for design in discovered where [.designHouse,.designRoom,.designTechnical].contains(design.kind) {
+            let sourceKind:ProjectReference.Kind = design.kind == .designHouse ? .house : design.kind == .designRoom ? .room : .technicalRoom
+            let source = ProjectReference(kind:sourceKind,itemID:design.itemID,library:design.library)
+            if !projects.contains(where:{ $0.references.contains(design) }),
+               let owner = projects.first(where:{ !$0.isUnsorted && $0.references.contains(source) }) {
+                try? assign(design,to:owner.id,now:now)
+            }
+        }
         let known = Set(projects.flatMap(\.references))
         let additions = Set(discovered).subtracting(known).sorted { $0.id < $1.id }
         guard !additions.isEmpty else { return }

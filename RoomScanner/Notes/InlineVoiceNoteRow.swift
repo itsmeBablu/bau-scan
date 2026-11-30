@@ -26,6 +26,12 @@ struct InlineVoiceNoteRow: View {
             .disabled(!enabled)
             .overlay(alignment:.trailing) { if loading { ProgressView() } }
             .onAppear { active = true }
+            .task(id:root.path+note.id.uuidString+String(note.audioModifiedAt?.timeIntervalSince1970 ?? 0)+String(enabled)) {
+                guard enabled,note.audioFileName != nil else { return }
+                let peaks = try? await AudioWaveformCache.shared.peaks(for:note,root:root)
+                guard !Task.isCancelled,active,let peaks else { return }
+                waveform = peaks
+            }
             .onDisappear { active = false; reset() }
             .onChange(of:root) { _,_ in reset() }
             .onChange(of:note.audioModifiedAt) { _,_ in reset() }

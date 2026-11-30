@@ -11,6 +11,17 @@ final class ARCameraRunPolicyTests:XCTestCase {
         XCTAssertTrue(scanner.bindCameraSession(native),"A view reappearing with the same session is idempotent")
         XCTAssertFalse(scanner.hasLiveFrames)
     }
+    @MainActor func testRecreatedTechnicalHostsRetainCameraAndPreviewSession() {
+        let scanner = TechnicalRoomScanCoordinator()
+        let first = TechnicalCameraHost(scanner:scanner)
+        XCTAssertTrue(scanner.bindCameraSession(first.camera.session))
+        let original = scanner.session
+        let second = TechnicalCameraHost(scanner:scanner)
+        XCTAssertTrue(first.camera === second.camera)
+        XCTAssertTrue(second.camera.session === original)
+        XCTAssertTrue(scanner.bindCameraSession(second.camera.session))
+        XCTAssertEqual(second.camera.scene.anchors.count,1)
+    }
     func testVisibleForegroundWindowRunsWithoutDependingOnSwiftUITabScenePhase() {
         XCTAssertTrue(ARCameraRunPolicy.shouldRun(visible:true,attached:true,width:390,height:700,applicationActive:true))
         XCTAssertFalse(ARCameraRunPolicy.shouldRun(visible:false,attached:true,width:390,height:700,applicationActive:true))

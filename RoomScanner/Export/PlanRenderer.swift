@@ -16,6 +16,7 @@ struct PlanRenderer {
         case fill
     }
 
+    enum WallHatch:String,CaseIterable { case solid = "Solid",diagonal = "Diagonal hatch",doubleDiagonal = "Double diagonal",cross = "Crosshatch",stipple = "Stipple",horizontal = "Horizontal lines",vertical = "Vertical lines",grid = "Square grid",brick = "Brick pattern",dashed = "Dashed diagonal",outline = "Outline" }
     struct Options {
         var mode: Mode = .page(titleBlock: true)
         var locale: Locale = AppLanguage.locale
@@ -23,7 +24,13 @@ struct PlanRenderer {
         var showDimensions = true
         var showOpeningDimensions = true
         var showRoomLabels = true
+        var wallHatch = WallHatch.solid
+        var interiorWallHatch:WallHatch? = nil
+        var exteriorWallHatch:WallHatch? = nil
+        var hatchScale = 1.0
+        var hatchAngle = 0.0
         var showObjects = true
+        var showObjectLabels = true
         var showFloor = true
         /// Transparent background (texture) or white (sheet).
         var transparentBackground = false
@@ -203,7 +210,7 @@ struct PlanRenderer {
                              y: area.midY - planH / 2 + margin * ppm - bounds.minY * ppm)
         let mapper = Mapper(origin: origin, ppm: ppm)
 
-        let hiddenDoors = Self.duplicateDoorIndices(in:rooms)
+        let hiddenDoors = Self.duplicateOpeningIndices(in:rooms)
         for (i, room) in rooms.enumerated() { drawFloor(room, mapper: mapper, color: floorColor(forRoomAt: i, of: rooms.count), in: ctx) }
         let graph = HouseWallGraph(house: house)
         drawResolvedWalls(house, graph: graph, mapper: mapper, in: ctx)
@@ -228,7 +235,7 @@ struct PlanRenderer {
         r.options.showDimensions = false
         r.options.showOpeningDimensions = false
         r.options.showRoomLabels = true
-        let hiddenDoors = Self.duplicateDoorIndices(in:rooms)
+        let hiddenDoors = Self.duplicateOpeningIndices(in:rooms)
         for (i, room) in rooms.enumerated() { r.drawFloor(room, mapper: mapper, color: floorColor(forRoomAt: i, of: rooms.count), in: ctx) }
         let graph = HouseWallGraph(house: house)
         r.drawResolvedWalls(house, graph: graph, mapper: mapper, in: ctx)
@@ -250,10 +257,87 @@ struct PlanRenderer {
     }
 
     private func drawResolvedWalls(_ house: House, graph: HouseWallGraph, mapper: Mapper, in ctx: CGContext) {
-        ctx.setFillColor(options.wallColor)
-        for solid in ResolvedWallGeometry.solids(house: house, graph: graph) where solid.bottom == 0 {
-            path(solid.footprint, mapper: mapper, in: ctx)
-            ctx.fillPath()
+        let solids = ResolvedWallGeometry.solids(house:house,graph:graph).filter { $0.bottom == 0 }
+        for solid in solids {
+            let interior = graph.walls.first(where:{ $0.id == solid.wallID })?.wallType == .interior
+            let hatch = (interior ? options.interiorWallHatch : options.exteriorWallHatch) ?? options.wallHatch
+            path(solid.footprint,mapper:mapper,in:ctx)
+            if hatch == .solid {
+                ctx.setFillColor(options.wallColor); ctx.fillPath()
+            } else {
+                ctx.saveGState()
+                ctx.clip()
+                if hatch != .outline {
+                    let scale = options.hatchScale.isFinite ? min(4,max(0.5,options.hatchScale)) : 1
+                    let spacing = 5*scale
+                    let angle = options.hatchAngle.isFinite ? options.hatchAngle.truncatingRemainder(dividingBy:360)*Double.pi/180 : 0
+                    let c = cos(angle),s = sin(angle)
+                    let points = solid.footprint.map(mapper.point).map { CGPoint(x:$0.x*c+$0.y*s,y:-$0.x*s+$0.y*c) }
+                    let x0 = points.map(\.x).min() ?? 0,x1 = points.map(\.x).max() ?? 0
+                    let y0 = points.map(\.y).min() ?? 0,y1 = points.map(\.y).max() ?? 0
+                    ctx.rotate(by:angle)
+                    ctx.setStrokeColor(options.wallColor.copy(alpha:0.65) ?? options.wallColor)
+                    ctx.setLineWidth(0.45)
+                    switch hatch {
+                    case .stipple:
+                        ctx.setFillColor(options.wallColor)
+                        for y in stride(from:floor(y0/spacing)*spacing,through:y1,by:spacing) {
+                            for x in stride(from:floor(x0/spacing)*spacing,through:x1,by:spacing) {
+                                ctx.fillEllipse(in:CGRect(x:x,y:y,width:0.8,height:0.8))
+                            }
+                        }
+                    case .horizontal,.vertical,.grid,.brick:
+                        if hatch != .vertical {
+                            for y in stride(from:floor(y0/spacing)*spacing,through:y1,by:spacing) {
+                                ctx.move(to:.init(x:x0,y:y)); ctx.addLine(to:.init(x:x1,y:y))
+                            }
+                        }
+                        if hatch == .vertical || hatch == .grid {
+                            for x in stride(from:floor(x0/spacing)*spacing,through:x1,by:spacing) {
+                                ctx.move(to:.init(x:x,y:y0)); ctx.addLine(to:.init(x:x,y:y1))
+                            }
+                        }
+                        if hatch == .brick {
+                            for row in Int(floor(y0/spacing))...Int(ceil(y1/spacing)) {
+                                let y = Double(row)*spacing,offset = row.isMultiple(of:2) ? 0.0 : spacing
+                                for x in stride(from:floor(x0/(2*spacing))*2*spacing-offset,through:x1+spacing,by:2*spacing) {
+                                    ctx.move(to:.init(x:x,y:y)); ctx.addLine(to:.init(x:x,y:y+spacing))
+                                }
+                            }
+                        }
+                        ctx.strokePath()
+                    default:
+                        if hatch == .dashed { ctx.setLineDash(phase:0,lengths:[spacing*0.7,spacing*0.4]) }
+                        for intercept in stride(from:floor((x0-y1)/spacing)*spacing,through:x1-y0+spacing,by:spacing) {
+                            ctx.move(to:.init(x:intercept+y0,y:y0)); ctx.addLine(to:.init(x:intercept+y1,y:y1))
+                            if hatch == .doubleDiagonal { ctx.move(to:.init(x:intercept+y0+spacing*0.28,y:y0)); ctx.addLine(to:.init(x:intercept+y1+spacing*0.28,y:y1)) }
+                        }
+                        if hatch == .cross {
+                            for intercept in stride(from:floor((x0+y0)/spacing)*spacing,through:x1+y1+spacing,by:spacing) {
+                                ctx.move(to:.init(x:intercept-y0,y:y0)); ctx.addLine(to:.init(x:intercept-y1,y:y1))
+                            }
+                        }
+                        ctx.strokePath()
+                    }
+                }
+                ctx.restoreGState()
+            }
+        }
+        if options.wallHatch != .solid || options.interiorWallHatch != nil || options.exteriorWallHatch != nil {
+            // Stroke only outside the union of wall footprints. Shared fragments
+            // at corners/T-junctions are inside the union and get no seam line.
+            let combined = CGMutablePath()
+            for solid in solids {
+                let points = solid.footprint.map(mapper.point)
+                if let first = points.first {
+                    combined.move(to:first); for point in points.dropFirst() { combined.addLine(to:point) }; combined.closeSubpath()
+                }
+            }
+            ctx.saveGState()
+            let bounds = combined.boundingBoxOfPath.insetBy(dx:-4,dy:-4)
+            ctx.addRect(bounds); ctx.addPath(combined); ctx.clip(using:.evenOdd)
+            ctx.addPath(combined); ctx.setStrokeColor(options.wallColor); ctx.setLineWidth(1.4); ctx.strokePath()
+            ctx.restoreGState()
         }
     }
 
@@ -308,6 +392,23 @@ struct PlanRenderer {
                 }
                 if duplicate { hidden[room.id, default: []].insert(index) }
                 else { shown.append((segment, room.story)) }
+            }
+        }
+        return hidden
+    }
+
+    /// A partition can reference the same captured opening from both sides.
+    /// Keep its cutouts in the model, but draw the identical symbol/label once.
+    static func duplicateOpeningIndices(in rooms:[FloorPlan]) -> [UUID:Set<Int>] {
+        var hidden = duplicateDoorIndices(in:rooms)
+        var seen:[String:[Point2D]] = [:]
+        for room in rooms {
+            for (index,opening) in room.openings.enumerated() {
+                let key = String(room.story)+":"+opening.kind.rawValue+":"+opening.id.uuidString
+                let center = room.transform.apply(opening.center)
+                if seen[key,default:[]].contains(where:{ $0.distance(to:center) < 0.01 }) {
+                    hidden[room.id,default:[]].insert(index)
+                } else { seen[key,default:[]].append(center) }
             }
         }
         return hidden
@@ -468,7 +569,7 @@ struct PlanRenderer {
             return
         }
         let fontSize = max(min(mapper.length(0.22), 11), 4) * options.textScale
-        if mapper.length(o.size.width) > fontSize * 2 {
+        if options.showObjectLabels && mapper.length(o.size.width) > fontSize * 2 {
             drawText(ObjectNaming.localizedName(o.category), at: mapper.point(o.center), angle: readable(o.angle),
                      fontSize: fontSize, color: options.objectStroke, in: ctx)
         }

@@ -32,12 +32,15 @@ enum ScanNoteRegistration {
             note.displayPosition = nil
             note.displayCameraPosition = nil
             note.markerIconPosition = nil
-            let candidates = frames.filter { frame in
-                if let id = original.roomID {
-                    return frame.room.id == id || frame.room.sourceCaptureID == id
-                }
-                return original.level == nil || frame.room.story == original.level
+            let identified = frames.filter { frame in
+                guard let id = original.roomID else { return false }
+                return frame.room.id == id || frame.room.sourceCaptureID == id
             }
+            // Live RoomPlan identifiers can change during final StructureBuilder
+            // assembly. Recover only from spatial evidence in this saved capture.
+            let candidates = identified.isEmpty ? frames.filter {
+                original.level == nil || $0.room.story == original.level
+            } : identified
             let owners = original.elementID.map { id in
                 candidates.filter { f in f.room.walls.contains { $0.id == id } ||
                     f.room.openings.contains { $0.id == id } || f.room.objects.contains { $0.id == id } }
@@ -50,7 +53,7 @@ enum ScanNoteRegistration {
                     Segment2D(start: frame.polygon[i], end: frame.polygon[(i + 1) % frame.polygon.count]).distance(to: p)
                 }.min() ?? .infinity
                 // An unidentified legacy anchor must have spatial evidence for its room.
-                if original.roomID == nil && (distance > 0.02 || point.y < -0.15 || point.y > frame.room.ceilingHeight.upperBound + 0.15) { return nil }
+                if identified.isEmpty && (distance > 0.02 || point.y < -0.15 || point.y > frame.room.ceilingHeight.upperBound + 0.15) { return nil }
                 return (frame, point, distance)
             }
             guard let distance = matches.map({ $0.2 }).min() else { return note }
@@ -63,7 +66,7 @@ enum ScanNoteRegistration {
             }
             let ownersAtPoint = cameraRooms.count == 1 ? cameraRooms : adjacent
             guard let (frame, point, _) = ownersAtPoint.first,
-                  ownersAtPoint.count == 1 || original.roomID != nil else { return note }
+                  ownersAtPoint.count == 1 || !identified.isEmpty else { return note }
             let anchor = contained(onElement(original.elementID, point: point, room: frame.room), in: frame.room)
             note.displayPosition = anchor
             let offset = original.audioFileName == nil ? 0.12 : 0.28

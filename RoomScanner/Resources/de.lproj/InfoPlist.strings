@@ -1,2 +1,2 @@
-"NSCameraUsageDescription" = "dWalkScan verwendet Kamera und LiDAR für Raumgeometrie und Aufmaßfotos. Gerätevalidierung ausstehend.";
-"NSMicrophoneUsageDescription" = "dWalkScan nimmt Sprachnotizen nur auf Ihre Anforderung auf. Audio bleibt in Ihrer gewählten Bibliothek und wird nicht an KI-Dienste gesendet.";
+"NSCameraUsageDescription" = "dWalkScan verwendet Kamera und LiDAR, um Räume zu scannen und Bestandsfotos aufzunehmen.";
+"NSMicrophoneUsageDescription" = "dWalkScan nimmt Sprachnotizen nur auf, wenn Sie Aufnehmen wählen. Die Audiodaten bleiben in Ihrer gewählten Bibliothek und werden nicht an KI-Dienste gesendet.";

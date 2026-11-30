@@ -6,11 +6,17 @@ struct Plan2DView: View {
     let house: House
     var evidenceHouse: House? = nil
     var packageURL: URL? = nil
+    @AppStorage("plan.interiorWallHatch") private var interiorWallHatch = "same"
+    @AppStorage("plan.exteriorWallHatch") private var exteriorWallHatch = "same"
+    @AppStorage("plan.hatchScale") private var hatchScale = 1.0
+    @AppStorage("plan.hatchAngle") private var hatchAngle = 0.0
+    @AppStorage("plan.wallHatch") private var wallHatch = PlanRenderer.WallHatch.solid.rawValue
     @AppStorage("planTextScale") private var textScale = 1.0
     @AppStorage("planShowDimensions") private var showDimensions = true
     @AppStorage("planShowLabels") private var showLabels = true
     @AppStorage("planShowObjects") private var showObjects = true
     @AppStorage("planShowGrid") private var showGrid = true
+    @AppStorage("measurementDecimalPlaces") private var decimalPlaces = 2
     @AppStorage("measurementUnit") private var appUnit: MeasurementUnit = .both
     @Environment(\.projectPreferences) private var projectPreferences
     @Environment(\.locale) private var locale
@@ -169,6 +175,21 @@ struct Plan2DView: View {
                         LabeledContent("Size", value: "\(Int(textScale * 100))%")
                         Slider(value: $textScale, in: 0.7...1.8, step: 0.1) { Text("Text size") }
                     }
+                    Section("Wall hatch") {
+                        HatchPatternPicker(title:"Wall hatch",selection:$wallHatch)
+                            .listRowInsets(EdgeInsets(top:0,leading:DS.Spacing.l,bottom:0,trailing:DS.Spacing.l))
+                        HatchPatternPicker(title:"Interior walls",selection:$interiorWallHatch,inherited:wallHatch)
+                            .listRowInsets(EdgeInsets(top:0,leading:DS.Spacing.l,bottom:0,trailing:DS.Spacing.l))
+                        HatchPatternPicker(title:"Exterior walls",selection:$exteriorWallHatch,inherited:wallHatch)
+                            .listRowInsets(EdgeInsets(top:0,leading:DS.Spacing.l,bottom:0,trailing:DS.Spacing.l))
+                        if [wallHatch,interiorWallHatch,exteriorWallHatch].contains(where:{ $0 != "same" && $0 != PlanRenderer.WallHatch.solid.rawValue && $0 != PlanRenderer.WallHatch.outline.rawValue }) {
+                            LabeledContent("Hatch scale",value:String(format:"%.1f×",hatchScale))
+                            Slider(value:$hatchScale,in:0.5...4,step:0.25) { Text("Hatch scale") }
+                            LabeledContent("Hatch angle",value:String(Int(hatchAngle))+"°")
+                            Slider(value:$hatchAngle,in:0...180,step:15) { Text("Hatch angle") }
+                            Button("Reset hatch") { hatchScale = 1; hatchAngle = 0 }
+                        }
+                    }
                     Section("Visibility") {
                         Toggle("Dimensions", isOn: $showDimensions)
                         Toggle("Room labels", isOn: $showLabels)
@@ -211,8 +232,9 @@ struct Plan2DView: View {
 
     private func render(size: CGSize) -> CGImage? {
         guard size.width > 10, size.height > 10 else { return nil }
+        _ = decimalPlaces // Invalidate the drawing when display precision changes.
         var r = PlanRenderer()
-        r.options.unit = projectPreferences?.units.flatMap(MeasurementUnit.init(rawValue:)) ?? .meters
+        r.options.unit = projectPreferences?.units.flatMap(MeasurementUnit.init(rawValue:)) ?? (appUnit == .both ? .meters : appUnit)
         r.options.locale = locale
         r.options.textScale = CGFloat(textScale)
         r.options.transparentBackground = true
@@ -223,9 +245,15 @@ struct Plan2DView: View {
         r.options.showOpeningDimensions = showDimensions
         r.options.showRoomLabels = showLabels
         r.options.showObjects = showObjects
+        r.options.showObjectLabels = false
         r.options.objectFill = drawingInk.copy(alpha:0.04) ?? drawingInk
         r.options.objectStroke = drawingInk.copy(alpha:0.45) ?? drawingInk
         r.options.wallColor = drawingInk
+        r.options.wallHatch = PlanRenderer.WallHatch(rawValue:wallHatch) ?? .solid
+        r.options.interiorWallHatch = PlanRenderer.WallHatch(rawValue:interiorWallHatch)
+        r.options.exteriorWallHatch = PlanRenderer.WallHatch(rawValue:exteriorWallHatch)
+        r.options.hatchScale = hatchScale
+        r.options.hatchAngle = hatchAngle
         r.options.dimensionColor = drawingInk
         r.options.dimensionLineColor = drawingInk.copy(alpha:0.55) ?? drawingInk
         r.options.textColor = drawingInk
@@ -313,5 +341,105 @@ private struct CADGridBackground: View {
             }
         }
         .ignoresSafeArea()
+    }
+}
+
+/// Visual pattern choice; names remain available to VoiceOver without crowding the row.
+private struct HatchPatternPicker:View {
+    let title:LocalizedStringKey
+    @Binding var selection:String
+    var inherited:String? = nil
+    @State private var presented = false
+    @ScaledMetric(relativeTo:.body) private var swatchHeight = 18
+    var body:some View {
+        Button { presented = true } label: {
+            HStack {
+                Text(title).foregroundStyle(.primary); Spacer()
+                HatchSwatch(pattern:selection == "same" ? inherited ?? "Solid" : selection)
+                    .frame(width:54,height:swatchHeight)
+                    .frame(minHeight:DS.Size.minimumTouchTarget).contentShape(Rectangle())
+                    .highPriorityGesture(DragGesture(minimumDistance:12).onEnded { value in
+                        guard abs(value.translation.height) > abs(value.translation.width) else { return }
+                        step(value.translation.height < 0 ? 1 : -1)
+                    })
+                Image(systemName:"chevron.up.chevron.down").font(.caption)
+            }
+        }
+        .accessibilityValue(Text(LocalizedStringKey(selection == "same" ? "Same as main pattern" : selection)))
+        .accessibilityAdjustableAction { direction in
+            switch direction { case .increment:step(1); case .decrement:step(-1); @unknown default:break }
+        }
+        .sheet(isPresented:$presented) {
+            NavigationStack {
+                ScrollView {
+                    LazyVGrid(columns:[GridItem(.adaptive(minimum:100))],spacing:DS.Spacing.m) {
+                        if let inherited { choice("same",pattern:inherited) }
+                        ForEach(PlanRenderer.WallHatch.allCases,id:\.rawValue) { choice($0.rawValue,pattern:$0.rawValue) }
+                    }.padding()
+                }.navigationTitle(title)
+                    .toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done") { presented = false } } }
+            }.presentationDetents([.medium,.large])
+        }
+    }
+    private func step(_ offset:Int) {
+        let patterns = (inherited == nil ? [] : ["same"])+PlanRenderer.WallHatch.allCases.map(\.rawValue)
+        let index = patterns.firstIndex(of:selection) ?? 0
+        selection = patterns[(index+offset+patterns.count)%patterns.count]
+    }
+    private func choice(_ value:String,pattern:String) -> some View {
+        Button { selection = value; presented = false } label: {
+            HatchSwatch(pattern:pattern).frame(height:70)
+                .overlay(alignment:.topTrailing) {
+                    if selection == value { Image(systemName:"checkmark.circle.fill").padding(DS.Spacing.xs) }
+                    else if value == "same" { Image(systemName:"arrow.turn.down.right").padding(DS.Spacing.xs) }
+                }
+        }.buttonStyle(.plain)
+            .accessibilityLabel(Text(LocalizedStringKey(value == "same" ? "Same as main pattern" : value)))
+            .accessibilityAddTraits(selection == value ? .isSelected : [])
+    }
+}
+private struct HatchSwatch:View {
+    let pattern:String
+    var body:some View {
+        Canvas { context,size in
+            let rect = CGRect(origin:.zero,size:size)
+            context.stroke(Path(rect),with:.color(.primary),lineWidth:0.65)
+            guard let style = PlanRenderer.WallHatch(rawValue:pattern) else { return }
+            if style == .solid { context.fill(Path(rect),with:.color(.primary)); return }
+            if style == .outline { return }
+            let gap:CGFloat = 10
+            if style == .stipple {
+                for x in stride(from:gap/2,to:size.width,by:gap) {
+                    for y in stride(from:gap/2,to:size.height,by:gap) {
+                        context.fill(Path(ellipseIn:CGRect(x:x,y:y,width:2,height:2)),with:.color(.primary))
+                    }
+                }; return
+            }
+            var path = Path()
+            if [.horizontal,.vertical,.grid,.brick].contains(style) {
+                if style != .vertical {
+                    for y in stride(from:gap,to:size.height,by:gap) { path.move(to:CGPoint(x:0,y:y)); path.addLine(to:CGPoint(x:size.width,y:y)) }
+                }
+                if style == .vertical || style == .grid {
+                    for x in stride(from:gap,to:size.width,by:gap) { path.move(to:CGPoint(x:x,y:0)); path.addLine(to:CGPoint(x:x,y:size.height)) }
+                }
+                if style == .brick {
+                    for row in 0...Int(size.height/gap) {
+                        for x in stride(from:row.isMultiple(of:2) ? gap : 2*gap,to:size.width,by:2*gap) {
+                            path.move(to:CGPoint(x:x,y:CGFloat(row)*gap)); path.addLine(to:CGPoint(x:x,y:min(size.height,CGFloat(row+1)*gap)))
+                        }
+                    }
+                }
+            } else {
+                for x in stride(from:-size.height,to:size.width,by:gap) {
+                    path.move(to:CGPoint(x:x,y:0)); path.addLine(to:CGPoint(x:x+size.height,y:size.height))
+                    if style == .doubleDiagonal { path.move(to:CGPoint(x:x+3,y:0)); path.addLine(to:CGPoint(x:x+3+size.height,y:size.height)) }
+                    if style == .cross { path.move(to:CGPoint(x:x+size.height,y:0)); path.addLine(to:CGPoint(x:x,y:size.height)) }
+                }
+            }
+            context.stroke(path,with:.color(.primary),style:StrokeStyle(lineWidth:0.65,dash:style == .dashed ? [5,4] : []))
+        }.clipped().foregroundStyle(.primary)
+            .background(DS.ColorToken.card.color)
+            .accessibilityHidden(true)
     }
 }

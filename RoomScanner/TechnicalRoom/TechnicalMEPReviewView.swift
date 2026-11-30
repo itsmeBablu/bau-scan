@@ -35,6 +35,7 @@ struct TechnicalMEPReviewView: View {
                 Button("Find candidates in saved mesh") { detectLocal() }
                     .disabled(busy || TechnicalSavedMeshGeometry.latest(in: package.journal.meshes) == nil)
             }
+            if !BuildDistribution.isAppStore {
             Section("Google AI mode") {
                 GoogleAIConsentToggle()
                 if aiEnabled {
@@ -64,6 +65,7 @@ struct TechnicalMEPReviewView: View {
                 } else {
                     Text("Off. Scanning, photos and offline detection work without Google sign-in.").font(.caption).foregroundStyle(.secondary)
                 }
+            }
             }
             if !package.recognition.suggestions.isEmpty {
                 Section("Review candidates") {

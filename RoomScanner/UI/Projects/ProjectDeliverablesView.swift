@@ -7,6 +7,8 @@ struct ProjectDeliverablesView: View {
     @Environment(RenovationWorkspace.self) private var workspace
     @Environment(RoomStore.self) private var store
     @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var formatFilters:[String:String] = [:]
     @State private var files: [ProjectArtifactFile] = []
     @State private var records:[ProjectArtifactIndex.Record] = []
     @State private var reloadRequest = UUID()
@@ -17,6 +19,9 @@ struct ProjectDeliverablesView: View {
     @AppStorage(PDFPhotoPolicy.preferenceKey) private var pdfPhotos = PDFPhotoPolicy.defaultValue
     @State private var error: String?
     @State private var scanExport:ProjectLibraryEntry?
+    @State private var scanFormat:ExportFormat?
+    @State private var scanIFC = false
+    @State private var technicalFormat = TechnicalMeshExporter.Format.usdz
     @State private var output = ProjectExportKind.report
     @State private var generationMessage: String?
     @State private var generatedURL: URL?
@@ -48,40 +53,29 @@ struct ProjectDeliverablesView: View {
             }
             Section("Individual scans") {
                 ForEach(workspace.project(projectID)?.references.compactMap(workspace.entry).filter { !$0.isDesign } ?? []) { entry in
-                    Button { scanExport = entry } label: { Label(workspace.title(entry,locale:locale),systemImage:"square.and.arrow.up") }
+                    Button { scanFormat = nil; technicalFormat = .usdz; scanIFC = false; scanExport = entry } label: { Label(workspace.title(entry,locale:locale),systemImage:"square.and.arrow.up") }
                 }
             }
             ForEach(ProjectArtifactCategory.allCases.filter { $0 != .all }) { category in
             Section(LocalizedStringKey(category.rawValue)) {
-                ForEach(files.filter { $0.category == category }) { file in
-                    HStack {
-                        Button { preview = file.url } label: {
-                            VStack(alignment: .leading, spacing: DS.Spacing.xs) {
-                                Text(file.url.lastPathComponent).lineLimit(2)
-                                Text(file.url.pathExtension.uppercased()+" · "+ByteCountFormatter.string(fromByteCount:file.bytes,countStyle:.file)).font(.caption).foregroundStyle(.secondary)
-                                Text(file.modified, style: .date).font(.caption).foregroundStyle(.secondary)
-                                if file.legacy { Text("Legacy filename").font(.caption).foregroundStyle(.secondary) }
-                                if let record = records.first(where:{ $0.filename == file.url.lastPathComponent }) {
-                                    Text(LocalizedStringKey(record.request.kind.rawValue)).font(.caption).foregroundStyle(.secondary)
-                                    Text(String(record.request.sourceRevision.prefix(12))).font(.caption2).monospaced().foregroundStyle(.secondary)
-                                }
+                exportActions(category)
+                let formats = Array(Set(files.filter { $0.category == category }.map { $0.url.pathExtension.uppercased() })).sorted()
+                if !formats.isEmpty {
+                    ScrollView(.horizontal) {
+                        HStack {
+                            ForEach([""]+formats,id:\.self) { format in
+                                Button { formatFilters[category.rawValue] = format } label: {
+                                    Text(format.isEmpty ? AppLanguage.text("All",locale:locale) : format)
+                                        .font(.caption.weight(.medium)).padding(DS.Spacing.s)
+                                        .background(.primary.opacity((formatFilters[category.rawValue] ?? "") == format ? 0.12 : 0.03),in:Capsule())
+                                }.buttonStyle(.plain)
                             }
-                        }.buttonStyle(.plain)
-                        Spacer()
-                        Menu {
-                            Button("Preview", systemImage: "eye") { preview = file.url }
-                            ShareLink(item: file.url) { Label("Share", systemImage: "square.and.arrow.up") }
-                            Button("Save to Files", systemImage: "folder") { fileToSave = file.url; savingFile = true }
-                            Button("Rename", systemImage: "pencil") { newName = file.url.deletingPathExtension().lastPathComponent; renaming = file }
-                            if let record = records.first(where:{ $0.filename == file.url.lastPathComponent }) {
-                                Button("Generate current revision",systemImage:"arrow.clockwise") {
-                                    includeDetails = record.request.includeDetails; output = record.request.kind
-                                    generate(record.request.kind)
-                                }
-                            }
-                            Button("Delete", systemImage: "trash", role: .destructive) { deleting = file }
-                        } label: { Image(systemName:"ellipsis.circle").frame(minWidth:DS.Size.minimumTouchTarget,minHeight:DS.Size.minimumTouchTarget) }
-                            .accessibilityLabel("Export actions")
+                        }
+                    }.scrollIndicators(.hidden)
+                }
+                LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:dynamicTypeSize.isAccessibilitySize ? 1 : 2),alignment:.leading,spacing:DS.Spacing.m) {
+                    ForEach(files.filter { $0.category == category && ((formatFilters[category.rawValue] ?? "").isEmpty || $0.url.pathExtension.uppercased() == formatFilters[category.rawValue]) }) { file in
+                        artifactCard(file)
                     }
                 }
                 if !files.contains(where:{ $0.category == category }) { Text("No exports yet").foregroundStyle(.secondary) }
@@ -92,7 +86,9 @@ struct ProjectDeliverablesView: View {
             .onAppear { visible = true }
             .onDisappear { visible = false; reloadRequest = UUID(); cancelGeneration() }
             .onChange(of:workspace.catalogueRevision) { _,_ in cancelGeneration(); generatedURL = nil; generationMessage = nil }
-            .sheet(item:$scanExport) { entry in ProjectScanExportSheet(entry:entry) }
+            .sheet(item:$scanExport,onDismiss:{ Task { await reload() } }) { entry in
+                ProjectScanExportSheet(entry:entry,initialFormat:scanFormat,initialTechnicalFormat:technicalFormat,initialIFC:scanIFC,projectDestination:.init(root:root,projectID:projectID))
+            }
             .quickLookPreview($preview)
             .fileExporter(isPresented:$savingFile,items:fileToSave.map { [$0] } ?? [],contentTypes:[fileToSave.flatMap { UTType(filenameExtension:$0.pathExtension) } ?? .data]) { result in
                 if case .failure(let failure) = result { error = failure.localizedDescription }
@@ -115,6 +111,104 @@ struct ProjectDeliverablesView: View {
                 Button("Cancel",role:.cancel) { deleting = nil }
             } message: { Text("Only this exported file is removed. Source scans and shared copies remain.") }
             .alert("Report",isPresented:Binding(get:{ error != nil },set:{ if !$0 { error = nil } })) { Button("OK") { error = nil } } message: { Text(error ?? "") }
+    }
+    @ViewBuilder private func exportActions(_ category:ProjectArtifactCategory) -> some View {
+        if category == .cad {
+            cadFormatActions
+        } else if category == .plans || category == .models {
+            ForEach(workspace.project(projectID)?.references.compactMap(workspace.entry).filter { !$0.isDesign } ?? []) { entry in
+                if entry.reference.kind != .technicalRoom || category != .plans {
+                    Menu {
+                        if entry.reference.kind == .technicalRoom {
+                            ForEach(TechnicalMeshExporter.Format.allCases.filter { category == .cad ? ($0 == .dxf || $0 == .json) : ($0 == .obj || $0 == .usdz) },id:\.self) { format in
+                                Button { technicalFormat = format; scanFormat = nil; scanIFC = false; scanExport = entry } label: {
+                                    Label(format.rawValue.uppercased(),systemImage:format == .json ? "curlybraces" : format == .dxf ? "ruler" : "cube")
+                                }
+                            }
+                        } else {
+                            ForEach(ExportFormat.allCases.filter {
+                                switch category {
+                                case .plans: return [.pdf,.png,.svg].contains($0)
+                                case .cad: return [.dxf,.json].contains($0)
+                                default: return [.obj,.stl,.ply].contains($0)
+                                }
+                            }) { format in
+                                Button { scanFormat = format; scanIFC = false; scanExport = entry } label: {
+                                    Label(LocalizedStringKey(format.titleKey),systemImage:format.systemImage)
+                                }
+                            }
+                            if category == .models || category == .cad {
+                                Button("More") { scanFormat = nil; scanIFC = false; scanExport = entry }
+                            }
+                        }
+                    } label: { Label(workspace.title(entry,locale:locale),systemImage:category == .models ? "cube" : "square.and.arrow.up") }
+                }
+            }
+        }
+    }
+
+    private var sourceEntries:[ProjectLibraryEntry] {
+        workspace.project(projectID)?.references.compactMap(workspace.entry).filter { !$0.isDesign } ?? []
+    }
+    @ViewBuilder private var cadFormatActions:some View {
+        if !sourceEntries.isEmpty {
+            ForEach([ExportFormat.dxf,.json]) { format in
+                Menu {
+                    ForEach(sourceEntries) { entry in
+                        Button(workspace.title(entry,locale:locale)) {
+                            scanFormat = format
+                            technicalFormat = format == .dxf ? .dxf : .json
+                            scanIFC = false; scanExport = entry
+                        }
+                    }
+                } label: { Label(LocalizedStringKey(format.titleKey),systemImage:format.systemImage) }
+            }
+            let architecture = sourceEntries.filter { $0.reference.kind != .technicalRoom }
+            if !architecture.isEmpty {
+                Menu {
+                    ForEach(architecture) { entry in
+                        Button(workspace.title(entry,locale:locale)) {
+                            scanFormat = nil; scanIFC = true; scanExport = entry
+                        }
+                    }
+                } label: { Label("IFC (Revit)",systemImage:"building.2") }
+            }
+        }
+    }
+
+    private func artifactCard(_ file:ProjectArtifactFile) -> some View {
+        VStack(alignment:.leading,spacing:DS.Spacing.xs) {
+            Button { preview = file.url } label: {
+                VStack(alignment: .leading, spacing: DS.Spacing.xs) {
+                    ZStack(alignment:.topTrailing) {
+                        ProjectDocumentThumbnail(file:file).frame(maxWidth:.infinity).frame(height:170)
+                        Text(file.url.pathExtension.uppercased()).font(.caption.weight(.semibold)).padding(DS.Spacing.s).dsMaterial(in:Capsule())
+                    }.frame(maxWidth:.infinity).background(DS.ColorToken.card.color,in:RoundedRectangle(cornerRadius:DS.Radius.card))
+                    Text(file.url.lastPathComponent).font(.subheadline).lineLimit(2)
+                    Text(file.url.pathExtension.uppercased()+" · "+ByteCountFormatter.string(fromByteCount:file.bytes,countStyle:.file)).font(.caption).foregroundStyle(.secondary)
+                    Text(file.modified, style: .date).font(.caption).foregroundStyle(.secondary)
+                    if file.legacy { Text("Legacy filename").font(.caption).foregroundStyle(.secondary) }
+                    if let record = records.first(where:{ $0.filename == file.url.lastPathComponent }) {
+                        Text(LocalizedStringKey(record.request.kind.rawValue)).font(.caption).foregroundStyle(.secondary)
+                        Text(String(record.request.sourceRevision.prefix(12))).font(.caption2).monospaced().foregroundStyle(.secondary)
+                    }
+                }
+            }.buttonStyle(.plain)
+            Menu {
+                Button("Preview", systemImage: "eye") { preview = file.url }
+                ShareLink(item: file.url) { Label("Share", systemImage: "square.and.arrow.up") }
+                Button("Save to Files", systemImage: "folder") { fileToSave = file.url; savingFile = true }
+                Button("Rename", systemImage: "pencil") { newName = file.url.deletingPathExtension().lastPathComponent; renaming = file }
+                if let record = records.first(where:{ $0.filename == file.url.lastPathComponent }) {
+                    Button("Generate current revision",systemImage:"arrow.clockwise") {
+                        includeDetails = record.request.includeDetails; output = record.request.kind
+                        generate(record.request.kind)
+                    }
+                }
+                Button("Delete", systemImage: "trash", role: .destructive) { deleting = file }
+            } label: { Image(systemName:"ellipsis.circle").frame(minWidth:DS.Size.minimumTouchTarget,minHeight:DS.Size.minimumTouchTarget) }
+                .accessibilityLabel("Export actions")
+        }
     }
     private func reload() async {
         let root = root,projectID = projectID,request = UUID()

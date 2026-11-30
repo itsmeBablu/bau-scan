@@ -1,7 +1,7 @@
 import Foundation
 
 enum ProjectArtifactCategory:String,CaseIterable,Identifiable {
-    case all = "All",reports = "Reports",plans = "Plans",cad = "CAD/BIM",models = "3D",photos = "Photos",audio = "Audio",archives = "Archives"
+    case all = "All",reports = "Reports and exports",plans = "Plans",cad = "CAD/BIM",models = "3D",photos = "Photos",audio = "Audio",archives = "Archives"
     var id:String { rawValue }
     static func category(_ file:URL) -> Self {
         switch file.pathExtension.lowercased() {
@@ -92,5 +92,45 @@ extension ProjectArtifacts {
             let info = try folder.resourceValues(forKeys:[.isDirectoryKey,.isSymbolicLinkKey])
             guard info.isDirectory == true,info.isSymbolicLink != true else { throw CocoaError(.fileWriteNoPermission) }
         }
+    }
+}
+
+/// Retain a generated single-file export in its project without replacing an
+/// earlier revision. Copy on disk so large meshes are not loaded into memory.
+struct ProjectExportDestination: Sendable {
+    let root: URL
+    let projectID: UUID
+    func retain(_ source: URL) throws -> URL {
+        try Task.checkCancellation()
+        let suffix = source.pathExtension.lowercased()
+        guard ProjectArtifacts.supportedExtensions.contains(suffix) else { throw CocoaError(.fileWriteInvalidFileName) }
+        let info = try source.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey])
+        guard info.isRegularFile == true,info.isSymbolicLink != true else { throw CocoaError(.fileReadNoPermission) }
+        let before = try SavedFileRevision(source)
+        let folder = try ProjectArtifacts.prepareDirectory(root:root,projectID:projectID)
+        let token = UUID().uuidString
+        let staged = folder.appendingPathComponent(".pending-"+token)
+        defer { try? FileManager.default.removeItem(at:staged) }
+        try FileManager.default.copyItem(at:source,to:staged)
+        try Task.checkCancellation()
+        guard try SavedFileRevision(source) == before else { throw CocoaError(.fileReadUnknown) }
+        let checksum = try ExportChecksum.sha256(staged)
+        var retained:URL?
+        try RoomPackage.coordinatedWrite(at:folder,options:.forMerging) { _ in
+            for candidate in try ProjectArtifacts.files(root:root,projectID:projectID) where candidate.pathExtension.lowercased() == suffix {
+                try Task.checkCancellation()
+                let revision = try SavedFileRevision(candidate)
+                if revision.bytes == before.bytes,try ExportChecksum.sha256(candidate) == checksum,
+                   try SavedFileRevision(candidate) == revision { retained = candidate; return }
+            }
+            let name = ArchivePath.component(source.deletingPathExtension().lastPathComponent)
+            let destination = folder.appendingPathComponent(name+"-"+token+"."+suffix)
+            try ProjectArtifacts.checkFolders(root:root,projectID:projectID)
+            try FileManager.default.moveItem(at:staged,to:destination)
+            retained = destination
+        }
+        guard let retained else { throw CocoaError(.fileWriteUnknown) }
+        return retained
+
     }
 }

@@ -66,12 +66,28 @@
 	<string>$(DWALK_GOOGLE_CLIENT_ID)</string>
 	<key>GIDServerClientID</key>
 	<string>$(DWALK_GOOGLE_SERVER_CLIENT_ID)</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>dWalkScan uses the camera and LiDAR to scan rooms.</string>
+	<string>dWalkScan uses the camera and LiDAR to scan rooms and take survey photos.</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2026 Babu Reddy Kanala</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>dWalkScan records voice notes only when you choose Record. Audio stays in your selected library and is not sent to AI services.</string>
+	<key>NSUbiquitousContainers</key>
+	<dict>
+		<key>iCloud.io.github.itsmebablu.dwalkscan</key>
+		<dict>
+			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
+			<true/>
+			<key>NSUbiquitousContainerName</key>
+			<string>dWalkScan</string>
+			<key>NSUbiquitousContainerSupportedFolderLevels</key>
+			<string>Any</string>
+		</dict>
+	</dict>
 	<key>TechnicalGoogleAIServiceURL</key>
 	<string>$(DWALK_GOOGLE_AI_SERVICE_URL)</string>
 	<key>UIFileSharingEnabled</key>

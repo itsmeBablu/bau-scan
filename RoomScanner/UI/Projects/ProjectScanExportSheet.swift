@@ -4,14 +4,21 @@ import UniformTypeIdentifiers
 /// Library shortcut into the existing exporters; no exports occur while loading.
 struct ProjectScanExportSheet:View {
     let entry:ProjectLibraryEntry
+    var initialFormat:ExportFormat? = nil
+    var initialTechnicalFormat:TechnicalMeshExporter.Format = .usdz
+    var initialIFC = false
+    var projectDestination:ProjectExportDestination? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var subject:ExportSubject?
     @State private var technical:TechnicalRoomPackage?
     @State private var error:String?
     var body:some View {
         Group {
-            if let subject { ExportSheet(subject:subject) }
-            else if let technical { TechnicalScanExportPanel(package:technical,name:entry.title) }
+            if let subject {
+                if initialIFC { RevitExportPanel(subject:subject,projectDestination:projectDestination) }
+                else { ExportSheet(subject:subject,initialFormat:initialFormat).projectExportDestination(projectDestination) }
+            }
+            else if let technical { TechnicalScanExportPanel(package:technical,name:entry.title,initialFormat:initialTechnicalFormat,projectDestination:projectDestination) }
             else {
                 NavigationStack {
                     Group {
@@ -42,6 +49,8 @@ struct ProjectScanExportSheet:View {
 private struct TechnicalScanExportPanel:View {
     let package:TechnicalRoomPackage
     let name:String
+    var initialFormat:TechnicalMeshExporter.Format = .usdz
+    var projectDestination:ProjectExportDestination? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var format = TechnicalMeshExporter.Format.usdz
     @State private var working = false
@@ -66,7 +75,7 @@ private struct TechnicalScanExportPanel:View {
                 if let error { Text(error).font(.caption).foregroundStyle(DS.ColorToken.error.color) }
             }.navigationTitle("Export")
                 .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Close") { dismiss() } } }
-        }.onChange(of:format) { _,_ in result = nil; error = nil }
+        }.onAppear { format = initialFormat }.onChange(of:format) { _,_ in result = nil; error = nil }
             .onDisappear { request = UUID(); task?.cancel(); task = nil; working = false }
             .fileExporter(isPresented:$saving,items:result.map { [$0] } ?? [],contentTypes:[UTType(filenameExtension:format.rawValue) ?? .data]) { outcome in
                 if case .failure(let failure) = outcome { error = failure.localizedDescription }
@@ -74,13 +83,13 @@ private struct TechnicalScanExportPanel:View {
     }
     private func generate() {
         guard !working else { return }; working = true; result = nil; error = nil
-        let token = UUID(),package = package,format = format,name = name; request = token
+        let token = UUID(),package = package,format = format,name = name,destination = projectDestination; request = token
         task = Task {
             do {
                 let url = try await BackgroundWork.run {
                     let file = try ExportService.scratchDirectory().appendingPathComponent(ArchivePath.component(name)+"."+format.rawValue)
                     try Task.checkCancellation(); try TechnicalMeshExporter.write(package,format:format,to:file); try Task.checkCancellation()
-                    return file
+                    return try destination?.retain(file) ?? file
                 }
                 guard !Task.isCancelled,request == token else { return }; result = url; working = false; task = nil
             } catch {

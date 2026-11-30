@@ -29,6 +29,25 @@ import XCTest
         XCTAssertEqual(try Data(contentsOf:source.appendingPathComponent("plan.json")),sourceBytes)
     }
 
+    func testAutosaveKeepsLaterEditsAndUndoUsesCurrentRevision() throws {
+        let plan = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"Room")
+        let session = SceneEditSession(SceneEditDocument.seed(house:House(room:plan),source:.room,id:plan.id))
+        try session.change { $0.floorColor = .init(x:0.1,y:0.2,z:0.3) }
+        let captured = session.document
+        try session.change { $0.floorColor = .init(x:0.4,y:0.5,z:0.6) }
+        var committed = captured; committed.revision = 1; committed.modifiedAt = Date()
+        session.markSaved(committed,expected:captured)
+        XCTAssertEqual(session.document.floorColor,.init(x:0.4,y:0.5,z:0.6))
+        XCTAssertTrue(session.dirty)
+        XCTAssertEqual(session.document.revision,1)
+        session.undo()
+        XCTAssertEqual(session.document.floorColor,captured.floorColor)
+        XCTAssertEqual(session.document.revision,1)
+        XCTAssertFalse(session.dirty)
+        session.redo(); XCTAssertTrue(session.dirty)
+        XCTAssertEqual(session.document.revision,1)
+    }
+
     func testWrongOrMissingSourceCannotReplaceTheCurrentDesign() throws {
         let location = StorageLocation.temporary()
         defer { try? FileManager.default.removeItem(at:location.documentsURL) }

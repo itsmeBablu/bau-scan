@@ -1699,3 +1699,434 @@ light-grey wall material is unchanged, providing separation from the white canva
 AR is a separate camera-backed branch and is unchanged. This is a one-line
 presentation substitution; no new mirrored test was added. Native live switching,
 wall contrast, camera preservation and both Apple builds remain unverified here.
+
+### November 23 capture baseline and partition corrections — 27 November 2026
+
+Compared the current checkout (c55e015 plus preserved local changes) with the last
+November 23 commit, bda846a (15:28:05 +01:00). The protected capture baseline is
+the shared AR/RoomPlan coordinate frame, continuous House capture, coaching and
+StructureBuilder assembly. This patch changes no capture/session source, audio
+policy, checkpoint lifecycle, dependency or persisted package format. Later notes,
+photos and recovery features remain. FloorPlanBuilder itself is unchanged since
+the baseline; a broad capture rollback would remove subsequent lifecycle fixes.
+
+Reproduced the detached Studio slab in a synthetic partition regression before
+the correction (four failed assertions). Read-only inspection of the affected
+saved House input also found a reversed source wall causing a 180-degree floor
+realignment. Partition contours now supply their own floor regions; Studio also
+ignores stale full-capture floor regions for partitioned rooms when rendering old
+designs, without rewriting those documents. Compound spatial section names remain
+in partition names. Identical opening references draw one symbol/dimension label
+in raster plans while retaining both room cutouts and all original model records.
+No wall straightening, inferred hallway, area adjustment or measurement accuracy
+claim was introduced. Private scan input remains in ignored local evidence only.
+
+The focused 70-test geometry/storage run passed. XcodeGen succeeded. Full macOS
+verification executed 596 tests and iOS Simulator executed 603 tests, each with
+zero failures and one existing SceneKit CPU-tessellation skip. All ten Node
+checks, strict localization (1425 keys), style and whitespace checks passed.
+Logs and xcresult bundles are in ignored `.worktrees/mac-checks/20261127-geometry/`.
+Live AR capture,
+scan quality, note/session interaction and the displayed result still require
+verification on the user's iPhone; automated geometry checks do not verify them.
+
+### Compact storage and missing saved voice markers — 27 November 2026
+
+Storage status and project rows use intrinsic vertical sizing in the Settings Form;
+a sole project exposes its existing layout/floor/area/review metrics automatically.
+Larger project lists retain their disclosure controls. Physical narrow/large-text
+layout verification remains pending.
+
+Read-only saved-note metadata confirmed that live room IDs differed from the final
+StructureBuilder capture ID. Registration formerly required an ID match and hid
+those notes even with audio enabled. Unknown IDs now fall back to the same saved
+capture's spatial frame only when position, height and story support a unique room
+(or its observing camera disambiguates a shared boundary). Out-of-room/wrong-story
+anchors remain hidden. Original note files and capture behavior are unchanged.
+Twelve focused registration/evidence tests passed, including a new transient-ID
+case and rejection checks. Full Mac (597 tests) and iOS Simulator (604 tests)
+schemes passed with zero failures and one existing SceneKit skip each. The
+signed update was installed on the connected iPhone; visual checks remain pending.
+
+### Project export category actions — 27 November 2026
+
+Project Exports now offers per-scan format menus within Plans, CAD/BIM and 3D.
+House/Room actions reuse ExportSheet; Technik actions reuse TechnicalMeshExporter.
+All formats remain the existing implementations, including additional available
+formats/IFC through the existing full export sheet. No DWG support was added.
+Generation is explicit, not triggered by opening the screen. Project-originated
+exports retain their generated single-file output in that project's Exports folder
+and refresh on sheet dismissal. A streamed filesystem copy, source revision check,
+unique destination and staged move preserve earlier exports without loading a
+large model into Data. Symbolic-link inputs are rejected and staging is cleaned
+on failure. Existing scan packages, export bytes and artifact index schemas are
+unchanged. Thirteen focused library/export-service tests passed. Final full Mac (598 tests)
+and iOS Simulator (605 tests) schemes passed with zero failures and one existing
+SceneKit skip each. Ten Node, strict localization, style and whitespace checks
+passed. Final evidence is in the ignored geometry/exports subfolder. Native menu,
+share sheet and visual layout acceptance remain pending on the iPhone.
+
+### Observed interior surfaces after room partitioning — 27 November 2026
+
+The user deleted the latest scan shown with missing walls and a combined room
+name. Its exact geometry cannot be compared against November 23, and no missing
+wall or room is reconstructed from screenshots. The current phone Houses folder
+was empty during read-only inspection. A synthetic regression nevertheless
+reproduced a concrete post-capture defect: splitting a capture retained polygon
+boundary walls only and discarded an observed partial interior wall and its
+attached window (two failing assertions before correction). Partitioning now
+retains otherwise unrepresented source walls and openings in their nearest room,
+without inventing a partition, changing floor areas or changing the AR session.
+The original observed wall segment and opening record remain intact. Thirty-four
+focused continuous-room/House/renderer tests passed. Full schemes and installation
+are recorded after completion. Exact screenshot equivalence, new capture quality
+and live tracking still require a retained device scan and iPhone verification.
+
+### Technik renderer lifetime — 27 November 2026
+
+The user reports a completely black camera background with a visible mesh and
+insufficient-features guidance. A code-path audit found that recreated camera
+hosts allocated a fresh ARView, while binding correctly refused to swap sessions
+once a survey was active. That left a new renderer with an idle camera session
+but an observable mesh preview. The survey now retains its ARView and preview
+anchor, so replacement hosts reuse the same native session. Host disposal no
+longer duplicates shutdown; the scan screen's existing onDisappear, Finish and
+explicit discard paths still stop capture. No resetTracking/removeAnchors, map
+replacement, exposure override or relaxation of tracking/alignment checks was
+added. A new iOS lifecycle test constructs replacement hosts and checks camera
+identity, session identity and a single preview anchor. The earlier iOS run was
+cancelled after this new change; final-ios.log/xcresult records the complete rerun.
+The final full iOS scheme passed 607 tests with zero failures and one existing
+SceneKit skip, including the new renderer-lifetime test. Mac passed 599 tests
+with zero failures and the same existing skip for its platform. The signed update
+was installed on the connected iPhone. Black-feed resolution and real-camera
+tracking remain device verification pending.
+
+### Visible CAD/BIM format rows — 27 November 2026
+
+Project Exports presents DXF, JSON and architectural IFC (Revit) as visible native
+format menus with ruler, curlybraces and building.2 SF Symbols. Each chooses an
+eligible scan from the current project. IFC opens the existing Revit exporter
+directly, retaining the existing options and project destination. Technik DXF/JSON
+reuse their existing mesh exporter; an unsupported Technik IFC shortcut is not
+offered. Other format menu items also show their existing native format icons.
+No exporter algorithm, file format, scan session or dependency changed. Ten Node,
+strict localization, style and whitespace checks passed. Final full Mac (599 tests) and iOS Simulator (607 tests) schemes passed with
+zero failures and one existing SceneKit skip each. Logs and xcresult bundles
+are in ignored `.worktrees/mac-checks/20261127-cad-icons/`. Native menu layout,
+sharing and the selected symbols remain pending physical-device acceptance.
+
+### Approved continuous House capture baseline — 27 November 2026
+
+Compared isolated upstream fc25b33 with local November 23 bda846a and the current
+dirty checkout. Upstream uses explicit per-room continuation; bda846a implements
+the user's continuous one-Finish House flow. User approved retaining that flow
+under the current features. The normal finalization path now passes the final
+RoomCaptureView-processed CapturedRoom directly into StructureBuilder, stopping
+RoomCaptureSession before assembly as bda846a did. Final processed evidence is
+still durably saved first. Disk decoding remains for previously completed rooms
+and explicit retry; partial checkpoints never enter StructureBuilder. Shared
+ARSession ownership, depth semantics, coaching, audio acquisition, observer
+forwarding, checkpoint policy, note/pin APIs, recovery and exports are retained.
+This is not a claim that the complete coordinator is byte-identical to bda846a.
+
+Derived room polygons remain available for spatial names/areas, but no longer
+replace observed walls with clipped/reversed/extended polygon-edge segments.
+Every original source wall and opening remains represented; otherwise unmatched
+furniture is assigned to the nearest derived room instead of disappearing.
+A new invariant regression checks original wall/opening equality, object IDs,
+resolved wall provenance and hosted openings. Ninety-one initial focused tests
+passed before the final invariant additions. Full Mac (600 tests) and iOS
+Simulator (608 tests) schemes passed on the final tree, each with zero failures
+and one existing SceneKit skip. XcodeGen, ten Node checks, strict localization,
+style and whitespace checks passed. Evidence is retained in ignored
+`.worktrees/mac-checks/20261127-core-baseline/`. Original package formats and saved source bytes are unchanged. No
+hallway, wall or door is generated to imitate a screenshot. Missing observations
+and live scan quality require retained real captures and device verification.
+
+### Lighter project tab symbols — 27 November 2026
+
+After the approved capture baseline passed both complete schemes and was installed,
+the user requested lighter bottom-bar symbols with the same icon choices. Tab
+labels now request light-weight 23-point SF Symbols and suppress automatic fill
+variants; labels, destinations and selected tint remain. This presentation-only
+follow-up passed Node, strict localization, style and whitespace checks and is
+built for iPhone separately. The full-suite counts above precede this icon-only
+edit. Native tab rendering, selected states and Dynamic Type need visual device
+acceptance; no full physical scan validation is inferred from installation.
+
+### Compact scan library and native tab images — 27 November 2026
+
+User device feedback showed that SwiftUI tab-label font/variant modifiers did
+not prevent native filled/bold icons. A workspace-scoped UIKit adapter now sets
+the actual five UITabBarItem normal/selected images to cached 22-point light
+outline symbols. It preserves native tint, labels, selection and navigation; no
+global UIAppearance is used. Items are only assigned when their images differ,
+avoiding a repeated layout mutation loop. Actual tab-controller discovery follows
+the visible navigation branch. Native rendering remains device acceptance pending.
+
+Scan-library floor headers and grids now use full width rather than nested
+DisclosureGroup content sizing. Unassigned building headers are omitted; named
+buildings remain collapsible. Cards use 130-point previews and a compact adaptive
+room-count/area line; accessibility can stack those metrics. All context actions
+and per-floor room disclosures remain.
+
+The Node suite exposed an earlier stale failure of its exact worker-call guard:
+ExportSheet had wrapped the work closure when project retention was added. Prior
+blanket Node-pass statements for that tree were incorrect. Restored the checked
+BackgroundWork.run(work) call and kept project retention in a second background
+operation with cancellation between them. No test assertion changed. Ten Node
+checks now pass; 13 focused Mac export/library tests, strict localization, style
+and whitespace pass. The prior 608/600 full-suite counts precede this UI/worker
+follow-up and are not represented as rerun results for it. Signed iPhone build
+and installation logs are retained in ignored 20261127-library-refine evidence.
+
+### Retained House T-junction room separation — 27 November 2026
+
+The user retained the affected House. Read-only geometry inspection found one
+Apple capture containing a bathroom plus a combined bedroom/living/kitchen and
+corridor region. The single-pass splitter missed a divider ending at an interior
+T-junction and a corridor boundary made from nearly collinear wall segments.
+Contour vertex duplicates/collinear exterior contacts also rejected valid cuts.
+
+Derived boundary support now joins observed nearly collinear segments (15 cm
+line tolerance, existing 25 cm endpoint tolerance), repeats cuts until stable,
+deduplicates contour contacts and rejects line spans crossing exterior concave
+gaps. Original walls/openings remain unchanged. A synthetic failing regression
+was run before the fix. The retained capture then resolved into four regions:
+bedroom 14.3484 m², bathroom 7.3949 m², unidentified room/corridor 5.5877 m² and
+living/kitchen 21.6695 m². Total area remained unchanged within 0.01 m². The
+unidentified region is displayed as Room and can be renamed; hallway semantics
+were not fabricated from an image.
+
+Existing saved House refresh formerly restored names by index-derived ID, which
+can move a combined name onto a different physical region after a split. Custom
+names/IDs now follow unchanged source/story/polygon regions; new regions use
+noncolliding deterministic IDs and generated names. Regression checks cover
+reordering, custom names, split regions and repeatability. Existing save/refresh
+transactions and native schemas are unchanged. Twenty-seven focused checks
+passed, including a temporary private-input diagnostic subsequently removed.
+Private source JSON remains solely in ignored local evidence. Ten Node, strict
+localization, style and whitespace checks passed. Full Mac (602 tests) and iOS Simulator (610 tests) schemes passed with zero
+failures and one existing SceneKit skip each. The signed update was installed
+on the connected iPhone. On-device visual acceptance remains pending.
+
+### Stable project navigation symbols and Studio elevation — 27 November 2026
+
+Device feedback confirmed that native TabView regenerated filled/bold icons on
+selection, competing with the scoped UIKit image adapter. That adapter is removed.
+The workspace retains its five TabView destinations and independent paths, hides
+the native tab bar and supplies a single safe-area light-outline control bar.
+Selected and unselected icons use the same 22-point light SF Symbol; only color
+and selection background change. Buttons retain labels/selected accessibility
+traits and the bar hides when the active path opens a scan or Studio. Physical
+weight stability, navigation, safe areas and large text remain device checks.
+
+Studio seed height lookup now uses sourceCaptureID for split rooms. Previously
+a TV in a derived room missed its original raw object and fell to floor height.
+Saved designs recover elevation in memory only when their source object exists,
+the old scanReference matches the still-unedited position/size/yaw/family/axis,
+and that reference is exactly the old half-height floor fallback. Moved, resized,
+replaced and added objects are retained; scan packages are not rewritten. A new
+regression covers raised TV height, legacy fallback, moved-object preservation
+and repeated recovery. The first focused build exposed a test-only Swift access
+exclusivity error; it was corrected without relaxing assertions. Full Mac (603 tests) and iOS Simulator (611 tests) schemes passed with zero
+failures and one existing SceneKit skip each. The signed update was installed.
+Ten Node, localization, style and whitespace pass.
+
+### Single glass bar and default voice waveforms — 27 November 2026
+
+On-device feedback found that hiding native TabView was insufficient and both
+bars could appear. Removed TabView/UITabBarController from the project workspace
+instead of competing with native selection updates. One SwiftUI liquid-glass
+bar now controls five independent NavigationStacks. Only visited pages are
+mounted; they remain mounted with inactive pages hidden from touch/accessibility
+so their navigation/input state is retained. The bar hides when a detail path
+is open. Thin monochrome outline icons have fixed weight in every selection.
+The final iPhone build succeeded. Tab switching, deep links, back navigation,
+keyboard and large-text behavior remain physical-device acceptance checks.
+
+Voice rows request cached waveform peaks before Play. Preview reads and decoding
+are serialized inside AudioWaveformCache; no player/audio-session ownership is
+created, previews cancel with row tasks, and rendering keeps fixed-height lines
+while playback progress changes. Fourteen focused note/export tests passed. Ten
+Node, strict localization, style and whitespace checks passed. Earlier 611/603
+full-suite counts precede these waveform/container follow-ups. Saved scan, note
+and Studio formats remain unchanged. Installation evidence is retained in
+ignored `.worktrees/mac-checks/20261127-single-glass-bar/`.
+
+### Studio visual modes and CAD-style wall hatches — 27 November 2026
+
+Full-width plan previews now render saved House/Room geometry at 1800×1200
+instead of enlarging the 256-pixel thumbnail. Rendering stays in background work;
+small covers remain bounded thumbnail reads. The iPhone build was installed.
+
+Studio has session-only Realistic (existing PBR), Paper, Pastel, Wireframe and
+Shaded display modes under Visual style. Modes clone presentation materials and
+rebuild without reframing the camera; they do not change the source document or
+scan. Nondefault modes disable the object-only patch path so newly edited models
+receive the selected style. Fifty-two Studio tests passed including a mode/source
+immutability check. No generated photoreal textures or saved-style persistence
+was claimed. PNG uses the displayed scene; model exports keep document materials.
+
+2D plan options offer Solid (unchanged default), Diagonal hatch, Double diagonal,
+Crosshatch, Stipple and Outline. Drawing is clipped to resolved wall footprints
+at floor level, preserving hosted opening cutouts. Patterns are native drafting
+styles, inspired by Autodesk's documented 45-degree hatch approach; they do not
+classify wall materials or add proprietary PAT assets. Fifteen renderer tests
+passed with hatch/source invariants. The earlier combined Studio/renderer subset
+also passed. Ten Node, strict localization and whitespace checks passed. These
+focused results do not replace the earlier full-suite evidence for a different
+tree. Hatch choices currently affect the interactive 2D renderer, not SVG/DXF
+export settings. Native appearance and style controls require iPhone acceptance.
+Evidence is in ignored 20261127-sharp-plan, 20261127-studio-styles and
+20261127-wall-hatch directories.
+
+### Hatch spacing, rotation and wall zones — 27 November 2026
+
+Added horizontal/vertical lines, square grid, brick and dashed diagonal alongside
+the earlier solid/diagonal/double/cross/stipple/outline styles. Interactive options
+include shared spacing scale 0.5–4×, rotation 0–180° and reset. Renderer clamps
+invalid/nonfinite scale/angle preferences. Interior and exterior resolved walls
+have independent optional patterns, defaulting to the main choice. Classification
+is derived from HouseWallGraph opposing faces, not a guaranteed envelope/material
+survey. Pattern coordinates share the drawing origin after rotation; connected
+fragments no longer restart diagonal phase. Outlines are stroked outside the
+union of disjoint resolved footprints to suppress internal fragment seams while
+retaining opening boundaries. Existing solid/default renderer remains intact.
+
+Thirty-one renderer/wall-graph tests passed, including independent interior and
+exterior rendering, every style, scale/angle bounds and source immutability. Ten
+Node checks, strict localization and whitespace passed. The signed iPhone build
+is verified separately in ignored 20261127-wall-hatch-zones logs; no full-suite
+rerun or actual-device visual validation is claimed for this hatch-only change.
+These settings remain interactive plan preferences, not DXF/PAT export options.
+
+### Studio face outlines, Paper lines and transparency — 27 November 2026
+
+Wireframe now uses welded mesh boundary/crease edges rather than triangle fill
+mode. Coplanar diagonals are suppressed and edges above an approximately 30-degree
+crease retained; underlying faces stay pale for simple hidden-line presentation.
+Paper uses flat warm paper faces with graphite-like outlines. Edge derivation
+reads bounded float triangle buffers, welds local coincident vertices and creates
+line geometry as presentation children, leaving source meshes unchanged. Other
+geometry primitive types retain their face material and may lack extracted edges;
+no reconstruction or CAD-topology claim is made.
+
+Visual style is a direct floating-dock button opening a medium options sheet.
+It includes a 0–90% model transparency slider, applied to shell/object nodes in
+the viewport without rewriting document materials or scan packages. PNG captures
+current appearance; model exports remain based on document materials. Fifty-three
+Studio tests passed, including flat-face diagonal removal/source preservation.
+Ten Node, strict localization, style and whitespace checks passed. Signed device
+build/install evidence is retained under ignored 20261127-studio-face-lines;
+visual edge legibility, transparency ordering and large-scene performance remain
+physical-device checks. No full-suite rerun is claimed for this display change.
+
+## 2026-11-27 — Studio save lifecycle, visual selectors and project file UI
+
+Local continuation on main `c55e015b3ec227d5899d7107280f1162008cfb08`, preserving the existing dirty tree; no pull/push/dependency update. Evidence: `.worktrees/mac-checks/20261127-delete-final/`.
+
+- Dashboard floor-plan cards reuse rename/removal/export handlers. Single-story overview entries no longer repeat a floor folder. Library list entries have separators; Options/Scan is top-right and + is bottom-right with light symbols.
+- Studio Back saves before dismissing; 900 ms debounced autosave uses the existing design transaction. A late save cannot overwrite a newer edit. Undo/redo carries the committed revision. iOS dismantling stops rendering and detaches scene/gestures without clearing a replacement viewport.
+- Paper is monochrome with grey floors, white furniture and neutral lighting; Wireframe removes furniture submesh clutter in favour of one envelope per object. Hatch selection uses visual swatches. Realistic/source geometry is unchanged by these presentation choices.
+- Feet lengths and one/two/three decimal places added; area remains m². Google AI is labelled Coming soon and disabled. No provider key, upload, payment or authentication change was made.
+- More 2D furniture/fixture details use measured footprints/rotation. Project Photos/Files/Reports previews support import/report entry points; exports have format badges/filters and a two-column grid (one column at accessibility sizes). Imported photos remain unanchored attachments. Existing artifact transaction/rename/delete/share handlers remain in use.
+- Explicit Delete normalizes directory URL path components, stages the selected package and matching design before catalogue publication, then purges staged files. Other scans and shared project notes/exports remain. Legacy recoverable removal behavior remains available to existing callers/tests. New tests verify trailing-directory URLs, cascade scope and source restoration when a linked design is rejected.
+
+Final macOS full scheme: 614 tests, zero failures, one existing SceneKit skip. Ten Node checks, strict localization, style and whitespace passed. Intermediate iOS verification caught a nonportable new fixture assertion about Foundation URL normalization; the fixture now explicitly constructs file/directory URL variants while keeping all deletion/rollback assertions. Failure evidence is retained in `20261127-studio-media/`. Final iOS result and installation are recorded below after completion.
+
+Device acceptance is pending: the reported Studio close-to-Home-Screen crash has no recovered physical-device crash log. Saving/teardown safeguards and passing simulator tests do not establish that the physical crash is resolved. Recheck Back/save/reopen/Restore, imports/deletion, light/dark layouts and actual AR on the iPhone. No real user scan was deleted by automated checks.
+
+Final iOS simulator scheme: 622 tests, zero failures, one existing SceneKit skip, on iPhone 18 Pro simulator `5E936794-9138-416F-A8E4-0AC69BA6CCDD`. Final Mac and iOS `.xcresult` bundles/logs are retained in `20261127-delete-final/`. Device build/install follows; all physical behavior/visual checks remain pending until verified on the iPhone.
+
+Device build, installation and launch succeeded for `io.github.itsmebablu.dwalkscan.t1` on the paired iPhone 14 Pro. This confirms deployment/launch only, not Studio-close, scan, visual or destructive-action acceptance.
+
+Last read-only organization review: floor/room photo albums are metadata-based; original scan photos remain inside their source packages. Project files and exports are isolated under `Projects/<projectID>/Exports` and categorized in the UI without moving existing packages. New imported photos are unanchored project-level attachments; the scanned-photo album browser remains organized by captured floor/room. Shared project notes and exports are intentionally preserved by individual scan deletion. No physical data migration or real scan deletion was performed for this review.
+
+## 2026-11-27 — PDF cards, compact hatch control and Studio presentation follow-up
+
+Removed overview + actions for Photos/Files/Reports, preserving See All and the import/generation actions inside the file screen. The floor-plan carousel hides its horizontal indicator. PDF cards in overview and exports now render the real first page through a background actor with an in-memory cost-limited cache, bounded pixel dimensions, file revision invalidation and safe fallback for unreadable files. Source PDFs are never rewritten. New PDF tests cover the first page/size/source preservation, atomic replacement refresh and corrupt input.
+
+Hatch swatches now match body-text height while retaining an accessible touch target. Vertical swipes on the swatch cycle patterns; tapping still opens the visual chooser, and VoiceOver supports increment/decrement. Google AI's Coming soon label uses the same adaptive inline DS badge as AI AR mode.
+
+House/Technik List no longer embeds a whole floor group in one native List row: individual navigation/context-menu targets live in a lazy scroll stack, with separators and a single disclosure chevron. Actual long-press behavior remains a device acceptance check.
+
+Wireframe no longer adds whole-object bounding cages. A bounded set of actual local primitive/mesh part edges is depth-tested and does not cast shadows. Paper uses neutral shaded furniture, darker grey floors, wall edges only, and disables HDR exposure that washed out the contrast. Style changes cancel an unfinished drag before rebuilding, preserve the camera, and clear old furniture edge overlays. Source document geometry and file formats are unchanged. Regression coverage was updated to assert physical part edges/no cages and a runtime Wireframe→Paper switch.
+
+Final macOS full scheme passed: 618 tests, zero failures, one existing skip. Final iOS scheme and installation are pending at this entry; final results follow. Evidence: `.worktrees/mac-checks/20261127-studio-style-final/`. Physical visual/gesture/long-press/Studio-close checks are not inferred from simulator success.
+
+Final iOS full scheme passed: 626 tests, zero failures, one existing skip. Mac: 618, zero failures, one existing skip. Both suite exit codes are 0. Node (10), strict localization, style and whitespace passed. Installation/launch results follow; the physical checks above remain pending.
+
+Device build, installation and launch succeeded for `io.github.itsmebablu.dwalkscan.t1` on the paired iPhone 14 Pro after the final suites. Device appearance/gestures, per-plan context-menu isolation and the reported Studio-close crash still require physical acceptance; no actual user scan was deleted during verification.
+
+## 2026-11-27 — Compact hatch row spacing and overview arrows
+
+Presentation-only follow-up: removed Form's additional vertical insets on the three hatch rows, retaining text-height swatches and the minimum touch target. Photos/Files/Reports overview links now use light chevrons with the same accessible See All label and destinations. Two UI files changed (+5/−2 lines relative to this follow-up's starting source).
+
+Mac and iPhone builds passed; all ten Node checks, strict localization, style and whitespace passed. Installed and launched on the paired iPhone (`io.github.itsmebablu.dwalkscan.t1`). Evidence: `.worktrees/mac-checks/20261127-hatch-arrows/`. Full Swift schemes were not repeated for this inset/icon-only follow-up; the preceding full run was 618 Mac/626 iOS with zero failures. Actual row spacing and tap/hold appearance still require physical acceptance.
+
+## 2026-11-27 — Device-reported Studio Back stack overflow and dark canvas
+
+Retrieved only the two recent dWalkScan crash reports (22:48:27 and 22:48:32, Europe/Berlin) from the paired iPhone's systemCrashLogs domain, without removing device reports. They identify a main-thread stack-guard fault/stack size exceeded while constructing `StudioEditorView.modelMenu`, `designActions`, `phoneDockActions` and the editor body. This supersedes earlier entries that had no recovered device crash log. Raw reports remain private in ignored `.worktrees/mac-checks/20261127-studio-back/`.
+
+The editor's media, preferences, lifecycle, selection, dock, design menu and large sheet contents now have bounded, deferred/type-erased view boundaries rather than eager nested construction in the parent body. The model menu is a small independent view. The autosave task body was extracted into a typed async method with the same debounce/write behavior. Disappearance clears session command callbacks alongside the existing controller callbacks. Initial compile attempts exposed remaining oversized expressions; those failures are retained in `verification/`, `final/` and `build-check/`. No compiler limit, optimization flag or test assertion was relaxed.
+
+Studio now observes the actual SwiftUI color scheme and updates the scene background to charcoal in dark mode, preserving its camera and document. Voice Notes uses the same light arrow as the other overview sections and no longer adds a Show more link. The unrequested Import File action previously copied from a UI reference has been removed from Exports, including its unused picker state/handler. Existing exports and stored files remain; existing Studio JSON project import is unchanged. No app logo assets were changed.
+
+Final evidence: `verified/` full schemes passed, 620 Mac tests and 629 iOS tests, zero failures, one existing skip per scheme. New regressions verify deferred construction, dark/light background changes with camera preservation, and repeated iOS hosting-controller Studio rebuilds. Ten Node checks, strict localization, style and whitespace passed. Device build/install/launch succeeded for `io.github.itsmebablu.dwalkscan.t1`. The user has been asked to repeat Studio Back on the physical iPhone; device crash resolution remains pending until that result arrives.
+
+## 2026-11-28 — Recovery project, imperial units, exports and Studio styles
+
+Studio design discovery now attaches an unowned design to its source's project before creating a recovery group. Genuine orphan/offline references remain recoverable. The project browser hides only an empty automatic group with no notes, details or project data folder; it does not delete catalogue records or files. Existing explicit project assignments and local/iCloud identities remain separate.
+
+Added inches and decimal feet-and-inches to app/project units. Total inches round before splitting at twelve; geometry stays in meters and areas remain explicitly m². The project Language picker is removed; the app picker and legacy explicit language overrides remain. Project settings now expose reports/exports and project data controls directly alongside measurement, capture, export and storage defaults. The overview Reports heading is now Reports and exports. Import File remains absent from Exports.
+
+Single-file export retention compares staged file checksums against saved files under coordinated publication: identical contents reuse one saved file while distinct revisions remain. Existing generated-report request reuse is preserved and now has an explicit PDF regression. No existing export or recovery file was deleted. Technik previews render dark backgrounds from retained capture geometry; Studio preview keys include the current theme. Captured model colors and original thumbnails are not inverted or rewritten.
+
+Wireframe disables face color/depth writes and displays physical part and crease edges, without triangle tessellation or whole-object cages. Dark mode uses lighter edges. Hidden line retains opaque faces as a separate choice; Clay adds a neutral material view. The local November 23 baseline bda846a has no additional global visual-style enum to restore; capture, source geometry and current feature controls were retained.
+
+Verification evidence: `.worktrees/mac-checks/20261128-project-styles/`. Initial sandbox-only Xcode attempts could not access caches/services. The first unrestricted Mac run compiled and ran 622 tests with one assertion failure caused by `/var` versus `/private/var` URL aliases in the new reuse test. The assertion now compares resolved paths and still verifies byte preservation, one identical artifact, separate changed revision, project isolation and symlink rejection. Final full suites and device installation are pending below. Node (10), strict localization, style and whitespace checks passed. Physical preview appearance, Wireframe presentation and the previously reported Studio Back behavior still require user acceptance.
+
+Final verification in `final/`: both full schemes passed, 623 Mac tests and 632 iOS simulator tests, zero failures and one existing skip per scheme. PDF reuse, inch rollover/locale precision, design/source recovery ownership, actual edge-only Wireframe and light/dark preview-cache separation passed. Node 10/10, strict EN/DE localization, style and whitespace passed. XcodeGen regeneration passed; no dependency versions were changed. Device build/install results follow.
+
+Signed iPhone device build passed (`final/device-build.log`). Installation is currently blocked by device connectivity: the first attempt disconnected immediately; retry failed establishing the CoreDevice tunnel (error 4000 / network timeout). Device still appears paired, which does not prove tunnel availability. User was asked to unlock/reconnect by USB. No successful installation or physical acceptance is claimed for this build yet. See `final/install.log` and `final/install-retry.log`.
+
+Connection recovered on the final retry. Installation succeeded for `io.github.itsmebablu.dwalkscan.t1` on the paired iPhone 14 Pro (`final/install-reconnect-check.log`). Automatic launch was denied because the iPhone is locked (`final/launch.log`, FBSOpenApplicationErrorDomain Locked). The updated app is installed; physical UI/Back acceptance remains pending. User may unlock and open dWalkScan normally.
+
+## 2026-11-29 — iPhone/iPad App Store preparation (local, not submitted)
+
+Added a separate RoomScannerAppStore scheme and Release-AppStore configuration: production bundle io.github.itsmebablu.dwalkscan, iPhone/iPad families 1,2, iOS/iPadOS 18+, release dSYMs and existing iCloud document entitlements. The production xcconfig does not import personal Google/signing overrides. Build settings explicitly verified DWALK_APP_STORE without ROOMSCANNER_LOCAL_ONLY. Existing .t1 Debug and local-only Release-Local installations/configuration remain separate. Existing opaque 1024px icon/logo assets were retained.
+
+Added offline privacy policy, support email supplied by the owner, open-source notices including original MIT/dependency licences, and EN/DE system camera/microphone permission descriptions. App Store configuration omits unreleased AI placeholders, Google connection/setup controls and developer source-password UI; Google configuration also rejects this release channel. Active scanning, Studio, project data and exports are retained. Existing non-store builds keep their prior controls. Encryption declaration covers current OS/standard-protocol use; final export-compliance questionnaire remains the owner's attestation.
+
+Prepared unsigned-archive and local signed-export tooling (no automatic upload), offline archive preflight, EN/DE listing copy within length limits, staged privacy/support HTML, review notes, privacy-answer review notes and enrollment support-message draft under release/app-store/. Public privacy/support URLs are intentionally unresolved, not invented. Enrollment remains blocked with Apple's Unable to Continue message; the owner must use Apple Developer Support. No account agreement was accepted, membership purchased, certificate/profile created or App Store submission made.
+
+Evidence: .worktrees/mac-checks/20261128-app-store/. Initial and final/ production archives passed offline structure checks: production bundle, arm64, iPhone+iPad, iOS18, assets, symbols, SDK privacy resources and no Sparkle. The aggregate local SDK inventory includes GoogleSignIn data categories even though sign-in is disabled, so no blanket Data Not Collected claim was made. Store privacy answers still require final signed-runtime/SDK-report review. The gate rejects a wrong production bundle even under Python -O.
+
+final/ full suites passed (623 Mac, 632 iOS on isolated 13-inch iPad; one existing skip each). Some wall-clock test/boot durations include host inactivity overnight and are not performance acceptance measurements. Eight actual UI screenshot candidates were captured with synthetic test data: iPhone Pro Max 1320×2868 and 13-inch iPad 2064×2752, projects/dashboard, EN-light/DE-dark. Visible iPhone and iPad dashboard/project samples were inspected. These Debug-generated candidates do not show the store-only settings differences; final marketing selection/parity approval is pending. Actual iPad landscape/window resizing could not be exercised through the available desktop Simulator UI surface; physical capture, Studio Back, audio, iCloud and iPad landscape remain acceptance gates.
+
+The ready/ archive and full suites subsequently passed (623 Mac / 632 iOS); the villa follow-up below supersedes that source snapshot. Node 10, strict localization, style, script syntax, plist and whitespace checks passed at preparation checkpoints. All changes remain local; no push or remote workflow was run.
+
+
+## 2026-11-29 — Explicit three-floor villa example
+
+Projects → + → Add demo villa and the empty-state Explore demo villa action create a designed, editable example, never a measured capture. Ground/first/second floors contain 25 spaces including garden, two parking spaces, balconies, stairs, furniture, radiators, heating risers and ventilation. A separate plant-room example includes boiler, tank, manifold, pump, electrical panel, four pipe runs and a duct. Outdoor areas are explicitly included in example totals; technical values are entered illustrative values with no accuracy attestation. No Apple capture geometry, camera images, AR world map or live-capture journal is fabricated.
+
+Installation stages native packages and two Studio designs, then publishes files and references inside the catalogue coordinator. Repeated/concurrent adds return one existing demo and retain edits. Publication failure rolls back only new owned files; symlinked catalogue folders are rejected. Existing projects and original scans are retained. New car, plant and stairs symbols/models are available in Studio. The first House floor-plan load selects the lowest available story rather than overlaying all floors; explicit All selection remains available.
+
+Five dedicated regressions cover geometry/object placement, native package round trips, repeated adds/rename preservation, rollback, concurrent publication and unsafe folder rejection. Final evidence is in ignored .worktrees/mac-checks/20261129-demo-villa/. Final suites passed 629 Mac / 638 iOS tests, zero failures, one existing skip each. The universal unsigned archive passed offline preflight (arm64, iPhone+iPad, iOS18+, 10 privacy manifests); distribution validation remains blocked by enrollment/signing. The final Debug .t1 device build and installation succeeded on the paired iPhone 14 Pro. Automatic launch was denied by iOS because the phone was locked; no physical UI acceptance is claimed. Ten Node checks, strict EN/DE localization (1517 keys), style and whitespace passed. Screenshot capture waits for an actual Studio render frame in DEBUG simulator mode only; no production renderer delegate is installed by that hook.
+
+Ten current synthetic villa screenshot candidates were captured at iPhone Pro Max / 13-inch iPad dimensions (EN-light / DE-dark). iPhone Studio light/dark and iPad Studio light were visually inspected with the furnished ground floor, garden and cars visible. The final screenshot run timed out opening the second, German-dark iPad plan sheet and therefore did not capture its Studio frame; those two missing candidates are not packaged. An earlier cold first-frame blank Studio candidate is also excluded. These automation limitations do not replace physical iPad landscape/Studio Back acceptance, which remain pending. No captured scene or user document was used for marketing samples.
+
+## 2026-11-30 — Villa removal and structure / German / Technik review
+
+Removed the opt-in villa generator, installer, preview, UI actions, render-only screenshot hooks and listing promises. Retained reusable Studio furniture families and additive legacy project metadata for compatibility. A narrowly scoped retirement migration matches only `three-floor-villa-v1`, never a project name. It uses project deletion preflight/coordination to remove the demo's packages, Studio designs and project artifacts; source files needed by a retained design are protected. Offline libraries fail without deleting that project's data. Normal projects named Demo villa are untouched. The migration runs before catalogue discovery to prevent removed example files from resurfacing as Unsorted.
+
+Reviewed project catalogue membership and recovery, floor/zone metadata, native scan storage, project evidence and exports. Native UUID packages remain in Rooms/Houses/TechnicalRooms, editable designs in SceneEdits, and project notes/assets/exports under Projects/<UUID>. Floor/zone assignment does not physically relocate scans. Room rows now fall back to the plan's assigned level when a per-story mapping is absent. Deletion rollback executes before releasing the catalogue coordinator, retaining the existing outer retry for restoration failures.
+
+Technik capture keeps its retained renderer/session, manual mesh overlay and existing interruption/checkpoint protections. No new AR reset, invented geometry or tracking accuracy claim was introduced. Localized dynamic camera/evidence/health warnings and capture-phase labels into German; persisted phase raw values remain unchanged. German camera tracking, low-light, depth and recovery guidance now passes through localization. The dynamic Studio save state, manipulation guidance and Technik photo/alignment controls also resolve translated labels; these were not detected by the literal-only audit. Physical camera quality, insufficient-features behavior and Studio Back still require device acceptance; simulator/state tests cannot certify live LiDAR behavior.
+
+Verification in ignored .worktrees/mac-checks/20261130-review/. Initial builds exposed a removed project-move helper and Swift type-check limits in the large plan-card/move-menu expressions. The helper was restored and the content/menu were separated into smaller expressions without changing actions or weakening compiler/test settings. An intermediate iOS run executed 635 tests with one existing CloudToggleRaceTests two-second expectation timeout; that test passed unchanged in the final rerun. The final verified/ suites passed 626 Mac and 635 iOS tests with zero failures and one existing skip per scheme. All three retirement/German regressions passed on both platforms, as did the unchanged CloudToggleRaceTests and iOS camera-session tests. Ten Node checks, strict localization (1571 keys), style, script syntax, plist and whitespace checks passed. Final installation and push outcomes follow when completed. Unrelated pre-existing .agents skill edits are excluded from the application commit. No Apple submission/upload is authorized by this repository push.
+
+Final device outcome: Debug device build succeeded; installed and launched `io.github.itsmebablu.dwalkscan.t1` on the paired iPhone 14 Pro. A read-only copy of only its project catalogue confirmed zero projects with the retired villa identifier after launch. That private catalogue remains ignored and is not part of the commit. This confirms retirement on the installed app; it does not certify a new physical LiDAR capture or Studio Back interaction.

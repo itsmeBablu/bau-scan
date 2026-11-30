@@ -1,0 +1,28 @@
+Erfassen Sie bestehende Räume und erstellen Sie Grundrisse, Messübersichten und bearbeitbare 3D-Entwürfe.
+
+
+ERFASSEN UND ORGANISIEREN
+• Räume und Häuser mit einem kompatiblen iPhone oder iPad Pro mit LiDAR scannen.
+• Grundrisse nach Projekt, Etage und Zone ordnen.
+• Bestandsfotos, Sprachnotizen, Dateien und Berichte zusammenhalten.
+
+GRUNDRISSE UND MASSE
+• Wände, Türen, Fenster und Raumflächen in 2D prüfen.
+• Metrische Einheiten, Fuß, Zoll oder Fuß und Zoll für Längen wählen.
+• Beschriftungen, Sichtbarkeit und Wandschraffuren anpassen.
+
+IN STUDIO ENTWERFEN
+• Möbel, technische Ausstattung und Layoutänderungen getrennt vom Originalscan erkunden.
+• Darstellungen wie Papier, Pastell, Drahtmodell, verdeckte Kanten und Tonmodell wählen.
+• Entwürfe speichern und frühere Arbeit wiederherstellen.
+
+ERGEBNISSE TEILEN
+• PDF-Berichte und Mengenübersichten erstellen.
+• Unterstützte Grundriss-, CAD/BIM- und 3D-Formate exportieren.
+• Lokal speichern oder iCloud für unterstützte Bibliotheken wählen.
+
+Scannen erfordert kompatible LiDAR-Hardware. Unterstützte gespeicherte Scans und Entwürfe können auf anderen unterstützten Geräten angezeigt werden. Kamera- und Mikrofonberechtigungen werden für die jeweiligen Funktionen angefordert. Für Scannen und Entwerfen ist kein Entwicklerkonto oder Google-Login erforderlich.
+
+Scanergebnisse und Objekterkennung sind Schätzungen. Prüfen Sie Maße und Geometrie vor baulichen oder technischen Entscheidungen.
+
+Support: kanala.babureddy@gmail.com

@@ -5,6 +5,9 @@ public enum MeasurementUnit: String, CaseIterable, Identifiable, Codable {
     case millimeters = "mm"
     case meters = "m"
     case both = "both"
+    case feet = "ft"
+    case inches = "in"
+    case feetAndInches = "ft-in"
 
     public var id: String { rawValue }
 
@@ -13,6 +16,9 @@ public enum MeasurementUnit: String, CaseIterable, Identifiable, Codable {
         case .millimeters: return "unit.millimeters"
         case .meters: return "unit.meters"
         case .both: return "unit.both"
+        case .feet: return "Feet"
+        case .inches: return "Inches"
+        case .feetAndInches: return "Feet and inches"
         }
     }
 
@@ -21,6 +27,9 @@ public enum MeasurementUnit: String, CaseIterable, Identifiable, Codable {
         case .millimeters: return "mm"
         case .meters: return "m"
         case .both: return "mm & m"
+        case .feet: return "ft"
+        case .inches: return "in"
+        case .feetAndInches: return "ft & in"
         }
     }
 }
@@ -76,6 +85,32 @@ struct HouseMeasurements: Equatable {
 /// Measurement formatting for display and 2D exports: millimeters (mm)
 /// and meters (m), m² to 1 decimal place, English dot-decimal standard.
 enum MeasurementFormat {
+    static var decimalPlaces: Int {
+        let value = UserDefaults.standard.object(forKey:"measurementDecimalPlaces") as? Int ?? 2
+        return min(3,max(1,value))
+    }
+    static func feet(_ meters:Double,locale:Locale = AppLanguage.locale) -> String {
+        let f = NumberFormatter(); f.locale = locale
+        f.minimumFractionDigits = decimalPlaces; f.maximumFractionDigits = decimalPlaces
+        return (f.string(from:NSNumber(value:meters/0.3048)) ?? "—")+" ft"
+    }
+
+    static func inches(_ meters:Double,locale:Locale = AppLanguage.locale) -> String {
+        let f = NumberFormatter(); f.locale = locale
+        f.minimumFractionDigits = decimalPlaces; f.maximumFractionDigits = decimalPlaces
+        return (f.string(from:NSNumber(value:meters/0.0254)) ?? "—")+" in"
+    }
+    static func feetAndInches(_ meters:Double,locale:Locale = AppLanguage.locale) -> String {
+        guard meters.isFinite else { return "—" }
+        let factor = pow(10.0,Double(decimalPlaces))
+        // Round total inches before splitting so a rounded 12 inches carries to feet.
+        let total = (abs(meters)/0.0254*factor).rounded()/factor
+        let feet = floor(total/12), remainder = total-feet*12
+        let f = NumberFormatter(); f.locale = locale; f.maximumFractionDigits = 0
+        let sign = meters < 0 && total > 0 ? "−" : ""
+        return sign+(f.string(from:NSNumber(value:feet)) ?? "—")+" ft "+inches(remainder*0.0254,locale:locale)
+    }
+
     /// Formatted whole millimeters (e.g. "4,000 mm" or "4000 mm").
     static func millimeters(_ meters: Double, locale: Locale = AppLanguage.locale) -> String {
         let mm = (meters * 1000).rounded()
@@ -85,7 +120,7 @@ enum MeasurementFormat {
 
     /// Formatted meters with 2 decimal places using period separator (e.g. "4.00 m").
     static func meters(_ meters: Double, locale: Locale = AppLanguage.locale) -> String {
-        let f = NumberFormatter(); f.locale = locale; f.minimumFractionDigits = 2; f.maximumFractionDigits = 2
+        let f = NumberFormatter(); f.locale = locale; f.minimumFractionDigits = decimalPlaces; f.maximumFractionDigits = decimalPlaces
         return (f.string(from: meters as NSNumber) ?? String(format: "%.2f", meters)) + " m"
     }
 
@@ -99,6 +134,9 @@ enum MeasurementFormat {
     /// Length formatting based on selected unit (mm, m, or both).
     static func length(_ metersValue: Double, unit: MeasurementUnit = .both, locale: Locale = AppLanguage.locale) -> String {
         switch unit {
+        case .feet: return feet(metersValue,locale:locale)
+        case .inches: return inches(metersValue,locale:locale)
+        case .feetAndInches: return feetAndInches(metersValue,locale:locale)
         case .millimeters:
             return millimeters(metersValue, locale: locale)
         case .meters:
@@ -117,13 +155,16 @@ enum MeasurementFormat {
     /// Opening width (top label on dimension line).
     static func openingWidth(_ width: Double, unit: MeasurementUnit = .both, locale: Locale = AppLanguage.locale) -> String {
         switch unit {
+        case .feet: return feet(width,locale:locale)
+        case .inches: return inches(width,locale:locale)
+        case .feetAndInches: return feetAndInches(width,locale:locale)
         case .millimeters:
             return millimeters(width, locale: locale)
         case .meters:
             return meters(width, locale: locale)
         case .both:
             let mm = Int((width * 1000).rounded())
-            let m = String(format: "%.2f", locale: locale, width)
+            let m = String(format: "%.*f", locale: locale, decimalPlaces,width)
             return "\(mm) mm (\(m) m)"
         }
     }
@@ -131,13 +172,16 @@ enum MeasurementFormat {
     /// Opening height (bottom label under dimension line).
     static func openingHeight(_ height: Double, unit: MeasurementUnit = .both, locale: Locale = AppLanguage.locale) -> String {
         switch unit {
+        case .feet: return feet(height,locale:locale)
+        case .inches: return inches(height,locale:locale)
+        case .feetAndInches: return feetAndInches(height,locale:locale)
         case .millimeters:
             return millimeters(height, locale: locale)
         case .meters:
             return meters(height, locale: locale)
         case .both:
             let mm = Int((height * 1000).rounded())
-            let m = String(format: "%.2f", locale: locale, height)
+            let m = String(format: "%.*f", locale: locale, decimalPlaces,height)
             return "\(mm) mm (\(m) m)"
         }
     }
@@ -150,13 +194,16 @@ enum MeasurementFormat {
     /// Parapet / sill height (BRH: Brüstungshöhe / Parapet Height) for windows.
     static func parapetHeight(_ sillHeight: Double, unit: MeasurementUnit = .both, locale: Locale = AppLanguage.locale) -> String {
         switch unit {
+        case .feet: return "BRH: \(feet(sillHeight,locale:locale))"
+        case .inches: return "BRH: \(inches(sillHeight,locale:locale))"
+        case .feetAndInches: return "BRH: \(feetAndInches(sillHeight,locale:locale))"
         case .millimeters:
             return "BRH: \(millimeters(sillHeight, locale: locale))"
         case .meters:
             return "BRH: \(meters(sillHeight, locale: locale))"
         case .both:
             let mm = Int((sillHeight * 1000).rounded())
-            let m = String(format: "%.2f", locale: locale, sillHeight)
+            let m = String(format: "%.*f", locale: locale, decimalPlaces,sillHeight)
             return "BRH: \(mm) mm (\(m) m)"
         }
     }

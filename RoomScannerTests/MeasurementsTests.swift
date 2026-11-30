@@ -49,6 +49,36 @@ final class MeasurementsTests: XCTestCase {
         XCTAssertEqual(MeasurementFormat.parapetHeight(0.9, unit: .millimeters, locale: en), "BRH: 900 mm")
     }
 
+    func testFeetAndPrecision() {
+        let defaults = UserDefaults.standard
+        let prior = defaults.object(forKey:"measurementDecimalPlaces")
+        defer { if let prior { defaults.set(prior,forKey:"measurementDecimalPlaces") } else { defaults.removeObject(forKey:"measurementDecimalPlaces") } }
+        let locale = Locale(identifier:"en_US")
+        for digits in 1...3 {
+            defaults.set(digits,forKey:"measurementDecimalPlaces")
+            XCTAssertEqual(MeasurementFormat.length(0.3048,unit:.feet,locale:locale),"1."+String(repeating:"0",count:digits)+" ft")
+        }
+        XCTAssertEqual(MeasurementFormat.openingWidth(0.6096,unit:.feet,locale:locale),"2.000 ft")
+        defaults.set(99,forKey:"measurementDecimalPlaces")
+        XCTAssertEqual(MeasurementFormat.decimalPlaces,3)
+    }
+
+    func testInchesAndCombinedUnitsCarryAndRespectPrecision() {
+        let defaults = UserDefaults.standard, key = "measurementDecimalPlaces"
+        let prior = defaults.object(forKey:key)
+        defer { if let prior { defaults.set(prior,forKey:key) } else { defaults.removeObject(forKey:key) } }
+        for digits in 1...3 {
+            defaults.set(digits,forKey:key)
+            let zeroes = String(repeating:"0",count:digits)
+            let locale = Locale(identifier:"en_US")
+            XCTAssertEqual(MeasurementFormat.length(0.0254,unit:.inches,locale:locale),"1."+zeroes+" in")
+            XCTAssertEqual(MeasurementFormat.length(0.4572,unit:.feetAndInches,locale:locale),"1 ft 6."+zeroes+" in")
+            XCTAssertEqual(MeasurementFormat.length(0.6096-0.00000001,unit:.feetAndInches,locale:locale),"2 ft 0."+zeroes+" in")
+            XCTAssertEqual(MeasurementFormat.openingWidth(0.4572,unit:.feetAndInches,locale:locale),MeasurementFormat.length(0.4572,unit:.feetAndInches,locale:locale))
+        }
+        XCTAssertEqual(MeasurementFormat.inches(0.0381,locale:Locale(identifier:"de_DE")),"1,500 in")
+    }
+
     func testBoundsIncludeObjectCorners() {
         var plan = FloorPlanBuilder().build(from: SyntheticRooms.rectangularRoom().scan, name: "Salon")
         // Table 1.2 x 0.8 placed across east wall (x = 2): corners extend beyond wall bounds.

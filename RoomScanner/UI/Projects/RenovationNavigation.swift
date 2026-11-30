@@ -54,6 +54,7 @@ struct RenovationNavigation: View {
             case .dashboard: openProjectID = project.id
             case .scanSetup: beginCapture(.house, projectID: project.id)
             case .gallery: screenshotGallery = true
+
             }
         }
         .sheet(isPresented: $screenshotGallery) {
@@ -137,7 +138,8 @@ struct RenovationNavigation: View {
     private func beginScan() { scanRequest = ProjectScanRequest(projectID:workspace.currentProjectID,mode:.house) }
     private var visibleProjects:[RenovationProject] {
         workspace.index.projects.filter {
-            projectQuery.isEmpty || ($0.isUnsorted ? AppLanguage.text("Unsorted") : $0.name).localizedCaseInsensitiveContains(projectQuery)
+            (!$0.isUnsorted || !$0.references.isEmpty || !$0.notes.isEmpty || $0.details != nil || FileManager.default.fileExists(atPath:workspace.notesRoot.appendingPathComponent("Projects").appendingPathComponent($0.id.uuidString).path)) &&
+            (projectQuery.isEmpty || ($0.isUnsorted ? AppLanguage.text("Unsorted") : $0.name).localizedCaseInsensitiveContains(projectQuery))
         }.sorted {
             if sortNewest, $0.modifiedAt != $1.modifiedAt { return $0.modifiedAt > $1.modifiedAt }
             let comparison = $0.name.localizedStandardCompare($1.name)
@@ -164,7 +166,7 @@ struct RenovationNavigation: View {
             }
         }.navigationTitle("Projects").searchable(text:$projectQuery,prompt:"Search projects")
             .toolbar { ToolbarItemGroup(placement:.topBarLeading) {
-                Button("New project",systemImage:"plus") { creating = true }.labelStyle(.iconOnly)
+                Button { creating = true } label: { Label("New project",systemImage:"plus").labelStyle(.iconOnly).font(.body.weight(.light)) }
                 Menu("View options",systemImage:"line.3.horizontal.decrease") {
                     Picker("Layout",selection:$projectLayout) { Label("Grid",systemImage:"square.grid.2x2").tag("grid"); Label("List",systemImage:"list.bullet").tag("list") }
                     Toggle("Newest first",isOn:$sortNewest)
@@ -176,7 +178,9 @@ struct RenovationNavigation: View {
         ContentUnavailableView {
             Label(LocalizedStringKey(projectQuery.isEmpty ? "Your projects" : "No matching projects"),systemImage:"folder")
         } description: { Text("Keep scans, designs and survey notes together.") }
-        actions: { if projectQuery.isEmpty { Button("Create a project") { creating = true } } }
+        actions: { if projectQuery.isEmpty {
+            Button("Create a project") { creating = true }
+        } }
     }
     private func projectLink(_ project:RenovationProject,card:Bool) -> some View {
         Button { openProjectID = project.id } label: {
@@ -274,6 +278,8 @@ struct ProjectCover: View {
     let url: URL?
     var size:CGFloat = 72
     var technicalPackageURL:URL? = nil
+    var expands = false
+    var detailedPlan = false
     @State private var image: CGImage?
     var body: some View {
         Group {
@@ -282,16 +288,31 @@ struct ProjectCover: View {
                 else { Image(decorative:image,scale:1).resizable().scaledToFit() }
             }
             else { Image(systemName:"square.split.bottomrightquarter").font(.title2).foregroundStyle(.secondary) }
-        }.frame(maxWidth:size).frame(height:size).background(technicalPackageURL == nil ? (colorScheme == .dark ? Color.black : Color.white) : DS.ColorToken.card.color,in:RoundedRectangle(cornerRadius:DS.Radius.small))
-            .task(id:url) {
+        }.frame(maxWidth:expands ? .infinity : size).frame(height:size).background(technicalPackageURL == nil ? (colorScheme == .dark ? Color.black : Color.white) : DS.ColorToken.card.color,in:RoundedRectangle(cornerRadius:DS.Radius.small))
+            .task(id:(url?.path ?? "")+String(detailedPlan)+String(colorScheme == .dark)) {
                 image = nil
-                if let technicalPackageURL,let mesh = try? await TechnicalMeshPreviewCache.shared.image(packageURL:technicalPackageURL) {
+                if let technicalPackageURL,let mesh = try? await TechnicalMeshPreviewCache.shared.image(packageURL:technicalPackageURL,dark:colorScheme == .dark) {
                     guard !Task.isCancelled else { return }; image = mesh; return
                 }
                 guard let url else { return }
-                let decoded = await Task.detached {
+                let detailed = detailedPlan
+                let decoded = await Task.detached { () -> CGImage? in
+                    if detailed {
+                        let package = url.deletingLastPathComponent()
+                        let house:House?
+                        if package.pathExtension == "housescan" { house = try? HousePackage.readHouse(from:package) }
+                        else if package.pathExtension == "roomscan",let plan = try? RoomPackage.readPlan(from:package) { house = House(room:plan) }
+                        else { house = nil }
+                        if let house {
+                            var renderer = PlanRenderer()
+                            renderer.options.mode = .fill
+                            renderer.options.showOpeningDimensions = false
+                            let shown = house.stories.first.map { House(id:house.id,name:house.name,stories:[$0]) } ?? house
+                            if let rendered = renderer.image(shown,pageSize:CGSize(width:900,height:600),pixelScale:2) { return rendered }
+                        }
+                    }
                     guard let source = CGImageSourceCreateWithURL(url as CFURL,nil) else { return nil as CGImage? }
-                    guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceThumbnailMaxPixelSize:256] as CFDictionary) else { return nil }
+                    guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceThumbnailMaxPixelSize:detailed ? 1800 : 512] as CFDictionary) else { return nil }
                     guard let gray = CGContext(data:nil,width:thumbnail.width,height:thumbnail.height,bitsPerComponent:8,bytesPerRow:thumbnail.width,space:CGColorSpaceCreateDeviceGray(),bitmapInfo:CGImageAlphaInfo.none.rawValue) else { return thumbnail }
                     gray.draw(thumbnail,in:CGRect(x:0,y:0,width:thumbnail.width,height:thumbnail.height))
                     return gray.makeImage()
@@ -306,6 +327,8 @@ struct ProjectEntryRow: View {
     let entry: ProjectLibraryEntry
     var openAsDesign = false
     var card = false
+    var layoutPreview = false
+    var previewHeight:CGFloat = 170
     @Environment(RenovationWorkspace.self) private var workspace
     @Environment(\.locale) private var locale
     @State private var renaming = false
@@ -314,23 +337,7 @@ struct ProjectEntryRow: View {
     @State private var removing = false
     @State private var name = ""
     var body: some View {
-        NavigationLink(value:openAsDesign ? designReference : entry.reference) {
-            if card {
-                VStack(alignment:.leading,spacing:8) {
-                    if openAsDesign || entry.isDesign { ProjectStudioCover(entry:entry) }
-                    else { ProjectCover(url:coverURL,size:160,technicalPackageURL:entry.reference.kind == .technicalRoom ? entry.url : nil).frame(maxWidth:.infinity) }
-                    Text(workspace.title(entry,locale:locale)).font(.headline).lineLimit(2)
-                    Text(String(entry.roomCount)+" "+AppLanguage.text("Rooms")).font(.caption).foregroundStyle(.secondary)
-                    if let area = entry.area { Text(MeasurementFormat.squareMeters(area)).font(.caption).foregroundStyle(.secondary) }
-                    Text(entry.date,style:.date).font(.caption2).foregroundStyle(.tertiary)
-                }.dsLibraryCard()
-            } else {
-            HStack {
-                Image(systemName:entry.isDesign ? "square.stack.3d.up" : entry.reference.kind == .technicalRoom ? "wrench.and.screwdriver" : "house")
-                VStack(alignment:.leading) { Text(workspace.title(entry,locale:locale)); Text(entry.date,style:.date).font(.caption).foregroundStyle(.secondary) }
-            }
-            }
-        }
+        NavigationLink(value:openAsDesign ? designReference : entry.reference) { entryContent }
         .contextMenu {
             if !entry.isDesign {
                 Button("Export",systemImage:"square.and.arrow.up") { exporting = true }
@@ -342,9 +349,9 @@ struct ProjectEntryRow: View {
             Button("Rename") { name = workspace.title(entry,locale:locale); renaming = true }
             Button("Duplicate") { Task { await workspace.duplicate(entry) } }
             NavigationLink("Open in Studio",value:designReference)
-            Menu("Move to project") { ForEach(workspace.index.projects) { project in Button(project.isUnsorted ? AppLanguage.text("Unsorted") : project.name) { workspace.assign(entry.reference,to:project.id) } } }
+            moveToProjectMenu
             ShareLink(item:entry.url) { Label("Share",systemImage:"square.and.arrow.up") }
-            Button("Remove saved item",systemImage:"trash",role:.destructive) { removing = true }
+            Button("Delete",systemImage:"trash",role:.destructive) { removing = true }
         }
         .alert("Rename",isPresented:$renaming) {
             TextField("Name",text:$name)
@@ -359,10 +366,70 @@ struct ProjectEntryRow: View {
                 .environment(RoomStore(location:.init(kind:entry.reference.library == "icloud" ? .iCloud : .local,documentsURL:entry.root),allowsCloud:false))
                 .projectPreferenceScope(workspace.index.projects.first(where:{ $0.references.contains(entry.reference) })?.details?.preferences)
         }
-        .confirmationDialog("Remove saved item?",isPresented:$removing,titleVisibility:.visible) {
-            Button("Remove saved item",role:.destructive) { Task { await workspace.remove(entry) } }
+        .confirmationDialog("Delete saved item?",isPresented:$removing,titleVisibility:.visible) {
+            Button("Delete",role:.destructive) { Task { await workspace.remove(entry,permanentlyDelete:true) } }
             Button("Cancel",role:.cancel) {}
-        } message: { Text("The item and its packaged photos leave the library. Project notes and shared exports remain. Source scans required by Studio designs are protected.") }
+        } message: { Text("The scan package, its photos and matching Studio design will be permanently deleted. Shared project notes and exports remain.") }
+    }
+    private var moveToProjectMenu:some View {
+        Menu("Move to project") {
+            ForEach(workspace.index.projects) { project in
+                Button { workspace.assign(entry.reference,to:project.id) } label: {
+                    Text(project.isUnsorted ? AppLanguage.text("Unsorted",locale:locale) : project.name)
+                }
+            }
+        }
+    }
+    @ViewBuilder private var entryContent:some View {
+            if layoutPreview {
+                if card {
+                    VStack(alignment:.leading,spacing:8) {
+                        ProjectCover(url:coverURL,size:previewHeight,technicalPackageURL:entry.reference.kind == .technicalRoom ? entry.url : nil,expands:true,detailedPlan:previewHeight > 200)
+                            .padding(8)
+                            .overlay(RoundedRectangle(cornerRadius:DS.Radius.card).strokeBorder(.secondary.opacity(0.15)))
+                        Text(workspace.title(entry,locale:locale)).font(.subheadline.weight(.medium)).lineLimit(2)
+                        layoutMetrics
+                    }.foregroundStyle(.primary).frame(maxWidth:.infinity,alignment:.leading)
+                } else {
+                    HStack(spacing:14) {
+                        ProjectCover(url:coverURL,size:76,technicalPackageURL:entry.reference.kind == .technicalRoom ? entry.url : nil)
+                        VStack(alignment:.leading,spacing:5) {
+                            Text(workspace.title(entry,locale:locale)).font(.body.weight(.medium)).lineLimit(2)
+                            layoutMetrics
+                            Text(entry.date,style:.date).font(.caption2).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength:0)
+                        Image(systemName:"chevron.right").font(.caption.weight(.regular)).foregroundStyle(.tertiary)
+                    }.padding(.vertical,4).foregroundStyle(.primary).contentShape(Rectangle())
+                }
+            } else if card {
+                VStack(alignment:.leading,spacing:8) {
+                    if openAsDesign || entry.isDesign { ProjectStudioCover(entry:entry) }
+                    else { ProjectCover(url:coverURL,size:130,technicalPackageURL:entry.reference.kind == .technicalRoom ? entry.url : nil).frame(maxWidth:.infinity) }
+                    Text(workspace.title(entry,locale:locale)).font(.headline).lineLimit(2)
+                    ViewThatFits(in:.horizontal) {
+                        HStack(spacing:6) {
+                            Text(String(entry.roomCount)+" "+AppLanguage.text("Rooms"))
+                            if let area = entry.area { Text(verbatim:"·"); Text(MeasurementFormat.squareMeters(area)) }
+                        }
+                        VStack(alignment:.leading,spacing:2) {
+                            Text(String(entry.roomCount)+" "+AppLanguage.text("Rooms"))
+                            if let area = entry.area { Text(MeasurementFormat.squareMeters(area)) }
+                        }
+                    }.font(.caption).foregroundStyle(.secondary)
+                    Text(entry.date,style:.date).font(.caption2).foregroundStyle(.tertiary)
+                }.dsLibraryCard()
+            } else {
+            HStack {
+                Image(systemName:entry.isDesign ? "square.stack.3d.up" : entry.reference.kind == .technicalRoom ? "wrench.and.screwdriver" : "house")
+                VStack(alignment:.leading) { Text(workspace.title(entry,locale:locale)); Text(entry.date,style:.date).font(.caption).foregroundStyle(.secondary) }
+            }
+            }
+
+    }
+    private var layoutMetrics:some View {
+        Text([String(entry.roomCount)+" "+AppLanguage.text("Rooms",locale:locale),entry.area.map { MeasurementFormat.squareMeters($0,locale:locale) }].compactMap { $0 }.joined(separator:" · "))
+            .font(.caption).foregroundStyle(.secondary)
     }
     private var coverURL:URL {
         if !entry.isDesign { return entry.url.appendingPathComponent("thumbnail.png") }
@@ -374,6 +441,20 @@ struct ProjectEntryRow: View {
 }
 
 #if os(iOS)
+/// Flatten the approved light SF glyphs into template images so native tab
+/// selection cannot substitute a filled symbol. UIKit still owns glass/gestures.
+@MainActor private enum ProjectTabOutline {
+    static let images:[UIImage] = [DS.Symbol.project,DS.Symbol.house,DS.Symbol.technical,DS.Symbol.studio,DS.Symbol.settings].map { name in
+        let configuration = UIImage.SymbolConfiguration(pointSize:22,weight:.light,scale:.medium)
+        guard let symbol = UIImage(systemName:name,withConfiguration:configuration) else { return UIImage() }
+        return UIGraphicsImageRenderer(size:CGSize(width:26,height:26)).image { _ in
+            let scale = min(24/symbol.size.width,24/symbol.size.height)
+            let size = CGSize(width:symbol.size.width*scale,height:symbol.size.height*scale)
+            symbol.withTintColor(.black,renderingMode:.alwaysOriginal).draw(in:CGRect(x:(26-size.width)/2,y:(26-size.height)/2,width:size.width,height:size.height))
+        }.withRenderingMode(.alwaysTemplate)
+    }
+}
+
 /// A project owns independent navigation stacks for its five working areas.
 struct ProjectChatWorkspace: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -392,28 +473,11 @@ struct ProjectChatWorkspace: View {
     }
     var body: some View {
         TabView(selection:$selectedTab) {
-            Tab("Project", systemImage: DS.Symbol.project, value:0) {
-                projectStack("Project",index:0) { RenovationProjectPage(projectID: projectID, onScan: startScan) }
-            }
-            Tab("House", systemImage: DS.Symbol.house, value:1) {
-                projectStack("House",index:1) { scanCards(mode: .house) }
-            }
-            Tab("Technik", systemImage: DS.Symbol.technical, value:2) {
-                projectStack("Technik",index:2) { scanCards(mode: .technicalRoom) }
-            }
-            Tab("Studio", systemImage: DS.Symbol.studio, value:3) {
-                projectStack("Studio",index:3) {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: DS.Spacing.l) {
-                            Text("Saved Studio designs").font(.headline); cards(entries.filter(\.isDesign))
-                            cards(studioSources, studio: true)
-                        }.padding(DS.Spacing.l)
-                    }
-                }
-            }
-            Tab("Settings", systemImage: DS.Symbol.settings, value:4) {
-                projectStack("Settings",index:4) { ProjectDetailsEditor(projectID: projectID, settings: true) }
-            }
+            Tab(value:0) { workspacePage(0) } label: { nativeTabLabel("Project",index:0) }
+            Tab(value:1) { workspacePage(1) } label: { nativeTabLabel("House",index:1) }
+            Tab(value:2) { workspacePage(2) } label: { nativeTabLabel("Technik",index:2) }
+            Tab(value:3) { workspacePage(3) } label: { nativeTabLabel("Studio",index:3) }
+            Tab(value:4) { workspacePage(4) } label: { nativeTabLabel("Settings",index:4) }
         }
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden()
@@ -425,6 +489,28 @@ struct ProjectChatWorkspace: View {
             savedReference = nil
         }
         .projectPreferenceScope(workspace.project(projectID)?.details?.preferences ?? .init())
+    }
+    private func nativeTabLabel(_ title:LocalizedStringKey,index:Int) -> some View {
+        Label { Text(title) } icon: {
+            Image(uiImage:ProjectTabOutline.images[index]).renderingMode(.template)
+        }
+    }
+    @ViewBuilder private func workspacePage(_ index:Int) -> some View {
+        switch index {
+        case 0: projectStack("Project",index:0) { RenovationProjectPage(projectID:projectID,onScan:startScan) }
+        case 1: projectStack("House",index:1) { scanCards(mode:.house) }
+        case 2: projectStack("Technik",index:2) { scanCards(mode:.technicalRoom) }
+        case 3:
+            projectStack("Studio",index:3) {
+                ScrollView {
+                    VStack(alignment:.leading,spacing:DS.Spacing.l) {
+                        Text("Saved Studio designs").font(.headline); cards(entries.filter(\.isDesign))
+                        cards(studioSources,studio:true)
+                    }.padding(DS.Spacing.l)
+                }
+            }
+        default: projectStack("Settings",index:4) { ProjectDetailsEditor(projectID:projectID,settings:true) }
+        }
     }
     private func projectStack<Content: View>(_ title: LocalizedStringKey,index:Int, @ViewBuilder content: () -> Content) -> some View {
         NavigationStack(path:$paths[index]) {

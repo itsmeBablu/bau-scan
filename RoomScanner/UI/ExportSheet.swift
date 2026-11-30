@@ -12,10 +12,15 @@ struct ExportSheet: View {
     @Environment(\.dismiss) private var dismiss
     let subject: ExportSubject
     var initialFormat: ExportFormat? = nil
+    var projectDestination: ProjectExportDestination? = nil
 
     init(subject: ExportSubject, initialFormat: ExportFormat? = nil) { self.subject = subject; self.initialFormat = initialFormat }
     init(record: RoomRecord, plan: FloorPlan, packageURL: URL?, initialFormat: ExportFormat? = nil) {
         self.init(subject: ExportSubject(record: record, plan: plan, packageURL: packageURL), initialFormat: initialFormat)
+    }
+
+    func projectExportDestination(_ destination:ProjectExportDestination?) -> Self {
+        var copy = self; copy.projectDestination = destination; return copy
     }
 
     @State private var selected: ExportFormat = .pdf
@@ -88,7 +93,7 @@ struct ExportSheet: View {
             select(formats.contains(preferred) ? preferred : (formats.first ?? .pdf))
         }
         .onDisappear { requestID = UUID(); generationTask?.cancel(); generationTask = nil; working = false }
-        .sheet(isPresented:$showingRevit) { RevitExportPanel(subject:subject) }
+        .sheet(isPresented:$showingRevit) { RevitExportPanel(subject:subject,projectDestination:projectDestination) }
         #if os(macOS)
         .frame(minWidth: 480, minHeight: 560)
         #endif
@@ -186,10 +191,15 @@ struct ExportSheet: View {
     private func runExport(_ work:@escaping @Sendable () throws -> URL) {
         guard !working else { return }
         let request = UUID(); requestID = request
+        let destination = projectDestination
         working = true; result = nil; error = nil; savedToExports = false
         generationTask = Task {
             do {
-                let url = try await BackgroundWork.run(work)
+                let generated = try await BackgroundWork.run(work)
+                try Task.checkCancellation()
+                let url:URL
+                if let destination { url = try await BackgroundWork.run { try destination.retain(generated) } }
+                else { url = generated }
                 guard !Task.isCancelled,requestID == request else { return }
                 result = url; working = false; generationTask = nil
             } catch {
@@ -210,8 +220,9 @@ struct ExportSheet: View {
 }
 
 /// Registration adapter only. The IFC implementation imports Foundation exclusively.
-private struct RevitExportPanel: View {
+struct RevitExportPanel: View {
     let subject: ExportSubject
+    var projectDestination: ProjectExportDestination? = nil
     @State private var architecture = true
     @State private var mep = true
     @State private var legacy = false
@@ -283,7 +294,7 @@ private struct RevitExportPanel: View {
         options.includeMEP = mep
         options.schema = legacy ? .ifc2x3 : .ifc4
         let evidenceURL = subject.kind == .house ? subject.usdzURL?.deletingLastPathComponent().appendingPathComponent("structure.json") : nil
-        let capturedOptions = options
+        let capturedOptions = options,destination = projectDestination
         generationTask = Task {
             do {
                 let url = try await BackgroundWork.run(priority:.userInitiated) {
@@ -295,7 +306,7 @@ private struct RevitExportPanel: View {
                     let directory = try ExportService.scratchDirectory()
                     let url = directory.appendingPathComponent("Survey.ifc")
                     try data.write(to:url,options:.atomic)
-                    return url
+                    return try destination?.retain(url) ?? url
                 }
                 guard !Task.isCancelled,request == token else { return }
                 result = url; working = false; generationTask = nil

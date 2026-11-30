@@ -125,7 +125,7 @@ struct TechnicalRoomScanView: View {
                     Spacer()
                     if let error = scanner.errorMessage {
                         VStack {
-                            Text(error).font(.callout)
+                            Text(AppLanguage.text(error)).font(.callout)
                             if AVCaptureDevice.authorizationStatus(for:.video) == .denied || AVCaptureDevice.authorizationStatus(for:.video) == .restricted {
                                 Button("Open Settings") {
                                     if let url = URL(string:UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
@@ -185,7 +185,7 @@ struct TechnicalRoomScanView: View {
                     }.disabled(saving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(saving ? "Saving…" : "Finish") { Task { await saveSurvey() } }
+                    Button(AppLanguage.text(saving ? "Saving…" : "Finish")) { Task { await saveSurvey() } }
                         .disabled(saving || !pipeHits.isEmpty || (saveThumbnail == nil && !scanner.hasLiveFrames))
                 }
             }
@@ -239,9 +239,9 @@ struct TechnicalRoomScanView: View {
     private var surveyControls: some View {
                 Form {
                 Section("Capture") {
-                Text(message).font(.callout)
+                Text(AppLanguage.text(message)).font(.callout)
                 if let error = scanner.errorMessage {
-                    Label(error,systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(DS.ColorToken.error.color)
+                    Label(AppLanguage.text(error),systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(DS.ColorToken.error.color)
                     if AVCaptureDevice.authorizationStatus(for: .video) == .denied {
                         Button("Open camera settings") {
                             if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
@@ -249,9 +249,9 @@ struct TechnicalRoomScanView: View {
                     }
                 }
                 Text("Unsaved scan · dimensions require verification").font(.caption).foregroundStyle(.secondary)
-                GoogleAIConsentToggle()
+                if !BuildDistribution.isAppStore { GoogleAIConsentToggle() }
                 if cameraPhotos {
-                Button { scanner.takeSurveyPhoto() } label: { Label(scanner.takingPhoto ? "Saving photo…" : "Take photo",systemImage: "camera") }
+                Button { scanner.takeSurveyPhoto() } label: { Label(AppLanguage.text(scanner.takingPhoto ? "Saving photo…" : "Take photo"),systemImage: "camera") }
                     .dsProminentControl().controlSize(.large)
                     .disabled(scanner.takingPhoto || !scanner.state.trackingNormal)
                 }
@@ -260,7 +260,7 @@ struct TechnicalRoomScanView: View {
                 Text("\(scanner.evidence.keyframes.filter { $0.userPhoto == true }.count) photos pinned to this scan. Photos are kept locally until you choose to copy them to Google Photos.")
                     .font(.caption).foregroundStyle(.secondary)
                 if googleAIEnabled {
-                    Label(scanner.evidenceMessage, systemImage: "camera.viewfinder").font(.caption)
+                    Label(AppLanguage.text(scanner.evidenceMessage), systemImage: "camera.viewfinder").font(.caption)
                     Text("Colour/depth viewpoints stay on this device. After saving, choose images in MEP review and confirm before sending to Google AI.").font(.caption).foregroundStyle(.secondary)
                     TechnicalGoogleAIStatus()
                 }
@@ -268,7 +268,7 @@ struct TechnicalRoomScanView: View {
                     Text("Image budget reached: \(scanner.evidence.droppedKeyframes) older viewpoints replaced.").font(.caption).foregroundStyle(.secondary)
                 }
                 ForEach(scanner.healthWarnings, id: \.self) { warning in
-                    Label(warning, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(DS.ColorToken.warning.color)
+                    Label(AppLanguage.text(warning), systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(DS.ColorToken.warning.color)
                 }
                 }
                 DisclosureGroup("Manual survey tools") {
@@ -284,7 +284,7 @@ struct TechnicalRoomScanView: View {
                         .disabled(!scanner.recoveryAvailable)
                 }
                 if scanner.recovering {
-                    Text(scanner.recoveryTrackingReady ? "Map tracking recovered — verify the independent checkpoint" : "Relocalising — annotations remain locked")
+                    Text(AppLanguage.text(scanner.recoveryTrackingReady ? "Map tracking recovered — verify the independent checkpoint" : "Relocalising — annotations remain locked"))
                         .font(.caption).foregroundStyle(DS.ColorToken.warning.color)
                 }
                 Button("Pipe annotation") { showingPipeTool = true }
@@ -333,12 +333,12 @@ struct TechnicalRoomScanView: View {
                 HStack {
                     Text("FPS \(scanner.fps, specifier: "%.0f")")
                     Text(AppLanguage.text("Mesh anchors")+": "+String(scanner.meshAnchorCount))
-                    Text(scanner.state.phase.rawValue)
+                    Text(scanner.state.phase.displayName(locale:AppLanguage.locale))
                 }.font(.caption)
                 }
                 DisclosureGroup("Survey alignment",isExpanded: $showingAlignment) {
                 if !frameDefined {
-                    Button(origin == nil ? "Set origin at crosshair" : "Set +X floor corner at crosshair") { setCorner() }
+                    Button(AppLanguage.text(origin == nil ? "Set origin at crosshair" : "Set +X floor corner at crosshair")) { setCorner() }
                         .disabled(!scanner.state.trackingNormal)
                 } else {
                     Text("Third checkpoint: use independently measured coordinates away from the origin–X baseline.").font(.caption)
@@ -354,7 +354,7 @@ struct TechnicalRoomScanView: View {
                     if let residual = scanner.state.checkpointResidualMm {
                         Text(AppLanguage.text("Checkpoint residual")+": "+String(format:"%.1f mm",locale:AppLanguage.locale,residual))
                     }
-                    Text(scanner.state.canAnnotate ? "Alignment checkpoint accepted" : "Alignment verification required")
+                    Text(AppLanguage.text(scanner.state.canAnnotate ? "Alignment checkpoint accepted" : "Alignment verification required"))
                     Text("\(scanner.alignment.checkpoints.count) checkpoint observations recorded").font(.caption)
                 }
                 }
@@ -607,7 +607,7 @@ struct TechnicalRoomScanView: View {
                 }
                 let snapshots = finalPackage.journal.meshes
                 finalPackage.meshPreviewPNG = try await BackgroundWork.run {
-                    TechnicalSavedMeshGeometry.latest(in:snapshots).flatMap(TechnicalMeshPreviewRenderer.png)
+                    TechnicalSavedMeshGeometry.latest(in:snapshots).flatMap { TechnicalMeshPreviewRenderer.png($0) }
                 }
                 try await TechnicalRoomLibraryStore().save(finalPackage)
                 try await persistence.registerOrganization(for:.init(kind:.technicalRoom,itemID:package.manifest.id,library:"local"),catalogueRoot:workspace?.notesRoot ?? StorageLocation.local().documentsURL)
@@ -636,14 +636,15 @@ private struct TechnicalCaptureCamera: UIViewControllerRepresentable {
         controller.displayMesh(scanner.liveMeshSnapshot,visible: showMesh,showCeiling: showCeiling,showSurfaces:showRoomSurfaces)
     }
     static func dismantleUIViewController(_ controller: TechnicalCameraHost, coordinator: ()) {
-        controller.scanner.stop()
+        // The scan screen's onDisappear/Finish owns shutdown. Recycling this
+        // presentation host must not stop the retained survey or camera session.
     }
 }
 
-private final class TechnicalCameraHost: UIViewController {
+final class TechnicalCameraHost: UIViewController {
     let scanner: TechnicalRoomScanCoordinator
-    let camera = ARView(frame: .zero, cameraMode: .ar, automaticallyConfigureSession: false)
-    private let meshOverlay = AnchorEntity(world: SIMD3<Float>.zero)
+    let camera: ARView
+    private let meshOverlay: AnchorEntity
     private var meshTimestamp: Double?
     private var meshVisible = false
     private var ceilingVisible = false
@@ -685,9 +686,13 @@ private final class TechnicalCameraHost: UIViewController {
     }
     init(scanner: TechnicalRoomScanCoordinator) {
         self.scanner = scanner
+        camera = scanner.captureViewport
+        meshOverlay = scanner.previewAnchor
         super.init(nibName: nil, bundle: nil)
         ARCameraPresentation.configure(camera,manualMesh:true)
-        camera.scene.addAnchor(meshOverlay)
+        // A new host rebuilds only its presentation cache, never the AR world.
+        meshOverlay.children.removeAll()
+        if meshOverlay.scene == nil { camera.scene.addAnchor(meshOverlay) }
     }
     required init?(coder: NSCoder) { nil }
     override func loadView() { view = camera }
@@ -698,6 +703,6 @@ private final class TechnicalCameraHost: UIViewController {
         scanner.start()
     }
     // Modal annotation sheets must not destroy the capture. The representable's
-    // dismantle hook owns final teardown; scenePhase handles real interruptions.
+    // scan screen owns final teardown; scenePhase handles real interruptions.
 }
 #endif

@@ -26,8 +26,24 @@ final class TechnicalRoomPackageTests: XCTestCase {
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
         struct Capture:Encodable { let meshes:[TechnicalMeshSnapshot]; let depths:String }
         try JSONEncoder().encode(Capture(meshes:[previewMesh()],depths:"Not decoded for a grid preview")).write(to:folder.appendingPathComponent("capture.json"))
-        let image = try await TechnicalMeshPreviewCache().image(packageURL:folder)
-        XCTAssertNotNil(image)
+        let cache = TechnicalMeshPreviewCache()
+        let lightResult = try await cache.image(packageURL:folder)
+        let image = try XCTUnwrap(lightResult)
+        let darkResult = try await cache.image(packageURL:folder,dark:true)
+        let dark = try XCTUnwrap(darkResult)
+        func corner(_ image:CGImage) throws -> UInt8 {
+            var pixel = [UInt8](repeating:0,count:4)
+            try pixel.withUnsafeMutableBytes { bytes in
+                let context = try XCTUnwrap(CGContext(data:bytes.baseAddress,width:1,height:1,bitsPerComponent:8,bytesPerRow:4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+                context.draw(image,in:CGRect(x:0,y:0,width:image.width,height:image.height))
+            }
+            return pixel[0]
+        }
+        XCTAssertGreaterThan(try corner(image),200)
+        XCTAssertLessThan(try corner(dark),40)
+        let cached = try await cache.image(packageURL:folder)
+        XCTAssertEqual(cached,image)
+
     }
     private var root: URL!
     override func setUpWithError() throws {

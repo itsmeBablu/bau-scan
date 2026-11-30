@@ -1,6 +1,10 @@
 import SceneKit
 import simd
 
+enum StudioVisualStyle:String,CaseIterable {
+    case realistic = "Realistic",paper = "Paper",pastel = "Pastel",wireframe = "Wireframe",shaded = "Shaded",hiddenLine = "Hidden line",clay = "Clay"
+}
+
 /// Native, bounded procedural models. These are design representations, not new scan evidence.
 @MainActor enum StudioSceneBuilder {
     static func material(_ color: TechnicalPoint3,roughness: Double = 0.7,metal: Double = 0) -> SCNMaterial {
@@ -9,7 +13,7 @@ import simd
         m.roughness.contents = roughness; m.metalness.contents = metal
         return m
     }
-    static func scene(_ document: SceneEditDocument,story: Int?,cutaway: Bool,decorated: Bool = true,showDimensions: Bool = false,dimensionSelection: UUID? = nil) -> SCNScene {
+    static func scene(_ document: SceneEditDocument,story: Int?,cutaway: Bool,decorated: Bool = true,showDimensions: Bool = false,dimensionSelection: UUID? = nil,visualStyle:StudioVisualStyle = .realistic) -> SCNScene {
         let interval = PerformanceTrace.begin("StudioSceneBuild")
         defer { interval.end() }
         let scene = SCNScene()
@@ -81,7 +85,176 @@ import simd
             light.light?.shadowColor = platformColor(CGColor(gray: 0,alpha: 0.24))
             light.eulerAngles = SCNVector3(-Double.pi/3,-Double.pi/5,0); scene.rootNode.addChildNode(light)
         }
+        applyVisualStyle(visualStyle,to:scene)
         return scene
+    }
+    static func applyVisualStyle(_ style:StudioVisualStyle,to scene:SCNScene) {
+        guard style != .realistic else { return }
+        var outlined:[SCNNode] = []
+        if style == .paper { scene.background.contents = platformColor(CGColor(gray:0.82,alpha:1)) }
+        scene.rootNode.enumerateChildNodes { node,_ in
+            if style == .paper,let light = node.light {
+                light.color = platformColor(CGColor(gray:1,alpha:1))
+                light.intensity = light.type == .ambient ? 400 : 900
+            }
+            guard let geometry = node.geometry,node.name?.hasPrefix("dimension") != true else { return }
+            if style == .wireframe || style == .hiddenLine || style == .paper {
+                var parent:SCNNode? = node
+                var furniture = false
+                while let current = parent {
+                    if current.name?.hasPrefix("object:") == true { furniture = true; break }
+                    parent = current.parent
+                }
+                if !furniture && (style == .wireframe || style == .hiddenLine || node.name == "shell:wall") { outlined.append(node) }
+            }
+            geometry.materials = geometry.materials.map { original in
+                let material = original.copy() as! SCNMaterial
+                switch style {
+                case .paper:
+                    var ancestor:SCNNode? = node
+                    var floor = false,wall = false
+                    while let current = ancestor {
+                        floor = floor || current.name?.hasPrefix("shell:floor") == true
+                        wall = wall || current.name?.hasPrefix("shell:wall") == true
+                        ancestor = current.parent
+                    }
+                    material.diffuse.contents = platformColor(CGColor(gray:floor ? 0.18 : (wall ? 0.88 : 0.98),alpha:1))
+                    material.roughness.contents = 1; material.metalness.contents = 0
+                    material.emission.contents = platformColor(CGColor(gray:0,alpha:1))
+                    material.lightingModel = .lambert
+                case .pastel:
+                    if let color = material.diffuse.contents as? AppPlatformColor {
+                        #if os(iOS)
+                        var r:CGFloat=0,g:CGFloat=0,b:CGFloat=0,a:CGFloat=0
+                        if color.getRed(&r,green:&g,blue:&b,alpha:&a) { material.diffuse.contents = platformColor(CGColor(red:r*0.5+0.5,green:g*0.5+0.5,blue:b*0.5+0.5,alpha:a)) }
+                        #else
+                        if let rgb = color.usingColorSpace(.deviceRGB) { material.diffuse.contents = platformColor(CGColor(red:rgb.redComponent*0.5+0.5,green:rgb.greenComponent*0.5+0.5,blue:rgb.blueComponent*0.5+0.5,alpha:rgb.alphaComponent)) }
+                        #endif
+                    }
+                    material.roughness.contents = 0.9; material.metalness.contents = 0
+                case .wireframe, .hiddenLine:
+                    material.fillMode = .fill; material.lightingModel = .constant
+                    material.diffuse.contents = platformColor(CGColor(gray:0.96,alpha:1)); material.isDoubleSided = false
+                    if style == .wireframe {
+                        material.colorBufferWriteMask = []
+                        material.writesToDepthBuffer = false
+                    }
+                case .clay:
+                    material.diffuse.contents = platformColor(CGColor(red:0.76,green:0.68,blue:0.57,alpha:1))
+                    material.lightingModel = .lambert; material.roughness.contents = 1; material.metalness.contents = 0
+                case .shaded:
+                    material.lightingModel = .lambert; material.roughness.contents = 1; material.metalness.contents = 0
+                case .realistic: break
+                }
+                return material
+            }
+        }
+        if style == .wireframe || style == .hiddenLine {
+            for object in scene.rootNode.childNodes where object.name?.hasPrefix("object:") == true {
+                var parts:[SCNNode] = []
+                object.enumerateChildNodes { node,_ in if node.geometry != nil { parts.append(node) } }
+                func volume(_ node:SCNNode) -> Float {
+                    let bounds = node.boundingBox
+                    return abs(Float(bounds.max.x-bounds.min.x)*Float(bounds.max.y-bounds.min.y)*Float(bounds.max.z-bounds.min.z))
+                }
+                parts.sort { volume($0) > volume($1) }
+                let largest = parts.first.map(volume) ?? 0
+                for part in parts.prefix(8) where volume(part) >= largest*0.03 {
+                    guard let geometry = part.geometry,let edges = primitiveEdges(geometry) ?? faceEdges(geometry) else { continue }
+                    if style == .wireframe { edges.materials.forEach { $0.readsFromDepthBuffer = false } }
+                    let line = SCNNode(geometry:edges); line.name = "style:objectEdges"
+                    line.renderingOrder = 2; line.castsShadow = false; part.addChildNode(line)
+                }
+            }
+        }
+        for node in outlined {
+            guard let geometry = node.geometry,let edges = faceEdges(geometry) else { continue }
+            if style == .wireframe { edges.materials.forEach { $0.readsFromDepthBuffer = false } }
+            if style == .paper { edges.materials.first?.diffuse.contents = platformColor(CGColor(gray:0.4,alpha:1)) }
+            let ink = SCNNode(geometry:edges); ink.name = "style:faceEdges"; ink.renderingOrder = 2; ink.castsShadow = false
+            node.addChildNode(ink)
+        }
+    }
+    /// Native primitives use their physical local dimensions, never a surrounding
+    /// object bounding cage or a triangle tessellation.
+    static func primitiveEdges(_ geometry:SCNGeometry) -> SCNGeometry? {
+        var points:[SCNVector3] = []
+        var indices:[Int32] = []
+        if let box = geometry as? SCNBox {
+            let x = Float(box.width/2),y = Float(box.height/2),z = Float(box.length/2)
+            points = [SCNVector3(-x,-y,-z),SCNVector3(x,-y,-z),SCNVector3(x,y,-z),SCNVector3(-x,y,-z),SCNVector3(-x,-y,z),SCNVector3(x,-y,z),SCNVector3(x,y,z),SCNVector3(-x,y,z)]
+            indices = [0,1,1,2,2,3,3,0,4,5,5,6,6,7,7,4,0,4,1,5,2,6,3,7]
+        } else if let cylinder = geometry as? SCNCylinder {
+            let count = 24,r = Float(cylinder.radius),h = Float(cylinder.height/2)
+            for y in [-h,h] {
+                for i in 0..<count {
+                    let angle = Float(i)*2*Float.pi/Float(count)
+                    points.append(SCNVector3(cos(angle)*r,y,sin(angle)*r))
+                }
+            }
+            for offset in [0,count] { for i in 0..<count { indices += [Int32(offset+i),Int32(offset+(i+1)%count)] } }
+            indices += [0,Int32(count),Int32(count/2),Int32(count+count/2)]
+        } else { return nil }
+        let edges = SCNGeometry(sources:[SCNGeometrySource(vertices:points)],elements:[SCNGeometryElement(indices:indices,primitiveType:.line)])
+        let material = SCNMaterial(); material.lightingModel = .constant
+        material.diffuse.contents = platformColor(CGColor(gray:0.22,alpha:1))
+        material.readsFromDepthBuffer = true; material.writesToDepthBuffer = false
+        edges.materials = [material]; return edges
+    }
+    /// Weld coincident mesh vertices and retain boundaries/creases only. Flat
+    /// triangle diagonals disappear; curved tessellation stays visually quiet.
+    static func faceEdges(_ geometry:SCNGeometry) -> SCNGeometry? {
+        guard let source = geometry.sources(for:.vertex).first,source.usesFloatComponents,
+              source.bytesPerComponent == 4,source.componentsPerVector >= 3,source.vectorCount <= 200_000 else { return nil }
+        var vertices:[SIMD3<Float>] = [],weld:[String:Int] = [:],mapping:[Int] = []
+        source.data.withUnsafeBytes { bytes in
+            for i in 0..<source.vectorCount {
+                let offset = source.dataOffset+i*source.dataStride
+                guard offset+12 <= bytes.count else { return }
+                let p = SIMD3(bytes.loadUnaligned(fromByteOffset:offset,as:Float.self),bytes.loadUnaligned(fromByteOffset:offset+4,as:Float.self),bytes.loadUnaligned(fromByteOffset:offset+8,as:Float.self))
+                guard p.x.isFinite,p.y.isFinite,p.z.isFinite else { return }
+                let key = "\(Int((p.x*10000).rounded()))/\(Int((p.y*10000).rounded()))/\(Int((p.z*10000).rounded()))"
+                if let index = weld[key] { mapping.append(index) }
+                else { weld[key] = vertices.count; mapping.append(vertices.count); vertices.append(p) }
+            }
+        }
+        guard mapping.count == source.vectorCount else { return nil }
+        struct Edge:Hashable { let a:Int; let b:Int }
+        var edges:[Edge:[SIMD3<Float>]] = [:]
+        for element in geometry.elements where element.primitiveType == .triangles {
+            guard element.primitiveCount <= 200_000 else { continue }
+            let indices:[Int] = element.data.withUnsafeBytes { bytes in
+                (0..<(element.primitiveCount*3)).compactMap { i in
+                    let offset = i*element.bytesPerIndex
+                    guard offset+element.bytesPerIndex <= bytes.count else { return nil }
+                    switch element.bytesPerIndex {
+                    case 1:return Int(bytes.load(fromByteOffset:offset,as:UInt8.self))
+                    case 2:return Int(bytes.loadUnaligned(fromByteOffset:offset,as:UInt16.self))
+                    case 4:return Int(bytes.loadUnaligned(fromByteOffset:offset,as:UInt32.self))
+                    default:return nil
+                    }
+                }
+            }
+            guard indices.count == element.primitiveCount*3 else { continue }
+            for i in stride(from:0,to:indices.count,by:3) {
+                guard indices[i..<i+3].allSatisfy({ $0 < mapping.count }) else { continue }
+                let triangle = indices[i..<i+3].map { mapping[$0] }
+                let n = simd_cross(vertices[triangle[1]]-vertices[triangle[0]],vertices[triangle[2]]-vertices[triangle[0]])
+                guard simd_length(n) > 0.000001 else { continue }
+                let normal = simd_normalize(n)
+                for (a,b) in [(triangle[0],triangle[1]),(triangle[1],triangle[2]),(triangle[2],triangle[0])] {
+                    edges[Edge(a:min(a,b),b:max(a,b)),default:[]].append(normal)
+                }
+            }
+        }
+        let kept = edges.filter { _,normals in normals.count == 1 || normals.dropFirst().contains { abs(simd_dot(normals[0],$0)) < 0.87 } }.keys.sorted { $0.a == $1.a ? $0.b < $1.b : $0.a < $1.a }
+        guard !kept.isEmpty else { return nil }
+        let points = vertices.map { SCNVector3($0.x,$0.y,$0.z) }
+        let result = SCNGeometry(sources:[SCNGeometrySource(vertices:points)],elements:[SCNGeometryElement(indices:kept.flatMap { [Int32($0.a),Int32($0.b)] },primitiveType:.line)])
+        let ink = SCNMaterial(); ink.lightingModel = .constant
+        ink.diffuse.contents = platformColor(CGColor(gray:0.22,alpha:1)); ink.isDoubleSided = true
+        ink.readsFromDepthBuffer = true; ink.writesToDepthBuffer = false
+        result.materials = [ink]; return result
     }
     static func meshNode(_ mesh: TriangleMesh,material: SCNMaterial,name: String,textureScale: Double = 1.2) -> SCNNode {
         let source = SCNGeometrySource(vertices: mesh.positions.map { SCNVector3($0.x,$0.y,$0.z) })
@@ -165,6 +338,27 @@ import simd
             for x in [-0.40,0.40] { for z in [-0.38,0.38] { box(x,top/2,z,thickness/w,top,thickness/d,wood) } }
         }
         switch item.family {
+        case .car:
+            box(0,0.35,0,0.98,0.34,0.94,nil,false)
+            box(0,0.65,-0.04,0.82,0.34,0.48,dark)
+            for x in [-0.44,0.44] { for z in [-0.30,0.30] {
+                let wheel = SCNCylinder(radius:min(w*0.16,h*0.20),height:w*0.12)
+                wheel.radialSegmentCount = 20; wheel.materials = [dark]
+                let node = SCNNode(geometry:wheel); node.eulerAngles.z = .pi/2
+                node.position = SCNVector3(x*w,-h*0.30,z*d); root.addChildNode(node)
+            } }
+            for x in [-0.32,0.32] { box(x,0.38,0.475,0.18,0.10,0.025,cream,false) }
+        case .plant:
+            cylinder(0,0.12,0,0.27,0.24,wood)
+            cylinder(0,0.43,0,0.06,0.60,wood)
+            let canopy = SCNSphere(radius:min(w,d)*0.47); canopy.segmentCount = 16; canopy.materials = [main]
+            let node = SCNNode(geometry:canopy); node.simdPosition.y = Float(h*0.20)
+            node.simdScale.y = Float(h*0.55/min(w,d)); root.addChildNode(node)
+        case .stairs:
+            for i in 0..<12 {
+                let rise = Double(i+1)/12
+                box(0,rise/2,-0.5+(Double(i)+0.5)/12,0.96,rise,1.0/12,wood,false)
+            }
         case .sofa:
             legs(0.17); box(0,0.32,0,0.98,0.30,0.96)
             box(0,0.73,-0.39,0.98,0.54,0.22)

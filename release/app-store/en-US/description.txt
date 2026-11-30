@@ -1,0 +1,28 @@
+Capture existing spaces and turn your survey into floor plans, measurements and editable 3D designs.
+
+
+SCAN AND ORGANISE
+• Scan rooms and homes with a compatible LiDAR-equipped iPhone or iPad Pro.
+• Group floor plans by project, floor and zone.
+• Keep survey photos, voice notes, files and reports together.
+
+PLANS AND MEASUREMENTS
+• Review walls, doors, windows and room areas in 2D.
+• Choose metric units, feet, inches or feet-and-inches for lengths.
+• Adjust labels, visibility and wall hatch patterns.
+
+DESIGN IN STUDIO
+• Explore furniture, equipment and layout changes separately from your original scan.
+• Choose visual styles including Paper, Pastel, Wireframe, Hidden line and Clay.
+• Save designs and restore earlier work.
+
+SHARE YOUR WORK
+• Generate PDF reports and quantity summaries.
+• Export supported plan, CAD/BIM and 3D formats.
+• Save locally or choose iCloud for supported libraries.
+
+Scanning requires compatible LiDAR hardware. You can review supported saved scans and designs on other supported devices. Camera and microphone permissions are requested for the features that use them. Core scanning and design do not require a developer account or Google sign-in.
+
+Scan results and object recognition are estimates. Review measurements and geometry before using them for construction or engineering decisions.
+
+Support: kanala.babureddy@gmail.com

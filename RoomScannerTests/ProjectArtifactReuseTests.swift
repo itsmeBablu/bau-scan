@@ -27,6 +27,22 @@ final class ProjectArtifactReuseTests:XCTestCase {
         XCTAssertEqual(try ProjectArtifactIndex.records(root:root,projectID:project.id).count,2)
     }
 
+    func testUnchangedPDFReportReusesSavedReportInsteadOfGeneratingDuplicate() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let project = RenovationProject(name:"Report reuse")
+        let index = ProjectIndex(projects:[project])
+        try ProjectIndexStore.write(index,root:root)
+        func generate() async throws -> ProjectArtifactGenerator.Result {
+            try await ProjectArtifactGenerator.generate(kind:.report,project:project,index:index,entries:[],locale:Locale(identifier:"en"),unit:.feetAndInches,includeDetails:false,wastePercent:10,root:root)
+        }
+        let first = try await generate(), second = try await generate()
+        XCTAssertFalse(first.reused); XCTAssertTrue(second.reused)
+        XCTAssertEqual(first.url.resolvingSymlinksInPath(),second.url.resolvingSymlinksInPath())
+        XCTAssertEqual(try ProjectArtifacts.inspect(root:root,projectID:project.id).count,1)
+        XCTAssertEqual(try Data(contentsOf:first.url).prefix(4),Data("%PDF".utf8))
+    }
+
     func testRenameDeleteAndTamperKeepIndexAndReuseConsistent() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:root) }

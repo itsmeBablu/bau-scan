@@ -26,6 +26,7 @@ struct SettingsView: View {
     @State private var googleAccount = TechnicalGoogleAIAccount.shared
     @AppStorage(CloudAvailability.preferenceKey) private var useICloud = false
     @AppStorage("scan.experimentalRelocalization") private var experimentalRelocalization = false
+    @AppStorage("measurementDecimalPlaces") private var measurementDecimalPlaces = 2
     @AppStorage("measurementUnit") private var unit: MeasurementUnit = .both
     @AppStorage(ScanPhotoPolicy.preferenceKey) private var cameraPhotos = true
     @AppStorage(ScanPerformance.preferenceKey) private var scanPerformance = ScanPerformance.balanced.rawValue
@@ -68,8 +69,12 @@ struct SettingsView: View {
     private var form: some View {
         Form {
             Section("Privacy") {
-                GoogleAIConsentToggle()
-                AIARModeStatusRow()
+                if !BuildDistribution.isAppStore {
+                    GoogleAIConsentToggle()
+                    AIARModeStatusRow()
+                }
+                NavigationLink("Privacy policy") { AppPrivacyPolicyView() }
+                Link("Contact support",destination:BuildDistribution.supportURL)
                 NavigationLink("Project data and deletion") { ProjectPrivacyView() }
                 Text("Scans stay on this device unless you enable iCloud, share a file or explicitly send selected images for AI processing.").font(.caption)
             }
@@ -136,34 +141,45 @@ struct SettingsView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 16)
-                    .task { await googleAccount.restore() }
+                    .task { if !BuildDistribution.isAppStore { await googleAccount.restore() } }
                     TextField("Name", text: $displayName, prompt: googleAccount.displayName.map { Text(verbatim: $0) })
                     TextField("Organisation", text: $organisation)
                 } footer: { Text("Workspace details are stored on this device. Google account details appear below after sign-in.") }
+                if !BuildDistribution.isAppStore {
                 Section("Google account") {
                     TechnicalGoogleAIConnection()
                     NavigationLink { GoogleAccountSettingsView() } label: { Label("AI & photo connections",systemImage: "sparkles") }
                 }
-            } else {
+                }
+            } else if !BuildDistribution.isAppStore {
                 Section("Accounts") {
                     NavigationLink { GoogleAccountSettingsView() } label: { Label("Google account & AI",systemImage: "person.crop.circle") }
                 }
             }
             Section {
-                #if !ROOMSCANNER_LOCAL_ONLY
-                Toggle("settings.icloud.toggle", isOn: $useICloud)
-                    .disabled(!store.allowsCloud)
-                    .onChange(of: useICloud) { _, on in Task { await store.setCloudEnabled(on) } }
-                #endif
-                LabeledContent("settings.icloud.status") {
-                    Label(store.isCloud ? "cloud.title.icloud" : "cloud.title.local", systemImage: store.isCloud ? "checkmark.icloud" : "internaldrive")
-                        .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: DS.Spacing.m) {
+                    #if !ROOMSCANNER_LOCAL_ONLY
+                    Toggle("settings.icloud.toggle", isOn: $useICloud)
+                        .disabled(!store.allowsCloud)
+                        .onChange(of: useICloud) { _, on in Task { await store.setCloudEnabled(on) } }
+                    #endif
+                    HStack(alignment: .firstTextBaseline, spacing: DS.Spacing.s) {
+                        Text("settings.icloud.status")
+                        Spacer(minLength: DS.Spacing.s)
+                        Label(store.isCloud ? "cloud.title.icloud" : "cloud.title.local", systemImage: store.isCloud ? "checkmark.icloud" : "internaldrive")
+                            .foregroundStyle(.secondary)
+                    }
+                    #if !ROOMSCANNER_LOCAL_ONLY
+                    if !CloudAvailability.isSignedIn { Text("cloud.status.localNoAccount").font(.footnote).foregroundStyle(.secondary) }
+                    #endif
+                    Divider()
+                    ProjectStorageList(location: store.location, refreshKey: storageTaskID)
+                    Divider()
+                    Button { openLibraryFolder() } label: { Label("settings.openFolder", systemImage: "folder") }
+                        .buttonStyle(.borderless)
                 }
-                #if !ROOMSCANNER_LOCAL_ONLY
-                if !CloudAvailability.isSignedIn { Text("cloud.status.localNoAccount").font(.footnote).foregroundStyle(.secondary) }
-                #endif
-                Button { openLibraryFolder() } label: { Label("settings.openFolder", systemImage: "folder") }
-                ProjectStorageList(location: store.location, refreshKey: storageTaskID)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, DS.Spacing.xs)
             } header: { Text("settings.icloud.header") } footer: { Text("settings.icloud.footer") }
 
             #if os(iOS) && canImport(RoomPlan)
@@ -181,6 +197,12 @@ struct SettingsView: View {
                     Text("settings.unit.both").tag(MeasurementUnit.both)
                     Text("settings.unit.millimeters").tag(MeasurementUnit.millimeters)
                     Text("settings.unit.meters").tag(MeasurementUnit.meters)
+                    Text("Feet").tag(MeasurementUnit.feet)
+                    Text("Inches").tag(MeasurementUnit.inches)
+                    Text("Feet and inches").tag(MeasurementUnit.feetAndInches)
+                }
+                Picker("Decimal precision",selection:$measurementDecimalPlaces) {
+                    Text("0.0").tag(1); Text("0.00").tag(2); Text("0.000").tag(3)
                 }
             } header: {
                 Text("settings.measurements.header")
@@ -220,6 +242,7 @@ struct SettingsView: View {
                 LabeledContent("settings.about.version") {
                     Text(version)
                 }
+                if !BuildDistribution.isAppStore {
                 Link(destination: Self.websiteURL) {
                     Label("settings.about.website", systemImage: "globe")
                 }
@@ -230,6 +253,10 @@ struct SettingsView: View {
                 } label: {
                     Label("settings.about.source", systemImage: "chevron.left.forwardslash.chevron.right")
                 }
+                }
+                NavigationLink("Privacy policy") { AppPrivacyPolicyView() }
+                NavigationLink("Open-source notices") { OpenSourceNoticesView() }
+                Link("Contact support",destination:BuildDistribution.supportURL)
             }
         }
         .formStyle(.grouped)
@@ -336,8 +363,9 @@ private struct ProjectStorageList: View {
     @State private var expandedProjects: Set<UUID> = []
 
     private static let compactThreshold = 3
-    private static let compactScrollHeight: CGFloat = 152
-    private static let expandedScrollHeight: CGFloat = 220
+    private var visibleEntries: [ProjectStorageEntry] {
+        showAll ? entries : Array(entries.prefix(Self.compactThreshold))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Spacing.s) {
@@ -368,16 +396,12 @@ private struct ProjectStorageList: View {
                 Text("No projects yet")
                     .font(DS.Typography.caption)
                     .foregroundStyle(DS.ColorToken.textSecondary.color)
-            } else if !showAll && entries.count > Self.compactThreshold {
-                ScrollView(.vertical) {
-                    rows
-                }
-                .frame(height: expandedProjects.isEmpty ? Self.compactScrollHeight : Self.expandedScrollHeight)
             } else {
                 rows
             }
         }
         .padding(.vertical, DS.Spacing.xs)
+        .fixedSize(horizontal: false, vertical: true)
         .task(id: refreshKey) {
             await reload()
         }
@@ -385,8 +409,8 @@ private struct ProjectStorageList: View {
 
     private var rows: some View {
         VStack(spacing: 0) {
-            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                let isExpanded = expandedProjects.contains(entry.id)
+            ForEach(Array(visibleEntries.enumerated()), id: \.element.id) { index, entry in
+                let isExpanded = entries.count < 2 || expandedProjects.contains(entry.id)
                 VStack(alignment: .leading, spacing: DS.Spacing.xs) {
                     Button {
                         withAnimation(DS.Motion.animation(reduceMotion: reduceMotion)) {
@@ -430,7 +454,7 @@ private struct ProjectStorageList: View {
                         .padding(.bottom, DS.Spacing.s)
                     }
                 }
-                if index < entries.count - 1 {
+                if index < visibleEntries.count - 1 {
                     Divider()
                 }
             }

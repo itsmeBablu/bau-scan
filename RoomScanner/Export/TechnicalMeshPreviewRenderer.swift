@@ -5,7 +5,7 @@ import ImageIO
 /// Bounded, offline isometric preview of captured triangles, never a replacement
 /// for saved geometry. No camera, SceneKit renderer or export session is created.
 enum TechnicalMeshPreviewRenderer {
-    static func png(_ snapshot:TechnicalMeshSnapshot) -> Data? {
+    static func png(_ snapshot:TechnicalMeshSnapshot,dark:Bool = false) -> Data? {
         guard let geometry = try? TechnicalSavedMeshGeometry(snapshot:snapshot.hidingCeilings(),reference:nil),!geometry.triangleIndices.isEmpty else { return nil }
         struct Face { let points:[CGPoint]; let depth:Double; let color:CGColor }
         let vertices = geometry.vertices
@@ -34,7 +34,7 @@ enum TechnicalMeshPreviewRenderer {
         let minX = all.map(\.x).min() ?? 0,maxX = all.map(\.x).max() ?? 0,minY = all.map(\.y).min() ?? 0,maxY = all.map(\.y).max() ?? 0
         let scale = min(552/max(0.01,maxX-minX),352/max(0.01,maxY-minY))
         guard let context = CGContext(data:nil,width:600,height:400,bitsPerComponent:8,bytesPerRow:0,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        context.setFillColor(CGColor(gray:0.97,alpha:1)); context.fill(CGRect(x:0,y:0,width:600,height:400))
+        context.setFillColor(CGColor(gray:dark ? 0.08 : 0.97,alpha:1)); context.fill(CGRect(x:0,y:0,width:600,height:400))
         for face in faces.sorted(by:{ $0.depth < $1.depth }) {
             let points = face.points.map { CGPoint(x:300+($0.x-(minX+maxX)/2)*scale,y:200+($0.y-(minY+maxY)/2)*scale) }
             context.beginPath(); context.move(to:points[0]); context.addLine(to:points[1]); context.addLine(to:points[2]); context.closePath()
@@ -48,15 +48,15 @@ actor TechnicalMeshPreviewCache {
     static let shared = TechnicalMeshPreviewCache()
     private let cache = NSCache<NSString,CGImage>()
     init() { cache.countLimit = 24; cache.totalCostLimit = 12*1_048_576 }
-    func image(packageURL:URL) throws -> CGImage? {
+    func image(packageURL:URL,dark:Bool = false) throws -> CGImage? {
         try Task.checkCancellation()
         let preview = packageURL.appendingPathComponent("mesh-preview.png")
-        let hasPreview = FileManager.default.fileExists(atPath:preview.path)
+        let hasPreview = !dark && FileManager.default.fileExists(atPath:preview.path)
         let file = hasPreview ? preview : packageURL.appendingPathComponent("capture.json")
         guard FileManager.default.fileExists(atPath:file.path) else { return nil }
         let safe = try SafePackageRead.fileURL(file,root:packageURL),revision = try SavedFileRevision(safe)
         guard revision.bytes <= (hasPreview ? 10 : 32)*1_048_576 else { return nil }
-        let key = "\(revision.path)|\(revision.modified?.timeIntervalSince1970 ?? 0)|\(revision.bytes)|\(revision.fileID)" as NSString
+        let key = "\(dark)|\(revision.path)|\(revision.modified?.timeIntervalSince1970 ?? 0)|\(revision.bytes)|\(revision.fileID)" as NSString
         if let image = cache.object(forKey:key) { return image }
         let data = try SafePackageRead.data(safe,root:packageURL,maximum:32*1_048_576,preflight:false)
         let png:Data?
@@ -64,7 +64,7 @@ actor TechnicalMeshPreviewCache {
         else {
             struct Capture:Decodable { let meshes:[TechnicalMeshSnapshot] }
             let capture = try JSONDecoder().decode(Capture.self,from:data)
-            png = TechnicalSavedMeshGeometry.latest(in:capture.meshes).flatMap(TechnicalMeshPreviewRenderer.png)
+            png = TechnicalSavedMeshGeometry.latest(in:capture.meshes).flatMap { TechnicalMeshPreviewRenderer.png($0,dark:dark) }
         }
         try Task.checkCancellation()
         guard let png else { return nil }

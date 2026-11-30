@@ -3,6 +3,66 @@ import CoreGraphics
 @testable import RoomScanner
 
 final class PlanRendererTests: XCTestCase {
+    func testDetailedFurnitureSymbolsStayInsideMeasuredRotatedFootprints() throws {
+        let plan = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"Room")
+        var object = try XCTUnwrap(plan.objects.first)
+        object.angle = 0.73
+        for category in ["bed","sink","bathtub","toilet","stove","washer","television"] {
+            object.category = category
+            let original = object, symbol = PlanFurnitureSymbol(object)
+            XCTAssertFalse(symbol.detail.isEmpty,category)
+            let inverse = Transform2D(translation:.zero,rotation:-object.angle)
+            for segment in symbol.detail {
+                for point in [segment.start,segment.end] {
+                    let local = inverse.apply(point-object.center)
+                    XCTAssertLessThanOrEqual(abs(local.x),object.size.width/2+0.000001,category)
+                    XCTAssertLessThanOrEqual(abs(local.y),object.size.depth/2+0.000001,category)
+                }
+            }
+            XCTAssertEqual(object,original)
+        }
+    }
+
+    func testInteriorAndExteriorHatchesHaveIndependentRendering() throws {
+        let house = try HouseBuilder().build(from:SyntheticRooms.twoRoomApartment(),name:"Zones")
+        let before = house
+        let graph = HouseWallGraph(house:house)
+        XCTAssertTrue(graph.walls.contains { $0.wallType == .interior })
+        var renderer = PlanRenderer()
+        let plain = try XCTUnwrap(renderer.pngData(house,pixels:CGSize(width:700,height:500)))
+        renderer.options.interiorWallHatch = .cross
+        let inner = try XCTUnwrap(renderer.pngData(house,pixels:CGSize(width:700,height:500)))
+        renderer.options.exteriorWallHatch = .brick
+        let both = try XCTUnwrap(renderer.pngData(house,pixels:CGSize(width:700,height:500)))
+        XCTAssertNotEqual(plain,inner); XCTAssertNotEqual(inner,both)
+        XCTAssertEqual(house,before)
+    }
+
+    func testHatchScaleAngleAndInvalidPreferencesRenderSafely() throws {
+        let plan = house()
+        var renderer = PlanRenderer(); renderer.options.wallHatch = .brick
+        for (scale,angle) in [(0.5,0.0),(4.0,180.0),(1.0,45.0),(Double.nan,Double.infinity)] {
+            renderer.options.hatchScale = scale; renderer.options.hatchAngle = angle
+            XCTAssertNotNil(renderer.image(plan,pageSize:CGSize(width:500,height:400),pixelScale:1))
+        }
+    }
+
+    func testWallHatchModesRenderWithoutChangingSourceHouse() throws {
+        let original = house(),before = original
+        var renderer = PlanRenderer()
+        renderer.options.showObjects = false; renderer.options.showDimensions = false
+        renderer.options.showOpeningDimensions = false; renderer.options.showRoomLabels = false
+        let solid = try XCTUnwrap(renderer.image(original,pageSize:CGSize(width:600,height:400),pixelScale:1))
+        let solidInk = darkPixelRatio(solid)
+        for mode in PlanRenderer.WallHatch.allCases.filter({ $0 != .solid }) {
+            renderer.options.wallHatch = mode
+            let image = try XCTUnwrap(renderer.image(original,pageSize:CGSize(width:600,height:400),pixelScale:1))
+            XCTAssertGreaterThan(darkPixelRatio(image),0)
+            XCTAssertLessThan(darkPixelRatio(image),solidInk)
+            XCTAssertEqual(original,before)
+        }
+    }
+
     func testLaterFloorCannotCoverEarlierRoomNameAndArea() throws {
         var first = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"Room")
         first.walls = []; first.openings = []; first.objects = []
@@ -21,6 +81,20 @@ final class PlanRendererTests: XCTestCase {
         let region = CGRect(x:0,y:0,width:240,height:600)
         XCTAssertGreaterThan(darkPixelRatio(try XCTUnwrap(labelled.cropping(to:region))),
                              darkPixelRatio(try XCTUnwrap(plain.cropping(to:region)))+0.0001)
+    }
+
+    func testSharedCapturedOpeningHasOneSymbolWithoutDeletingRoomCutouts() throws {
+        var a = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"A")
+        var opening = try XCTUnwrap(a.openings.first); opening.kind = .opening
+        a.openings = [opening]
+        var b = a; b.id = UUID()
+        let before = [a,b]
+        XCTAssertEqual(PlanRenderer.duplicateOpeningIndices(in:before)[b.id],[0])
+        XCTAssertEqual([a,b],before)
+        b.story = 1
+        XCTAssertTrue(PlanRenderer.duplicateOpeningIndices(in:[a,b]).isEmpty)
+        b.story = 0; b.transform.translation.x = 5
+        XCTAssertTrue(PlanRenderer.duplicateOpeningIndices(in:[a,b]).isEmpty)
     }
 
     func testSharedDoorHasOneSwingWithoutChangingOtherStoriesOrDistinctDoors() throws {

@@ -31,6 +31,7 @@ struct RenovationProjectPage: View {
                         let address = [project.details?.street, project.details?.postcode, project.details?.city].compactMap { $0 }.filter { !$0.isEmpty }
                         if !address.isEmpty { Text(address.joined(separator: " · ")).foregroundStyle(.secondary) }
                         Text(project.modifiedAt, style: .date).font(.subheadline).foregroundStyle(.secondary)
+
                     }
                     VStack(alignment: .leading, spacing: DS.Spacing.l) {
                         DSSectionHeader(title: "Overview", action: { showingStatistics = true })
@@ -55,20 +56,16 @@ struct RenovationProjectPage: View {
                             ScrollView(.horizontal) {
                                 LazyHStack(alignment: .top, spacing: DS.Spacing.l) {
                                     ForEach(plans) { entry in
-                                        NavigationLink(value: entry.reference) {
-                                            DSThumbnailCard(title: workspace.title(entry,locale:locale)) {
-                                                ProjectCover(url: entry.url.appendingPathComponent("thumbnail.png"), size: 200)
-                                            }.frame(width: 200)
-                                        }.buttonStyle(.plain)
+                                        ProjectEntryRow(entry:entry,card:true,layoutPreview:true)
+                                            .frame(width:200)
                                     }
                                 }
-                            }
+                            }.scrollIndicators(.hidden)
                         }
                     }
                     ProjectRecentEvidenceView(projectID:projectID)
                     VStack(alignment: .leading, spacing: DS.Spacing.m) {
-                        DSSectionHeader(title: "Reports & exports")
-                        NavigationLink { ProjectDeliverablesView(projectID: projectID) } label: { dashboardRow("Project report and exports", symbol: "doc.richtext") }
+                        DSSectionHeader(title: "Measurements")
                         NavigationLink { ProjectQuantitiesView(projectID: projectID) } label: { dashboardRow("Quantities", symbol: "ruler") }
                         NavigationLink { ProjectVerificationView(projectID: projectID) } label: { dashboardRow("Verify with a known distance", symbol: "checkmark.seal") }
                     }.dsCard()
@@ -124,28 +121,36 @@ struct RenovationProjectPage: View {
         ForEach(plans) { entry in
             if let summary = workspace.scanSummaries[entry.id] {
                 DisclosureGroup(workspace.title(entry,locale:locale)) {
-                    ForEach(Array(Set(summary.roomDetails.map(\.story))).sorted(),id:\.self) { story in
-                        let mapped = workspace.organization(for:entry.reference)?.storyLevels?[story] ?? workspace.organization(for:entry.reference)?.level ?? story
-                        DisclosureGroup(workspace.floorName(mapped,projectID:projectID,locale:locale)) {
-                            ForEach(summary.roomDetails.filter { $0.story == story }) { room in
-                                VStack(alignment:.leading,spacing:DS.Spacing.xs) {
-                                    HStack {
-                                        Text(room.displayName(locale:locale)).font(.subheadline.weight(.semibold)); Spacer()
-                                        Text(room.area > 0 && room.area.isFinite ? MeasurementFormat.squareMeters(room.area,locale:locale) : AppLanguage.text("Area unavailable",locale:locale)).monospacedDigit().font(.subheadline)
-                                        Button { newRoomName = room.displayName(locale:locale); roomToRename = .init(entry:entry,room:room) } label:{ Image(systemName:"pencil") }
-                                            .accessibilityLabel("Rename room")
-                                    }
-                                    Text(room.elements.keys.sorted().map { "\(room.elements[$0] ?? 0) \($0)" }.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)
-                                    HStack {
-                                        Label(String(room.doors),systemImage:"door.left.hand.closed")
-                                        Label(String(room.windows),systemImage:"window.vertical.closed")
-                                    }.font(.caption).foregroundStyle(.secondary)
-                                }.padding(.vertical,DS.Spacing.xs)
+                    let stories = Array(Set(summary.roomDetails.map(\.story))).sorted()
+                    if stories.count == 1 {
+                        roomRows(summary.roomDetails,entry:entry)
+                    } else {
+                        ForEach(stories,id:\.self) { story in
+                            let mapped = workspace.organization(for:entry.reference)?.storyLevels?[story] ?? workspace.organization(for:entry.reference)?.level ?? story
+                            DisclosureGroup(workspace.floorName(mapped,projectID:projectID,locale:locale)) {
+                                roomRows(summary.roomDetails.filter { $0.story == story },entry:entry)
                             }
                         }
                     }
                 }
             }
+        }
+    }
+    private func roomRows(_ rooms:[ProjectScanSummary.Room],entry:ProjectLibraryEntry) -> some View {
+        ForEach(rooms) { room in
+            VStack(alignment:.leading,spacing:DS.Spacing.xs) {
+                HStack {
+                    Text(room.displayName(locale:locale)).font(.subheadline.weight(.semibold)); Spacer()
+                    Text(room.area > 0 && room.area.isFinite ? MeasurementFormat.squareMeters(room.area,locale:locale) : AppLanguage.text("Area unavailable",locale:locale)).monospacedDigit().font(.subheadline)
+                    Button { newRoomName = room.displayName(locale:locale); roomToRename = .init(entry:entry,room:room) } label:{ Image(systemName:"pencil") }
+                        .accessibilityLabel("Rename room")
+                }
+                Text(room.elements.keys.sorted().map { "\(room.elements[$0] ?? 0) \($0)" }.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Label(String(room.doors),systemImage:"door.left.hand.closed")
+                    Label(String(room.windows),systemImage:"window.vertical.closed")
+                }.font(.caption).foregroundStyle(.secondary)
+            }.padding(.vertical,DS.Spacing.xs)
         }
     }
     private func dashboardRow(_ title: LocalizedStringKey, symbol: String) -> some View {

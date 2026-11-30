@@ -20,7 +20,7 @@ final class ProjectStorageUsageTests: XCTestCase {
         try RoomPackage(record: RoomRecord(plan: roomPlan), plan: roomPlan, scan: roomScan).write(to: roomFolder)
 
         let houseID = UUID()
-        let secondRoom = FloorPlanBuilder().build(from: SyntheticRooms.rectangularRoom(origin: .init(x: 5, y: 0, z: 0)).scan, name: "Office")
+        let secondRoom = FloorPlanBuilder().build(from: SyntheticRooms.rectangularRoom(origin: .init(x:5,y:0),width:4,depth:3), name: "Office")
         var storyRoom = secondRoom
         storyRoom.story = 1
         let house = House(id: houseID, name: "Main House", stories: [
@@ -42,12 +42,14 @@ final class ProjectStorageUsageTests: XCTestCase {
         let techFolder = root.appendingPathComponent("TechnicalRooms/\(techID.uuidString).technicalroom", isDirectory: true)
         try FileManager.default.createDirectory(at: techFolder, withIntermediateDirectories: true)
         let acceptedItem = TechnicalMEPSuggestion(
-            kind: .pipe, center: .init(x: 0, y: 0, z: 0), axis: .init(x: 0, y: 1, z: 0),
-            length: 1, width: 0.1, height: 0.1, supportCount: 10, residualMetres: 0.002, status: .accepted
+            kind:.pipe,start:.init(x:0,y:0,z:0),end:.init(x:0,y:1,z:0),
+            width:0.1,height:0.1,crossAxis:.init(x:1,y:0,z:0),status:.accepted,
+            method:"fixture",supportCount:20,residualMetres:0.002
         )
         let proposedItem = TechnicalMEPSuggestion(
-            kind: .roundDuct, center: .init(x: 1, y: 0, z: 0), axis: .init(x: 0, y: 1, z: 0),
-            length: 1, width: 0.2, height: 0.2, supportCount: 8, residualMetres: 0.004, status: .proposed
+            kind:.roundDuct,start:.init(x:1,y:0,z:0),end:.init(x:1,y:1,z:0),
+            width:0.2,height:0.2,crossAxis:.init(x:1,y:0,z:0),
+            method:"fixture",supportCount:20,residualMetres:0.004
         )
         let reviewData = try JSONEncoder().encode(TechnicalMEPReview(suggestions: [acceptedItem, proposedItem]))
         try reviewData.write(to: techFolder.appendingPathComponent("recognition.json"))
@@ -79,6 +81,7 @@ final class ProjectStorageUsageTests: XCTestCase {
         XCTAssertEqual(mainEntry.totalAreaM2, HouseMeasurements(house: house).floorArea, accuracy: 0.001)
         XCTAssertEqual(mainEntry.approvedCount, 1)
         XCTAssertEqual(mainEntry.acceptedCount, 1)
-        XCTAssertEqual(mainEntry.bytes, Int64(houseBytes.count + metaBytes.count + 512 + reviewData.count + 256))
+        let expectedBytes = houseBytes.count + metaBytes.count + 512 + reviewData.count + 256
+        XCTAssertEqual(mainEntry.bytes,Int64(expectedBytes))
     }
 }

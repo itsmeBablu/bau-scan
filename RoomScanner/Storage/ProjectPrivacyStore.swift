@@ -42,8 +42,13 @@ enum ProjectPrivacyStore {
         let fm = FileManager.default,transaction = UUID().uuidString
         let rename = move ?? { try fm.moveItem(at:$0,to:$1) }
         var moved: [(original:URL,trash:URL)] = []
+        func rollback() {
+            for item in moved.reversed() where fm.fileExists(atPath:item.trash.path) {
+                try? RoomPackage.coordinatedWrite(at:item.original,options:.forReplacing) { try fm.moveItem(at:item.trash,to:$0) }
+            }
+        }
         do {
-        let result = try ProjectIndexStore.update(root:catalogueRoot) { current in
+        let result = try ProjectIndexStore.update(root:catalogueRoot,rollbackOnFailure:rollback) { current in
         guard current == index else { throw CocoaError(.fileWriteUnknown) }
         let targets = try deletionTargets(index:index,roots:roots,catalogueRoot:catalogueRoot,projectID:projectID)
         for target in targets where fm.fileExists(atPath:target.path) {
@@ -58,8 +63,10 @@ enum ProjectPrivacyStore {
         let refs = Set(updated.projects.filter { ids.contains($0.id) }.flatMap(\.references))
         updated.projects.removeAll { ids.contains($0.id) }
         updated.pins?.removeAll { ids.contains($0.projectID) }; updated.distanceChecks?.removeAll { ids.contains($0.projectID) }
-        updated.displayNames = updated.displayNames?.filter { key,_ in !refs.contains(where:{ $0.id == key }) }
-        updated.scanOrganization = updated.scanOrganization?.filter { key,_ in !refs.contains(where:{ $0.id == key }) }
+        let retained = Set(updated.projects.flatMap(\.references))
+        let removed = refs.subtracting(retained)
+        updated.displayNames = updated.displayNames?.filter { key,_ in !removed.contains(where:{ $0.id == key }) }
+        updated.scanOrganization = updated.scanOrganization?.filter { key,_ in !removed.contains(where:{ $0.id == key }) }
         current = updated
         }
         // The index is committed. A failed purge leaves a recoverable trash item;
@@ -68,7 +75,7 @@ enum ProjectPrivacyStore {
         return result
         } catch {
             let failure = error
-            for item in moved.reversed() {
+            for item in moved.reversed() where fm.fileExists(atPath:item.trash.path) {
                 try RoomPackage.coordinatedWrite(at:item.original,options:.forReplacing) { try fm.moveItem(at:item.trash,to:$0) }
             }
             throw failure

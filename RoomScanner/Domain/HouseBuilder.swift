@@ -27,7 +27,10 @@ struct HouseBuilder {
             plan.transform = .identity
             let regions = RoomRegionBuilder.rooms(from:plan,scan:scan)
             for var region in regions {
-                region.name = naming.proposedName(for:regions.count > 1 ? [region.label] : scan.sectionLabels,existingNames:names)
+                let labels = regions.count > 1 ? (scan.sections ?? []).filter {
+                    Polygon2D.contains(region.floorPolygon,Point2D(projecting:$0.center))
+                }.map(\.label) : scan.sectionLabels
+                region.name = naming.proposedName(for:labels,existingNames:names)
                 names.append(region.name); plans.append(region)
             }
         }
@@ -35,4 +38,36 @@ struct HouseBuilder {
         let stories = indices.map { i in Story(index: i, rooms: plans.filter { $0.story == i }) }
         return House(id: structure.id, name: name, stories: stories)
     }
+    /// Preserve custom names/IDs only for the same physical region. Index-based
+    /// IDs can refer to a different room after an older combined region splits.
+    static func retainingRoomIdentity(_ rebuilt:House,from stored:House) -> House {
+        var result = rebuilt
+        var used = Set<UUID>()
+        let reserved = Set(stored.allRooms.map(\.id))
+        for si in result.stories.indices {
+            for ri in result.stories[si].rooms.indices {
+                var room = result.stories[si].rooms[ri]
+                let area = Polygon2D.area(room.floorPolygon)
+                let match = stored.allRooms.first { old in
+                    guard !used.contains(old.id),old.story == room.story,
+                          (old.sourceCaptureID ?? old.id) == (room.sourceCaptureID ?? room.id),
+                          abs(Polygon2D.area(old.floorPolygon)-area) < 0.01 else { return false }
+                    return abs(Polygon2D.intersectionArea([old.floorPolygon,room.floorPolygon])-area) < 0.01
+                }
+                if let match { room.id = match.id; room.name = match.name }
+                else if reserved.contains(room.id) || used.contains(room.id) {
+                    var bytes = room.id.uuid; bytes.0 ^= 0x52; bytes.1 ^= 0x47
+                    var candidate = UUID(uuid:bytes)
+                    while reserved.contains(candidate) || used.contains(candidate) {
+                        bytes.15 &+= 1; candidate = UUID(uuid:bytes)
+                    }
+                    room.id = candidate
+                }
+                used.insert(room.id)
+                result.stories[si].rooms[ri] = room
+            }
+        }
+        return result
+    }
+
 }

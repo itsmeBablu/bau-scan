@@ -1,6 +1,7 @@
 import Foundation
 
 struct ProjectDetails:Codable,Equatable {
+    var demoIdentifier:String? = nil
     var street:String?
     var postcode:String?
     var city:String?
@@ -9,6 +10,7 @@ struct ProjectDetails:Codable,Equatable {
     var parties:[ProjectParty]?
     var preferences:ProjectPreferences?
     var valid:Bool {
+        (demoIdentifier?.count ?? 0) <= 80 &&
         [street,postcode,city,notes].allSatisfy { ($0?.count ?? 0) <= 4000 } &&
         (floorNames?.count ?? 0) <= 1101 && (floorNames?.allSatisfy { (-100...1000).contains($0.key) && !$0.value.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && $0.value.count <= 120 } ?? true) &&
         (parties?.count ?? 0) <= 100 && (parties?.allSatisfy(\.valid) ?? true)

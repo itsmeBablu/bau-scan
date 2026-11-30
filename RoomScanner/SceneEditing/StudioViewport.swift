@@ -14,6 +14,35 @@ enum StudioCameraFraming {
 @MainActor final class StudioSceneController: NSObject {
     weak var view: SCNView?
     let camera = SCNNode()
+    var darkAppearance = false { didSet { if oldValue != darkAppearance { applySceneBackground() } } }
+    private func applySceneBackground() {
+        let night = previous?.source != .technical && previous?.lighting == .night
+        let grey:CGFloat = darkAppearance ? 0.055 : visualStyle == .paper ? 0.82 : night ? 0.09 : 0.87
+        view?.scene?.background.contents = platformColor(CGColor(gray:grey,alpha:1))
+        if visualStyle == .wireframe {
+            view?.scene?.rootNode.enumerateChildNodes { node,_ in
+                if node.name?.hasPrefix("style:") == true {
+                    node.geometry?.materials.forEach { $0.diffuse.contents = platformColor(CGColor(gray:darkAppearance ? 0.8 : 0.22,alpha:1)) }
+                }
+            }
+        }
+    }
+    var modelOpacity:Double = 1 { didSet { applyModelOpacity() } }
+    private func applyModelOpacity() {
+        for node in view?.scene?.rootNode.childNodes ?? [] {
+            if node.name?.hasPrefix("object:") == true || node.name?.hasPrefix("shell:") == true {
+                node.opacity = min(1,max(0.05,modelOpacity))
+            }
+        }
+    }
+    var visualStyle = StudioVisualStyle.realistic {
+        didSet {
+            guard oldValue != visualStyle,let document = previous,let story = previousStory else { return }
+            endDrag(cancelled:true)
+            previousRendering = nil
+            configure(document,story:story,cutaway:previousCutaway,selected:selected,moving:moving,reset:resetToken,showDimensions:previousDimensions,rotating:rotating)
+        }
+    }
     private var previous: SceneEditDocument?
     private var previousStory: Int?
     private var previousCutaway = false
@@ -139,9 +168,9 @@ enum StudioCameraFraming {
         let rendering = document.renderingSnapshot
         let layoutChanged = view.scene == nil || previousStory != story || previousCutaway != cutaway || previousDimensions != showDimensions || (showDimensions && previousDimensionSelection != selected)
         if dragNode == nil && (previousRendering != rendering || layoutChanged) {
-            let patched = !layoutChanged && !showDimensions && patchObjects(document, rendering:rendering, story:story)
+            let patched = visualStyle == .realistic && !layoutChanged && !showDimensions && patchObjects(document, rendering:rendering, story:story)
             if !patched {
-                let scene = StudioSceneBuilder.scene(document,story: story,cutaway: cutaway,showDimensions: showDimensions,dimensionSelection: selected)
+                let scene = StudioSceneBuilder.scene(document,story: story,cutaway: cutaway,showDimensions: showDimensions,dimensionSelection: selected,visualStyle:visualStyle)
                 scene.rootNode.addChildNode(camera); view.scene = scene; view.pointOfView = camera
                 if previous == nil || previousStory != story { frame(document,story: story) }
             }
@@ -154,6 +183,8 @@ enum StudioCameraFraming {
         if resetToken != reset { resetToken = reset; frame(document,story: story) }
         self.selected = selected; highlight(selected)
         applyCameraAppearance(document)
+        applySceneBackground()
+        applyModelOpacity()
         viewportDidLayout()
     }
     /// Patch only object changes when the complete non-object rendering state is
@@ -183,7 +214,7 @@ enum StudioCameraFraming {
         camera.camera?.screenSpaceAmbientOcclusionIntensity = document.source == .technical ? 0 : 0.55
         camera.camera?.screenSpaceAmbientOcclusionRadius = 0.25
         camera.camera?.screenSpaceAmbientOcclusionBias = 0.03
-        camera.camera?.wantsHDR = true
+        camera.camera?.wantsHDR = visualStyle != .paper && visualStyle != .wireframe
         camera.camera?.wantsExposureAdaptation = false
         camera.camera?.exposureOffset = document.source == .technical ? 0 : -0.2
     }
@@ -413,10 +444,18 @@ struct StudioViewport: UIViewRepresentable {
         context.coordinator.pan?.isEnabled = moving || rotating
         controller.configure(document,story: story,cutaway: cutaway,selected: selected,moving: moving,reset: reset,showDimensions: showDimensions,rotating: rotating)
     }
+    static func dismantleUIView(_ view: SCNView, coordinator: Gestures) {
+        // Stop rendering before releasing a potentially large scene on dismissal.
+        view.isPlaying = false; view.delegate = nil
+        view.gestureRecognizers?.forEach { view.removeGestureRecognizer($0) }
+        view.pointOfView = nil; view.scene = nil
+        if coordinator.controller.view === view { coordinator.controller.view = nil }
+    }
     @MainActor final class Gestures: NSObject {
         let controller: StudioSceneController
         weak var pan: UIPanGestureRecognizer?
         init(_ controller: StudioSceneController) { self.controller = controller }
+
         @objc func tap(_ gesture: UITapGestureRecognizer) { controller.tap(gesture.location(in: gesture.view)) }
         @objc func pan(_ gesture: UIPanGestureRecognizer) {
             let point = gesture.location(in: gesture.view)
