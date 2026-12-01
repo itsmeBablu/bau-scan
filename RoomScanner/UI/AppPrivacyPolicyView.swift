@@ -26,7 +26,12 @@ struct AppPrivacyPolicyView:View {
                 Link(BuildDistribution.supportEmail,destination:BuildDistribution.supportURL)
                 Text("Policy updated: 28 November 2026").font(.caption).foregroundStyle(.secondary)
             }
-        }.navigationTitle("Privacy policy")
+        }
+        .scrollContentBackground(.hidden)
+        .background(DS.ColorToken.surfaceGrouped.color)
+        .foregroundStyle(DS.ColorToken.textPrimary.color)
+        .navigationTitle("Privacy policy")
+        .dsAppTheme()
     }
 }
 
@@ -38,8 +43,17 @@ struct OpenSourceNoticesView:View {
     }
     var body:some View {
         ScrollView {
-            Text(verbatim:notices).font(.caption).textSelection(.enabled)
-                .frame(maxWidth:.infinity,alignment:.leading).padding()
-        }.navigationTitle("Open-source notices")
+            Text(verbatim:notices)
+                .font(.caption)
+                .foregroundStyle(DS.ColorToken.textPrimary.color)
+                .textSelection(.enabled)
+                .frame(maxWidth:.infinity,alignment:.leading)
+                .padding(DS.Spacing.l)
+                .background(DS.ColorToken.card.color,in:RoundedRectangle(cornerRadius:DS.Radius.card))
+                .padding(DS.Spacing.l)
+        }
+        .background(DS.ColorToken.surfaceGrouped.color)
+        .navigationTitle("Open-source notices")
+        .dsAppTheme()
     }
 }

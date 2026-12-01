@@ -68,63 +68,27 @@ struct SettingsView: View {
 
     private var form: some View {
         Form {
-            Section("Privacy") {
-                if !BuildDistribution.isAppStore {
-                    GoogleAIConsentToggle()
-                    AIARModeStatusRow()
-                }
-                NavigationLink("Privacy policy") { AppPrivacyPolicyView() }
-                Link("Contact support",destination:BuildDistribution.supportURL)
-                NavigationLink("Project data and deletion") { ProjectPrivacyView() }
-                Text("Scans stay on this device unless you enable iCloud, share a file or explicitly send selected images for AI processing.").font(.caption)
-            }
-            Section("Display") {
-                Picker("Appearance",selection:$appearance) {
-                    Text("System").tag("system"); Text("Light").tag("light"); Text("Dark").tag("dark")
-                }
-                Picker("Projects layout",selection:$projectLayout) {
-                    Text("List").tag("list"); Text("Grid").tag("grid")
-                }
-                Toggle("Pro details",isOn:$proDetails)
-                Text("Show pipe designations, systems, provenance and structured schema exports. Existing data is always retained.").font(.caption).foregroundStyle(.secondary)
-            }
-            Section("2D visibility") {
-                Toggle("Photos",isOn:$photos2D)
-                Toggle("Voice notes",isOn:$audio2D)
-                Toggle("Pins",isOn:$pins2D)
-            }
-            Section("3D visibility") {
-                Toggle("Photos",isOn:$photos3D)
-                Toggle("Voice notes",isOn:$audio3D)
-                Toggle("Pins",isOn:$pins3D)
-            }
-            Section("Language") {
-                Picker("Language",selection:$language) {
-                    Text("System").tag(AppLanguage.system.rawValue)
-                    Text("English").tag(AppLanguage.english.rawValue)
-                    Text("Deutsch").tag(AppLanguage.german.rawValue)
-                }
-            }
-            Section("PDF reports") {
-                Toggle("Include photos in PDF reports", isOn: $pdfPhotos)
-                Text("Photo ZIP folders are exported separately, even when PDF photos are disabled.").font(.caption).foregroundStyle(.secondary)
-            }
-            Section { DisclosureGroup("Advanced") {
-                VoiceDiagnosticsView()
-                #if DEBUG
-                NavigationLink("Design system") { DesignSystemGallery() }
-                #endif
-            } }
-            Section("Capture") {
-                Toggle("Experimental recovery alignment",isOn:$experimentalRelocalization)
-                Text("Read-only world-map test. Recovered and new rooms are never merged automatically.").font(.caption).foregroundStyle(.secondary)
-                Toggle("Camera photos during scanning",isOn:$cameraPhotos)
-                Picker("Scan performance",selection:$scanPerformance) {
-                    ForEach(ScanPerformance.allCases,id:\.rawValue) { Text(AppLanguage.text($0.rawValue)).tag($0.rawValue) }
-                }
-                Text("Performance changes the live preview. Saved scan evidence keeps the same capture settings.").font(.caption).foregroundStyle(.secondary)
-            }
-            if includesProfile {
+            profileSettings
+            displaySettings
+            measurementsSettings
+            captureSettings
+            houseSettings
+            visibilitySettings
+            reportsSettings
+            storageSettings
+            privacySettings
+            advancedSettings
+            updatesSettings
+            aboutSettings
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .background(DS.ColorToken.surfaceGrouped.color)
+        .foregroundStyle(DS.ColorToken.textPrimary.color)
+    }
+
+    @ViewBuilder private var profileSettings:some View {
+        if includesProfile {
                 Section {
                     VStack(spacing: 10) {
                         GoogleProfileAvatarView(url: googleAccount.avatarURL, size: DS.IconSize.hero.rawValue) {
@@ -156,7 +120,90 @@ struct SettingsView: View {
                     NavigationLink { GoogleAccountSettingsView() } label: { Label("Google account & AI",systemImage: "person.crop.circle") }
                 }
             }
+    }
+
+    @ViewBuilder private var displaySettings:some View {
+        Section("Display") {
+                Picker("Appearance",selection:$appearance) {
+                    Text("System").tag("system"); Text("Light").tag("light"); Text("Dark").tag("dark")
+                }
+                Picker("Language",selection:$language) {
+                    Text("System").tag(AppLanguage.system.rawValue)
+                    Text("English").tag(AppLanguage.english.rawValue)
+                    Text("Deutsch").tag(AppLanguage.german.rawValue)
+                }
+                Picker("Projects layout",selection:$projectLayout) {
+                    Text("List").tag("list"); Text("Grid").tag("grid")
+                }
+                Toggle("Pro details",isOn:$proDetails)
+                Text("Show pipe designations, systems, provenance and structured schema exports. Existing data is always retained.").font(.caption).foregroundStyle(.secondary)
+            }
+    }
+
+    @ViewBuilder private var measurementsSettings:some View {
+        Section {
+                Picker("settings.measurements.unit", selection: $unit) {
+                    Text("settings.unit.both").tag(MeasurementUnit.both)
+                    Text("settings.unit.millimeters").tag(MeasurementUnit.millimeters)
+                    Text("settings.unit.meters").tag(MeasurementUnit.meters)
+                    Text("Feet").tag(MeasurementUnit.feet)
+                    Text("Inches").tag(MeasurementUnit.inches)
+                    Text("Feet and inches").tag(MeasurementUnit.feetAndInches)
+                }
+                Picker("Decimal precision",selection:$measurementDecimalPlaces) {
+                    Text("0.0").tag(1); Text("0.00").tag(2); Text("0.000").tag(3)
+                }
+            } header: {
+                Text("settings.measurements.header")
+            } footer: {
+                Text("settings.measurements.footer")
+            }
+    }
+
+    @ViewBuilder private var captureSettings:some View {
+        Section("Capture") {
+                Toggle("Camera photos during scanning",isOn:$cameraPhotos)
+                Picker("Scan performance",selection:$scanPerformance) {
+                    ForEach(ScanPerformance.allCases,id:\.rawValue) { Text(AppLanguage.text($0.rawValue)).tag($0.rawValue) }
+                }
+                Text("Performance changes the live preview. Saved scan evidence keeps the same capture settings.").font(.caption).foregroundStyle(.secondary)
+            }
+    }
+
+    @ViewBuilder private var houseSettings:some View {
+        #if os(iOS) && canImport(RoomPlan)
             Section {
+                Toggle("Automatically detect radiators (Heizkörper)", isOn: $detectRadiators)
+            } header: {
+                Text("House scanning")
+            } footer: {
+                Text("During your next House scan, include the whole radiator and the wall beside it. Review possible radiators in House Options → Radiators.")
+            }
+            #endif
+    }
+
+    @ViewBuilder private var visibilitySettings:some View {
+        Section("2D visibility") {
+                Toggle("Photos",isOn:$photos2D)
+                Toggle("Voice notes",isOn:$audio2D)
+                Toggle("Pins",isOn:$pins2D)
+            }
+            Section("3D visibility") {
+                Toggle("Photos",isOn:$photos3D)
+                Toggle("Voice notes",isOn:$audio3D)
+                Toggle("Pins",isOn:$pins3D)
+            }
+    }
+
+    @ViewBuilder private var reportsSettings:some View {
+        Section("PDF reports") {
+                Toggle("Include photos in PDF reports", isOn: $pdfPhotos)
+                Text("Photo ZIP folders are exported separately, even when PDF photos are disabled.").font(.caption).foregroundStyle(.secondary)
+            }
+    }
+
+    @ViewBuilder private var storageSettings:some View {
+        Section {
                 VStack(alignment: .leading, spacing: DS.Spacing.m) {
                     #if !ROOMSCANNER_LOCAL_ONLY
                     Toggle("settings.icloud.toggle", isOn: $useICloud)
@@ -181,36 +228,33 @@ struct SettingsView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.vertical, DS.Spacing.xs)
             } header: { Text("settings.icloud.header") } footer: { Text("settings.icloud.footer") }
+    }
 
-            #if os(iOS) && canImport(RoomPlan)
-            Section {
-                Toggle("Automatically detect radiators (Heizkörper)", isOn: $detectRadiators)
-            } header: {
-                Text("House scanning")
-            } footer: {
-                Text("During your next House scan, include the whole radiator and the wall beside it. Review possible radiators in House Options → Radiators.")
-            }
-            #endif
-
-            Section {
-                Picker("settings.measurements.unit", selection: $unit) {
-                    Text("settings.unit.both").tag(MeasurementUnit.both)
-                    Text("settings.unit.millimeters").tag(MeasurementUnit.millimeters)
-                    Text("settings.unit.meters").tag(MeasurementUnit.meters)
-                    Text("Feet").tag(MeasurementUnit.feet)
-                    Text("Inches").tag(MeasurementUnit.inches)
-                    Text("Feet and inches").tag(MeasurementUnit.feetAndInches)
+    @ViewBuilder private var privacySettings:some View {
+        Section("Privacy") {
+                if !BuildDistribution.isAppStore {
+                    GoogleAIConsentToggle()
+                    AIARModeStatusRow()
                 }
-                Picker("Decimal precision",selection:$measurementDecimalPlaces) {
-                    Text("0.0").tag(1); Text("0.00").tag(2); Text("0.000").tag(3)
-                }
-            } header: {
-                Text("settings.measurements.header")
-            } footer: {
-                Text("settings.measurements.footer")
+                NavigationLink("Privacy policy") { AppPrivacyPolicyView() }
+                NavigationLink("Project data and deletion") { ProjectPrivacyView() }
+                Text("Scans stay on this device unless you enable iCloud, share a file or explicitly send selected images for AI processing.").font(.caption).foregroundStyle(DS.ColorToken.textSecondary.color)
             }
+    }
 
-            #if os(macOS)
+    @ViewBuilder private var advancedSettings:some View {
+        Section { DisclosureGroup("Advanced") {
+                Toggle("Experimental recovery alignment",isOn:$experimentalRelocalization)
+                Text("Read-only world-map test. Recovered and new rooms are never merged automatically.").font(.caption).foregroundStyle(.secondary)
+                VoiceDiagnosticsView()
+                #if DEBUG
+                NavigationLink("Design system") { DesignSystemGallery() }
+                #endif
+            } }
+    }
+
+    @ViewBuilder private var updatesSettings:some View {
+        #if os(macOS)
             Section("settings.updates.header") {
                 Toggle("settings.updates.auto", isOn: $autoCheck)
                     .disabled(!updater.isConfigured)
@@ -223,8 +267,10 @@ struct SettingsView: View {
             }
             .onAppear { updater.refresh(); if updater.isConfigured { autoCheck = updater.automaticallyChecksForUpdates } }
             #endif
+    }
 
-            Section("settings.about.header") {
+    @ViewBuilder private var aboutSettings:some View {
+        Section("settings.about.header") {
                 VStack(spacing: DS.Spacing.m) {
                     BrandLogoView(size: DS.Size.aboutLogo)
                     VStack(spacing: DS.Spacing.xs) {
@@ -254,12 +300,10 @@ struct SettingsView: View {
                     Label("settings.about.source", systemImage: "chevron.left.forwardslash.chevron.right")
                 }
                 }
-                NavigationLink("Privacy policy") { AppPrivacyPolicyView() }
+
                 NavigationLink("Open-source notices") { OpenSourceNoticesView() }
                 Link("Contact support",destination:BuildDistribution.supportURL)
             }
-        }
-        .formStyle(.grouped)
     }
 
     private static let websiteURL = URL(string: "https://wed-walk-scan.vercel.app/")!
