@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "updated": "2026-12-01",
+  "checks": {
+    "developerMembership": {"status":"pending","detail":"Owner plans to enroll this evening; paid membership activation is not verified."},
+    "productionSigning": {"status":"pending","detail":"Register production App ID and iCloud container with the enrolled team; validate distribution provisioning."},
+    "iosTests": {"status":"pending","detail":"Run the full RoomScanner simulator test scheme on the current working tree."},
+    "macTests": {"status":"pending","detail":"Run the full RoomScannerMac test scheme on the current working tree."},
+    "productionArchive": {"status":"pending","detail":"Archive Release-AppStore with Xcode 26+/iOS SDK 26+, validate/export with distribution signing and process in TestFlight."},
+    "physicalIPhoneAndIPad": {"status":"pending","detail":"Verify LiDAR capture, permissions, save/reopen, Studio, exports, iCloud, rotations and accessibility on physical supported devices."},
+    "airDropAndRecovery": {"status":"pending","detail":"Verify complete project transfer on two devices and run the new interrupted-import journal recovery/fault tests before release; see runChecks.md."},
+    "screenshots": {"status":"pending","detail":"Capture and review current iPhone/iPad App Store UI screenshots in both localizations; no screenshots generated here."},
+    "publicPolicyAndSupport": {"status":"pending","detail":"Publish legal/privacy.html and legal/support.html over HTTPS; verify both URLs and enter them in submission.json/App Store Connect."},
+    "privacyAndQuestionnaires": {"status":"pending","detail":"Review final SDK privacy report; complete app privacy, age rating, encryption, EU trader and pricing/territory selections in App Store Connect."},
+    "ownerReleaseReview": {"status":"pending","detail":"Approve the final signed build, listing and screenshots. No upload or submission has occurred."}
+  }
+}

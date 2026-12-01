@@ -170,6 +170,7 @@ import Observation
         let roots: [(String, URL)] = location.kind == .iCloud ? [("icloud",location.documentsURL),("local",local)] : [("local",local)]
         do {
             let result = try await BackgroundWork.run(priority: .userInitiated) {
+                try ProjectTransferPackage.recoverImports(root:local)
                 try RetiredDemoRemoval.remove(root:local,roots:Dictionary(uniqueKeysWithValues:roots))
                 var found: [ProjectLibraryEntry] = [], warnings: [String] = []
                 for (library, root) in roots {

@@ -102,7 +102,7 @@ struct ProjectScanLibraryView: View {
                             ForEach(displayLevels(building).flatMap(\.scans)) { entry in
                                 VStack(alignment:.leading,spacing:6) {
                                     if let level = building.levels.first(where:{ $0.scans.contains { $0.id == entry.id } }) {
-                                        Text(levelName(level.id)).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                        floorLabel(level.id)
                                     }
                                     scanCell(entry)
                                 }.frame(maxWidth:.infinity,alignment:.leading)
@@ -117,7 +117,7 @@ struct ProjectScanLibraryView: View {
                                 else { closedLevels.insert(identity) }
                             } label: {
                                 HStack {
-                                    Text(levelName(level.id)).font(.subheadline.weight(.medium))
+                                    floorLabel(level.id)
                                     Spacer()
                                     Text(String(level.scans.count)).font(.caption).foregroundStyle(.secondary)
                                     Image(systemName:closedLevels.contains(identity) ? "chevron.right" : "chevron.down").font(.caption)
@@ -153,8 +153,7 @@ struct ProjectScanLibraryView: View {
                             VStack(alignment:.leading) {
                                 Text(room.displayName(locale:locale))
                                 let mapped = workspace.organization(for:entry.reference)?.storyLevels?[room.story] ?? workspace.organization(for:entry.reference)?.level
-                                Text(mapped.map { workspace.floorName($0,projectID:projectID,locale:locale) } ?? AppLanguage.text("Unassigned level",locale:locale))
-                                    .font(.caption).foregroundStyle(.secondary)
+                                floorLabel(.init(number:mapped,otherName:nil))
                             }
                             Spacer()
                             Text(room.area > 0 && room.area.isFinite ? MeasurementFormat.squareMeters(room.area,locale:locale) : AppLanguage.text("Area unavailable",locale:locale)).font(.caption).foregroundStyle(.secondary)
@@ -165,14 +164,15 @@ struct ProjectScanLibraryView: View {
         }.frame(maxWidth:.infinity,alignment:.leading)
     }
     private func displayLevels(_ building:ProjectScanGrouping.Building) -> [ProjectScanGrouping.Level] {
-        building.levels.sorted { a,b in
-            switch (a.id.number,b.id.number) {
-            case let (x?,y?): return x > y
-            case (_?,nil): return true
-            case (nil,_?): return false
-            default: return levelName(a.id).localizedStandardCompare(levelName(b.id)) == .orderedAscending
-            }
+        ProjectScanGrouping.orderedLevels(building.levels.map(\.id),locale:locale).compactMap { key in
+            building.levels.first { $0.id == key }
         }
+    }
+    private func floorLabel(_ key:ProjectScanGrouping.LevelKey) -> some View {
+        HStack(spacing:DS.Spacing.s) {
+            if let number = key.number { DSFloorNumberBadge(level:number) }
+            Text(levelName(key)).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+        }.accessibilityElement(children:.combine)
     }
     private func levelName(_ key:ProjectScanGrouping.LevelKey) -> String {
         if let level = key.number { return workspace.floorName(level,projectID:projectID,locale:locale) }

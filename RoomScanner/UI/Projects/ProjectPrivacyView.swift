@@ -11,22 +11,22 @@ struct ProjectPrivacyView: View {
     var body: some View {
         List {
             Section("Project data") {
-                Text("Deletion permanently removes indexed scans, their photos, designs and generated project exports in connected libraries. Files you shared elsewhere, legacy export folders, backups and provider-held data are not removed.")
+                Text("Projects move to the Bin for five days. Shared copies and data needed by other projects are retained.")
                 ForEach(workspace.index.projects.filter { projectID == nil || $0.id == projectID }) { project in
                     Button(role:.destructive) { selected = project.id; confirming = true } label: { Label(project.isUnsorted ? AppLanguage.text("Unsorted") : project.name,systemImage:"trash") }
                 }
                 if projectID == nil {
-                    Button("Delete all project data",role:.destructive) { selected = nil; confirming = true }.disabled(workspace.index.projects.isEmpty)
+                    Button("Move all projects to Bin",role:.destructive) { selected = nil; confirming = true }.disabled(workspace.index.projects.isEmpty)
                 }
             }.disabled(busy || workspace.loading)
             if busy { ProgressView("Deleting project data…") }
             if let result { Text(result) }
             if let error = workspace.error { Text(error).foregroundStyle(DS.ColorToken.error.color) }
         }.navigationTitle("Project privacy").task { await workspace.reload(location:store.location) }
-            .confirmationDialog("Permanently delete project data?",isPresented:$confirming,titleVisibility:.visible) {
-                Button("Delete permanently",role:.destructive) { remove() }
+            .confirmationDialog("Move projects to Bin?",isPresented:$confirming,titleVisibility:.visible) {
+                Button("Move to Bin",role:.destructive) { remove() }
                 Button("Cancel",role:.cancel) {}
-            } message: { Text("This cannot be undone. Referenced data needed by another project is retained. Offline libraries must be connected first.") }
+            } message: { Text("You can restore projects from Settings → Storage → Bin for five days. Offline libraries must be connected first.") }
     }
     private func remove() {
         busy = true
@@ -38,10 +38,10 @@ struct ProjectPrivacyView: View {
         Task {
             defer { busy = false }
             do {
-                _ = try await Task.detached(priority:.userInitiated) { try ProjectPrivacyStore.delete(index:index,roots:connectedRoots,catalogueRoot:local,projectID:selected) }.value
+                _ = try await Task.detached(priority:.userInitiated) { try ProjectBinStore.move(index:index,roots:connectedRoots,root:local,projectID:selected) }.value
                 store.reload(); await workspace.reload(location:store.location)
-                result = AppLanguage.text("Indexed project data deleted. Shared copies and provider-held data are unaffected.")
-            } catch { result = error.localizedDescription+" "+AppLanguage.text("Some files may already have been deleted. Refresh and review unavailable items before retrying.") }
+                result = AppLanguage.text("Project moved to Bin. You can restore it for five days.")
+            } catch { result = error.localizedDescription+" "+AppLanguage.text("Project removal could not finish. Recovery data is retained; refresh before retrying.") }
         }
     }
 }

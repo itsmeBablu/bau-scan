@@ -65,6 +65,8 @@ async function main() {
     };
     console.log('Screenshot directory:', directory);
     run('xcodegen', 'generate');
+    run('xcodebuild', '-resolvePackageDependencies', '-project', 'RoomScanner.xcodeproj',
+        '-scheme', 'RoomScanner', '-clonedSourcePackagesDirPath', join(derived, 'SourcePackages'));
     for (const { model, runtime } of models) {
         const device = simctl('create', 'dWalkScan screenshots ' + model.name, model.deviceTypeIdentifier, runtime);
         manifest.devices.push({device, model:model.name, runtime});
@@ -75,7 +77,11 @@ async function main() {
             run('xcodebuild', '-project', 'RoomScanner.xcodeproj', '-scheme', 'RoomScanner',
                 '-configuration', 'Debug', '-disableAutomaticPackageResolution', '-skipPackageUpdates', '-destination', 'platform=iOS Simulator,id=' + device,
                 '-derivedDataPath', derived, '-parallel-testing-enabled', 'NO',
+                '-clonedSourcePackagesDirPath', join(derived, 'SourcePackages'),
                 '-only-testing:RoomScannerTests/DemoDataTests/testWriteDemoStorage',
+                ...(appStore ? ['SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG DWALK_APP_STORE',
+                    'DWALK_IOS_BUNDLE_IDENTIFIER=io.github.itsmebablu.dwalkscan', 'DWALK_IOS_DISPLAY_NAME=dWalkScan',
+                    'DWALK_GOOGLE_CLIENT_ID=', 'DWALK_GOOGLE_SERVER_CLIENT_ID=', 'DWALK_GOOGLE_AI_SERVICE_URL='] : []),
                 'CODE_SIGNING_ALLOWED=NO', 'CODE_SIGNING_REQUIRED=NO', 'test');
             const bundle = output('/usr/libexec/PlistBuddy', '-c', 'Print :CFBundleIdentifier',
                 join(derived, 'Build/Products/Debug-iphonesimulator/dWalkScan.app/Info.plist'));

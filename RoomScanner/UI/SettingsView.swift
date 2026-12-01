@@ -14,7 +14,7 @@ struct SettingsView: View {
     @AppStorage(AppLanguage.preferenceKey) private var language = AppLanguage.system.rawValue
     @AppStorage("renovation.proDetails") private var proDetails = false
     @AppStorage("ui.appearance") private var appearance = "system"
-    @AppStorage("ui.projects.layout") private var projectLayout = "grid"
+    @AppStorage("ui.projects.layout") private var projectLayout = "list"
     @AppStorage("profile.displayName") private var displayName = ""
     @AppStorage("profile.organisation") private var organisation = ""
     @Environment(RoomStore.self) private var store
@@ -221,6 +221,7 @@ struct SettingsView: View {
                     #endif
                     Divider()
                     ProjectStorageList(location: store.location, refreshKey: storageTaskID)
+                    NavigationLink("Bin") { ProjectBinView(location:store.location) }
                     Divider()
                     Button { openLibraryFolder() } label: { Label("settings.openFolder", systemImage: "folder") }
                         .buttonStyle(.borderless)
@@ -487,6 +488,7 @@ private struct ProjectStorageList: View {
                     .accessibilityHint(Text("Project details"))
 
                     if isExpanded {
+                        NavigationLink("Move project to Bin") { ProjectPrivacyView(projectID:entry.id) }
                         DSFlowLayout(spacing: DS.Spacing.s, lineSpacing: DS.Spacing.s) {
                             DSMetricBadge(title: "Layouts", value: String(entry.layouts), tone: .sky)
                             DSMetricBadge(title: "Floors", value: String(entry.floors), tone: .lavender)

@@ -46,7 +46,7 @@ struct ProjectDeliverablesView: View {
                 if let generationMessage { Text(generationMessage).font(.caption).foregroundStyle(.secondary) }
                 if let generatedURL { ShareLink(item:generatedURL) { Label("Open or share export",systemImage:"square.and.arrow.up") } }
                 if busy {
-                    ProgressView("Working…")
+                    Text("Working…")
                     if generationTask != nil { Button("Cancel") { cancelGeneration() } }
                 }
                 Text("Reports include available source scans. Missing items are listed, never silently omitted.").font(.caption)
@@ -82,6 +82,7 @@ struct ProjectDeliverablesView: View {
             }.disabled(busy)
             }
         }.navigationTitle("Exports")
+            .overlay { if busy { DWalkLoadingView() } }
             .task(id: projectID.uuidString+root.path) { await reload() }
             .onAppear { visible = true }
             .onDisappear { visible = false; reloadRequest = UUID(); cancelGeneration() }

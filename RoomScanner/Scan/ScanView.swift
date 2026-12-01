@@ -154,10 +154,8 @@ struct ScanView: View {
         }
         switch coordinator.state {
         case .processing, .merging:
-            VStack(spacing: 12) {
-                ProgressView()
-                Text(coordinator.state == .merging ? "scan.merging" : "scan.processing")
-            }
+            DWalkLoadingView(title:coordinator.state == .merging ? "scan.merging" : "scan.processing")
+            .frame(width:180,height:110)
             .padding(24)
             .dsMaterial(in:RoundedRectangle(cornerRadius: DS.Radius.floating))
         default:

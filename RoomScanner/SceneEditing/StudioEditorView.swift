@@ -20,7 +20,7 @@ struct StudioProjectView: View {
         Group {
             if let loaded { StudioEditorView(document: loaded,storageURL: SceneEditStore.url(root: storageRoot,source: seed.source,id: seed.sourceID),photos:photos,notes:notes,notesRoot:ScanVoiceNoteLibrary.root) }
             else if let error { ContentUnavailableView("Could not open design",systemImage: "exclamationmark.triangle",description: Text(error)) }
-            else { ProgressView("Opening Studio…") }
+            else { DWalkLoadingView(title:"Opening Studio…") }
         }
         .task(id:storageRoot.path+seed.source.rawValue+seed.sourceID.uuidString) {
             loaded = nil; error = nil; photos = []; notes = []
@@ -235,6 +235,7 @@ struct StudioEditorView: View {
         StudioViewSection { editorLayout }
         .disabled(busy).allowsHitTesting(!busy)
         .overlay {
+            if busy && exportTask == nil { DWalkLoadingView() }
             if exportTask != nil {
                 VStack(spacing:12) {
                     ProgressView("export.generating",value:exportProgress,total:1)

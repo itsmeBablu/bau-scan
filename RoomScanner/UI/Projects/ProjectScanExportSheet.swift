@@ -23,7 +23,7 @@ struct ProjectScanExportSheet:View {
                 NavigationStack {
                     Group {
                         if let error { ContentUnavailableView("Unable to complete action",systemImage:"exclamationmark.triangle",description:Text(error)) }
-                        else { ProgressView("Opening scan…") }
+                        else { DWalkLoadingView(title:"Opening scan…") }
                     }.toolbar { ToolbarItem(placement:.cancellationAction) { Button("Close") { dismiss() } } }
                 }
             }

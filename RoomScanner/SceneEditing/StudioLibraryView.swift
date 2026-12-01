@@ -50,11 +50,11 @@ struct StudioLibraryView: View {
                         if technical?.records.isEmpty != false { Text("Save a Technik Room survey first. Accepted MEP suggestions and survey annotations can become editable models.").font(.callout).foregroundStyle(.secondary) }
                     }
                 }
-                if busy { ProgressView("Preparing design…") }
                 Section {
                     Text(mode == .house ? "Recognised furniture is replaced with dimension-fitted generic models. Appearance is a design interpretation." : "MEP recognition stays in survey review. Studio imports accepted results; add or replace unknown equipment with shapes. It does not invent hidden connections.").font(.caption).foregroundStyle(.secondary)
                 }
             }.disabled(busy)
+            .overlay { if busy { DWalkLoadingView(title:"Preparing design…") } }
             .navigationTitle("Design")
             .toolbar { ToolbarItem(placement:.primaryAction) { if let onSettings { Button("Settings",systemImage:"person.crop.circle",action:onSettings).labelStyle(.iconOnly) } } }
             .toolbar { ToolbarItem(placement: .cancellationAction) { if !embedded { Button("Done") { dismiss() }.disabled(busy) } } }

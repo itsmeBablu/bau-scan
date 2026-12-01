@@ -4,6 +4,7 @@ import ImageIO
 #if os(iOS)
 struct RenovationNavigation: View {
     var refreshToken = 0
+    @Binding var receivedProjectID:UUID?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(RoomStore.self) private var store
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -20,9 +21,10 @@ struct RenovationNavigation: View {
     @State private var projectName = ""
     @State private var projectQuery = ""
     @AppStorage("ui.projects.newest") private var sortNewest = true
-    @AppStorage("ui.projects.layout") private var projectLayout = "grid"
+    @AppStorage("ui.projects.layout") private var projectLayout = "list"
     @State private var renamingProject: RenovationProject?
     @State private var privacyProject: RenovationProject?
+    @State private var sharingProject:RenovationProject?
     @AppStorage("renovation.onboarded") private var onboarded = false
     @State private var guide = false
     @State private var guidePage = 0
@@ -42,7 +44,12 @@ struct RenovationNavigation: View {
                 navigation { projects }
             }
         }
-        .task(id:refreshToken) { await workspace.reload(location:store.location); guide = !onboarded }
+        .task(id:refreshToken) {
+            let target = receivedProjectID; receivedProjectID = nil
+            await workspace.reloadAndWait(location:store.location)
+            if let target,workspace.project(target) != nil { openProjectID = target }
+            guide = !onboarded && target == nil
+        }
         #if DEBUG && targetEnvironment(simulator)
         .onChange(of: workspace.catalogueRevision) {
             guard !screenshotOpened, let destination = ScreenshotDestination.requested,
@@ -94,12 +101,13 @@ struct RenovationNavigation: View {
             Button("Create") { workspace.create(projectName); projectName = "" }
             Button("Cancel",role:.cancel) {}
         } message: { Text("A place, such as a flat or building address.") }
+        .sheet(item:$sharingProject) { project in ProjectShareView(project:project,index:workspace.index,entries:workspace.entries,notesRoot:workspace.notesRoot) }
         .sheet(item:$renamingProject) { project in ProjectRenameSheet(project:project).environment(workspace) }
         .alert("Project library",isPresented:Binding(get:{ workspace.error != nil },set:{ if !$0 { workspace.error = nil } })) {
             Button("OK") { workspace.error = nil }
         } message: { Text(workspace.error ?? "") }
         .overlay {
-            if openingSavedScan { ProgressView("Opening scan…").padding(20).dsMaterial(in:RoundedRectangle(cornerRadius:DS.Radius.floating)) }
+            if openingSavedScan || workspace.loading { DWalkLoadingView(title:"Opening scan…") }
         }
         .environment(workspace)
     }
@@ -190,6 +198,7 @@ struct RenovationNavigation: View {
             .accessibilityIdentifier("project.open.\(project.id.uuidString)")
             .dsLibraryButton()
             .contextMenu {
+                Button("Share entire project",systemImage:"square.and.arrow.up") { sharingProject = project }.disabled(project.isUnsorted)
                 if !project.isUnsorted {
                     Button("Rename",systemImage:"pencil") { renamingProject = project }
                 }
@@ -252,17 +261,25 @@ struct ProjectSummary: View {
         let entries = project.references.compactMap(workspace.entry).sorted { $0.date > $1.date }
         return entries.first { $0.reference.kind == .house } ?? entries.first { $0.reference.kind == .room }
     }
+    @State private var received = false
     var body: some View {
         Group {
             if card {
                 VStack(alignment:.leading,spacing:10) { cover; labels }
                     .dsLibraryCard()
             } else { HStack { cover; labels } }
+        }.task(id:project.id.uuidString+workspace.notesRoot.path) {
+            let root = workspace.notesRoot,id = project.id
+            do {
+                let value = try await BackgroundWork.run { try ProjectReceiptStore.read(root:root,id:id) != nil }
+                guard !Task.isCancelled else { return }; received = value
+            } catch { received = false }
         }
     }
     private var cover:some View { ProjectCover(url:primary?.url.appendingPathComponent("thumbnail.png"),size:card ? 140 : 72) }
     private var labels:some View {
             VStack(alignment:.leading) {
+                if received { Label("Received",systemImage:"arrow.down.circle").font(.caption).foregroundStyle(.secondary) }
                 Text(project.isUnsorted ? AppLanguage.text("Unsorted") : project.name).font(.headline)
                 Text(String(project.references.count)+" "+AppLanguage.text("Scans & designs")).font(.subheadline).foregroundStyle(.secondary)
                 Text(project.modifiedAt,style:.date).font(.caption2).foregroundStyle(.tertiary)
@@ -464,6 +481,8 @@ struct ProjectChatWorkspace: View {
     let projectID: UUID
     @Binding var savedReference: ProjectReference?
     @State private var selectedTab = 0
+    @AppStorage("ui.studioLibrary.layout") private var studioLayout = "grid"
+    @State private var sharingProject:RenovationProject?
     @State private var paths = (0..<5).map { _ in NavigationPath() }
     var onScan: () -> Void
     var onCapture: (ScanMode) -> Void
@@ -489,6 +508,9 @@ struct ProjectChatWorkspace: View {
             savedReference = nil
         }
         .projectPreferenceScope(workspace.project(projectID)?.details?.preferences ?? .init())
+        .sheet(item:$sharingProject) { project in
+            ProjectShareView(project:project,index:workspace.index,entries:workspace.entries,notesRoot:workspace.notesRoot)
+        }
     }
     private func nativeTabLabel(_ title:LocalizedStringKey,index:Int) -> some View {
         Label { Text(title) } icon: {
@@ -520,6 +542,11 @@ struct ProjectChatWorkspace: View {
                 .toolbar(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) { Button("Projects", systemImage: "chevron.left", action:onClose) }
+                    if index == 0,let project = workspace.project(projectID),!project.isUnsorted {
+                        ToolbarItem(placement:.topBarTrailing) {
+                            Button("Share entire project",systemImage:"square.and.arrow.up") { sharingProject = project }
+                        }
+                    }
                 }
                 .navigationDestination(for: ProjectReference.self) { reference in
                     if let entry = workspace.destination(reference) { RenovationItemDestination(entry: entry) }
@@ -528,7 +555,7 @@ struct ProjectChatWorkspace: View {
         }
     }
     private func cards(_ values: [ProjectLibraryEntry], studio: Bool = false) -> some View {
-        LazyVGrid(columns: DS.libraryColumns(compact: sizeClass == .compact, textSize: textSize), spacing: DS.Spacing.l) {
+        LazyVGrid(columns: studioLayout == "fullWidth" || studioLayout == "list" ? [GridItem(.flexible())] : DS.libraryColumns(compact:sizeClass == .compact,textSize:textSize),spacing:DS.Spacing.l) {
             ForEach(values) { ProjectEntryRow(entry: $0, openAsDesign: studio, card: true).dsLibraryButton() }
         }
     }
@@ -563,8 +590,8 @@ struct RenovationItemDestination: View {
         Group {
             if let error { ContentUnavailableView(error,systemImage:"exclamationmark.triangle") }
             else if let design { StudioProjectView(seed:design,storageRoot:entry.root) }
-            else if entry.isDesign { ProgressView("Opening design…") }
-            else if !libraryLoaded { ProgressView("Opening scan…") }
+            else if entry.isDesign { DWalkLoadingView(title:"Opening design…") }
+            else if !libraryLoaded { DWalkLoadingView(title:"Opening scan…") }
             else if entry.reference.kind == .house, let r = itemStore.houseRecords.first(where:{ $0.id == entry.reference.itemID }) { HouseDetailView(record:r).environment(itemStore) }
             else if entry.reference.kind == .room, let r = itemStore.records.first(where:{ $0.id == entry.reference.itemID }) { RoomDetailView(record:r).environment(itemStore) }
             else if entry.reference.kind == .technicalRoom { TechnicalStoredRoomView(id:entry.reference.itemID,library:TechnicalRoomLibraryStore(root:entry.root.appendingPathComponent("TechnicalRooms"))) }

@@ -18,6 +18,10 @@ struct MacRootView: View {
     @State private var showingTechnicalLibrary = false
     @State private var showingStudio = false
     @State private var technicalImport: URL?
+    @State private var projectImport:URL?
+    @State private var showingProjectImport = false
+    @State private var showingProjects = false
+    @State private var receivedProjectID:UUID?
 
     struct ExportRequest: Identifiable { let id = UUID(); let subject: ExportSubject; let format: ExportFormat? }
     struct OrganisedRequest: Identifiable { let id = UUID(); let subject: ExportSubject; let photosOnly: Bool }
@@ -164,6 +168,7 @@ struct MacRootView: View {
         }
         .onOpenURL { url in
             if TechnicalGoogleAIAccount.handle(url) { return }
+            if url.pathExtension == ProjectTransferPackage.fileExtension { receivedProjectID = nil; projectImport = url; showingProjectImport = true; return }
             if url.pathExtension == "technicalroom" {
                 importTechnicalPackage(url)
                 return
@@ -184,6 +189,12 @@ struct MacRootView: View {
             OrganisedExportSheet(subject: req.subject, photosOnly: req.photosOnly).environment(store)
         }
         .sheet(isPresented: $showingTechnicalLibrary) { TechnicalRoomLibraryView(importURL: technicalImport) }
+        .sheet(isPresented:$showingProjectImport,onDismiss:{ store.reload(); if receivedProjectID != nil { showingProjects = true } }) {
+            if let projectImport { ProjectReceiveView(source:projectImport,location:store.location) { receivedProjectID = $0 } }
+        }
+        .sheet(isPresented:$showingProjects,onDismiss:{ receivedProjectID = nil }) { ReceivedProjectsView(location:store.location,projectID:receivedProjectID).environment(store) }
+        .toolbar { ToolbarItem(placement:.primaryAction) { Button("Projects",systemImage:"folder") { showingProjects = true } } }
+        .task { await ProjectDataLocation.cleanBin(store.location) }
         .sheet(isPresented: $showingStudio) { StudioLibraryView().environment(store) }
         .alert("mac.actionFailed", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
             Button("common.ok") { errorMessage = nil }

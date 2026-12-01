@@ -4,6 +4,14 @@
 
 _Mirror: `ARCHITECTURE.md` (French). Edit both in the same change._
 
+Approved 1 December 2026: whole-project AirDrop uses an independent `.dwalkproject`
+document package (original native packages, Studio sources, notes and exports).
+ProjectTransferPackage/ProjectPayload validate and publish it; ProjectReceiptStore
+adds a separate Received receipt. ProjectBinStore journals recoverable project
+removal with five-day retention and foreground cleanup. Existing native formats
+and capture lifecycles are unchanged. See `docs/PROJECT_TRANSFER_AND_BIN.md` for
+the format, conflict/recovery limitations, install defaults and unverified checks.
+
 Build audit correction (Phase 0): `project.yml` currently defines GoogleSignIn on
 both targets and Sparkle on macOS, rather than the single dependency described in
 the historical overview above. Swift language mode is 5.9. The baseline CI uses

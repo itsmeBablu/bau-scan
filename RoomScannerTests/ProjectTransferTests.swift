@@ -1,0 +1,163 @@
+import XCTest
+import UniformTypeIdentifiers
+@testable import RoomScanner
+
+final class ProjectTransferTests:XCTestCase {
+    private func fixture(_ root:URL) throws -> (RenovationProject,ProjectIndex,[ProjectLibraryEntry],URL) {
+        let scan = SyntheticRooms.rectangularRoom().scan
+        let plan = FloorPlanBuilder().build(from:scan,name:"Flur")
+        let ref = ProjectReference(kind:.room,itemID:plan.id,library:"local")
+        var project = RenovationProject(name:"Renovation",references:[ref]); project.notes = "Keep equipment"
+        let index = ProjectIndex(projects:[project])
+        try ProjectIndexStore.write(index,root:root)
+        let url = root.appendingPathComponent(ProjectPayload.path(ref))
+        var package = RoomPackage(record:RoomRecord(plan:plan),plan:plan,scan:scan,capturedRoomData:nil,usdzData:nil,thumbnailPNG:nil)
+        let photo = SurveyPhoto(id:UUID(),roomID:plan.id,number:1,pose:[1,0,0,0,0,1,0,0,0,0,1,0,2,1.5,3,1],timestamp:1)
+        package.surveyPhotos = [photo]; package.surveyPhotoAssets = [photo.id:Data([0xff,0xd8,0xff,0xd9])]
+        try package.write(to:url)
+        let entry = ProjectLibraryEntry(reference:ref,title:plan.name,date:project.createdAt,area:nil,roomCount:1,root:root,url:url)
+        return (project,index,[entry],url)
+    }
+    func testWholeProjectRoundTripKeepsPackagesAudioAndExportsAndTagsReceipt() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let source = root.appendingPathComponent("source"),destination = root.appendingPathComponent("received")
+        let (project,index,entries,package) = try fixture(source)
+        let ref = try XCTUnwrap(project.references.first)
+        var note = ARNote(projectID:project.id,reference:ref,number:1,level:0,roomID:ref.itemID,position:.init(x:1,y:2,z:3),planPosition:nil,language:"de")
+        note.text = "Ventil prüfen"; note.audioDuration = 1
+        let audio = Data([0,0,0,16])+Data("ftypM4A ".utf8)
+        let saved = try ARNoteStore.upsertAudio(note,audio:audio,root:source)
+        let export = source.appendingPathComponent("Projects/\(project.id.uuidString)/Exports/Flur.txt")
+        try FileManager.default.createDirectory(at:export.deletingLastPathComponent(),withIntermediateDirectories:true)
+        try Data("schedule".utf8).write(to:export)
+        let file = root.appendingPathComponent("Renovation.dwalkproject")
+        try ProjectTransferPackage.write(projectID:project.id,index:index,entries:entries,notesRoot:source,to:file)
+        XCTAssertEqual(try ProjectTransferPackage.receive(file,root:destination),project.id)
+        XCTAssertEqual(try ProjectIndexStore.read(root:destination).projects.first,project)
+        XCTAssertEqual(try ARNoteStore.read(root:destination,projectID:project.id).audio[saved.id],audio)
+        XCTAssertEqual(try ARNoteStore.index(root:destination,projectID:project.id).notes.first?.position,note.position)
+        XCTAssertNotNil(try ProjectReceiptStore.read(root:destination,id:project.id))
+        XCTAssertEqual(try ProjectTransferPackage.inventory(package),try ProjectTransferPackage.inventory(destination.appendingPathComponent(ProjectPayload.path(ref))))
+        XCTAssertEqual(try Data(contentsOf:destination.appendingPathComponent("Projects/\(project.id.uuidString)/Exports/Flur.txt")),Data("schedule".utf8))
+        _ = try ProjectIndexStore.update(root:destination) { $0.projects[0].notes = "Recipient edits" }
+        _ = try ProjectTransferPackage.receive(file,root:destination)
+        XCTAssertEqual(try ProjectIndexStore.read(root:destination).projects[0].notes,"Recipient edits")
+    }
+    func testCorruptTransferAndExistingAssetNeverOverwriteRecipient() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let source = root.appendingPathComponent("source"),recipient = root.appendingPathComponent("recipient")
+        let (project,index,entries,_) = try fixture(source)
+        let transfer = root.appendingPathComponent("project.dwalkproject")
+        try ProjectTransferPackage.write(projectID:project.id,index:index,entries:entries,notesRoot:source,to:transfer)
+        let ref = try XCTUnwrap(project.references.first),existing = recipient.appendingPathComponent(ProjectPayload.path(ref))
+        try FileManager.default.createDirectory(at:existing,withIntermediateDirectories:true)
+        let sentinel = existing.appendingPathComponent("keep.txt"); try Data("keep".utf8).write(to:sentinel)
+        XCTAssertThrowsError(try ProjectTransferPackage.receive(transfer,root:recipient))
+        XCTAssertEqual(try Data(contentsOf:sentinel),Data("keep".utf8))
+        XCTAssertTrue(try ProjectIndexStore.read(root:recipient).projects.isEmpty)
+        let injected = transfer.appendingPathComponent("Payload/extra.txt")
+        try Data("tampered".utf8).write(to:injected)
+        XCTAssertThrowsError(try ProjectTransferPackage.receive(transfer,root:root.appendingPathComponent("clean")))
+    }
+    func testMissingAssetFailsAndPathEscapeIsRejected() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let (project,index,_,_) = try fixture(root)
+        let target = root.appendingPathComponent("missing.dwalkproject")
+        XCTAssertThrowsError(try ProjectTransferPackage.write(projectID:project.id,index:index,entries:[],notesRoot:root,to:target))
+        XCTAssertFalse(FileManager.default.fileExists(atPath:target.path))
+        for path in ["../escape","/absolute","Projects//empty","C:/escape","folder\\escape"] {
+            XCTAssertThrowsError(try ProjectPayload.checked(path,root:root))
+        }
+        XCTAssertTrue(UTType.dwalkProject.conforms(to:.package))
+    }
+    func testStudioDesignIncludesSourceAndCloudReferencesBecomeLocal() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let source = root.appendingPathComponent("source"),recipient = root.appendingPathComponent("recipient")
+        let (original,_,entries,url) = try fixture(source)
+        let plan = try RoomPackage.readPlan(from:url)
+        let document = SceneEditDocument.seed(house:House(room:plan),source:.room,id:plan.id,scans:[])
+        let designURL = SceneEditStore.url(root:source,source:.room,id:plan.id)
+        let saved = try SceneEditStore.write(document,to:designURL)
+        let design = ProjectReference(kind:.designRoom,itemID:plan.id,library:"icloud")
+        var project = original; project.references = [design]
+        let index = ProjectIndex(projects:[project]); try ProjectIndexStore.write(index,root:source)
+        let remote = ProjectReference(kind:.room,itemID:plan.id,library:"icloud")
+        let entry = entries[0]
+        let assets = [ProjectLibraryEntry(reference:remote,title:entry.title,date:entry.date,area:nil,roomCount:1,root:source,url:url),
+                      ProjectLibraryEntry(reference:design,title:entry.title,date:entry.date,area:nil,roomCount:1,root:source,url:designURL)]
+        let transfer = root.appendingPathComponent("project.dwalkproject")
+        try ProjectTransferPackage.write(projectID:project.id,index:index,entries:assets,notesRoot:source,to:transfer)
+        _ = try ProjectTransferPackage.receive(transfer,root:recipient)
+        let received = try XCTUnwrap(ProjectIndexStore.read(root:recipient).projects.first)
+        XCTAssertEqual(received.references.count,2)
+        XCTAssertTrue(received.references.allSatisfy { $0.library == "local" })
+        XCTAssertEqual(try SceneEditStore.read(SceneEditStore.url(root:recipient,source:.room,id:plan.id),source:.room,id:plan.id),saved)
+    }
+    func testInterruptedImportRollsBackMatchingAssetsAndCanBeRetried() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let source = root.appendingPathComponent("source"),recipient = root.appendingPathComponent("recipient")
+        let (project,index,entries,_) = try fixture(source)
+        let transfer = root.appendingPathComponent("project.dwalkproject")
+        try ProjectTransferPackage.write(projectID:project.id,index:index,entries:entries,notesRoot:source,to:transfer)
+        let manifest = try JSONDecoder().decode(ProjectTransferPackage.Manifest.self,from:Data(contentsOf:transfer.appendingPathComponent("manifest.json")))
+        let stage = recipient.appendingPathComponent(".project-import-"+UUID().uuidString)
+        try ProjectPayload.copy(transfer.appendingPathComponent("Payload"),to:stage)
+        let owned = stage.appendingPathComponent("Projects/\(project.id.uuidString)")
+        try FileManager.default.createDirectory(at:owned,withIntermediateDirectories:true)
+        let receipt = ProjectReceiptStore.Receipt(transferID:manifest.id,projectID:project.id,receivedAt:Date())
+        try ProjectPayload.encode(receipt).write(to:owned.appendingPathComponent("received.json"))
+        let journal = ProjectTransferPackage.ImportJournal(transferID:manifest.id,index:manifest.index,files:try ProjectTransferPackage.inventory(stage))
+        try ProjectPayload.encode(journal).write(to:stage.appendingPathComponent(ProjectTransferPackage.journalName))
+        let path = ProjectPayload.path(project.references[0]),target = recipient.appendingPathComponent(path)
+        try FileManager.default.createDirectory(at:target.deletingLastPathComponent(),withIntermediateDirectories:true)
+        try FileManager.default.moveItem(at:stage.appendingPathComponent(path),to:target)
+        XCTAssertEqual(try ProjectTransferPackage.recoverImports(root:recipient),1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:target.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath:stage.path))
+        XCTAssertTrue(try ProjectIndexStore.read(root:recipient).projects.isEmpty)
+        XCTAssertEqual(try ProjectTransferPackage.receive(transfer,root:recipient),project.id)
+    }
+    func testInterruptedImportRecoveryRetainsEditedPublishedAsset() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let (project,index,_,package) = try fixture(root.appendingPathComponent("source"))
+        let recipient = root.appendingPathComponent("recipient"),stage = recipient.appendingPathComponent(".project-import-"+UUID().uuidString)
+        let path = ProjectPayload.path(project.references[0]),target = recipient.appendingPathComponent(path)
+        try ProjectPayload.copy(package,to:stage.appendingPathComponent(path))
+        let owned = stage.appendingPathComponent("Projects/\(project.id.uuidString)")
+        try FileManager.default.createDirectory(at:owned,withIntermediateDirectories:true)
+        try Data("fixture".utf8).write(to:owned.appendingPathComponent("receipt.txt"))
+        let journal = ProjectTransferPackage.ImportJournal(transferID:UUID(),index:index,files:try ProjectTransferPackage.inventory(stage))
+        try ProjectPayload.encode(journal).write(to:stage.appendingPathComponent(ProjectTransferPackage.journalName))
+        try FileManager.default.createDirectory(at:target.deletingLastPathComponent(),withIntermediateDirectories:true)
+        try FileManager.default.moveItem(at:stage.appendingPathComponent(path),to:target)
+        let edited = target.appendingPathComponent("recipient-edit.txt")
+        try Data("keep".utf8).write(to:edited)
+        XCTAssertThrowsError(try ProjectTransferPackage.recoverImports(root:recipient))
+        XCTAssertEqual(try Data(contentsOf:edited),Data("keep".utf8))
+        XCTAssertTrue(FileManager.default.fileExists(atPath:stage.appendingPathComponent(ProjectTransferPackage.journalName).path))
+    }
+    func testCommittedImportRecoveryKeepsRecipientEdits() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let source = root.appendingPathComponent("source"),recipient = root.appendingPathComponent("recipient")
+        let (project,index,entries,_) = try fixture(source)
+        let transfer = root.appendingPathComponent("project.dwalkproject")
+        try ProjectTransferPackage.write(projectID:project.id,index:index,entries:entries,notesRoot:source,to:transfer)
+        _ = try ProjectTransferPackage.receive(transfer,root:recipient)
+        let receipt = try XCTUnwrap(ProjectReceiptStore.read(root:recipient,id:project.id))
+        let stage = recipient.appendingPathComponent(".project-import-"+UUID().uuidString)
+        try FileManager.default.createDirectory(at:stage,withIntermediateDirectories:true)
+        let journal = ProjectTransferPackage.ImportJournal(transferID:receipt.transferID,index:index,files:[])
+        try ProjectPayload.encode(journal).write(to:stage.appendingPathComponent(ProjectTransferPackage.journalName))
+        _ = try ProjectIndexStore.update(root:recipient) { $0.projects[0].notes = "Keep recipient changes" }
+        XCTAssertEqual(try ProjectTransferPackage.recoverImports(root:recipient),1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:stage.path))
+        XCTAssertEqual(try ProjectIndexStore.read(root:recipient).projects[0].notes,"Keep recipient changes")
+    }
+}

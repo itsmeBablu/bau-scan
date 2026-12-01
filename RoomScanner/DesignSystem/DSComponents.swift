@@ -350,6 +350,20 @@ enum DSPastelTone: CaseIterable {
     }
 }
 
+/// Building-level identity, independent of scan sequence numbers.
+struct DSFloorNumberBadge:View {
+    let level:Int
+    var body:some View {
+        Text(verbatim:String(level))
+            .font(DS.Typography.caption.weight(.semibold)).monospacedDigit()
+            .foregroundStyle(DS.ColorToken.brandInk.color)
+            .padding(.horizontal,DS.Spacing.s).padding(.vertical,DS.Spacing.xs)
+            .background(DS.ColorToken.brandSubtle.color,in:Capsule())
+            .overlay(Capsule().strokeBorder(DS.ColorToken.separator.color,lineWidth:DS.Stroke.separator))
+            .fixedSize().accessibilityLabel(Text("Floor number")+Text(verbatim:" "+String(level)))
+    }
+}
+
 /// Rounded pastel pill displaying a compact metric label and value.
 struct DSMetricBadge: View {
     var title: LocalizedStringKey

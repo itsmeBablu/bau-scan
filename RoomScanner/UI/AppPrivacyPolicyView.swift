@@ -19,12 +19,12 @@ struct AppPrivacyPolicyView:View {
                 }
             }
             Section("Deletion and copies") {
-                Text("Use Project data and deletion to remove app-managed project content. Shared exports, other libraries, device backups, iCloud recovery copies and files held by recipients may remain. Uninstalling the app can remove local content; export a backup first.")
+                Text("Projects moved to the Bin can be restored for five days in Settings → Storage → Bin. Expired items are permanently deleted when cleanup can run. Shared exports, other libraries, device backups, iCloud recovery copies and files held by recipients may remain. Export a backup before uninstalling.")
             }
             Section("Support") {
                 Text("If you email support, your email address and the information you choose to include are used to answer your request. Do not include private scan files unless needed for your support request.")
                 Link(BuildDistribution.supportEmail,destination:BuildDistribution.supportURL)
-                Text("Policy updated: 28 November 2026").font(.caption).foregroundStyle(.secondary)
+                Text("Policy updated: 1 December 2026").font(.caption).foregroundStyle(.secondary)
             }
         }
         .scrollContentBackground(.hidden)

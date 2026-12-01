@@ -94,6 +94,9 @@ jobs:
       - run: python Scripts/test_local_quality_baseline.py
       - run: python Scripts/test_swift_concurrency_audit.py
       - run: python Scripts/test_compiler_warning_report.py
+      - run: python Scripts/test_app_store_metadata.py
+      - run: python Scripts/test_app_store_archive.py
+      - run: python Scripts/check_app_store_metadata.py
       - run: python -m pip install -r services/technical-google-ai/requirements-dev.txt
       - run: python -m pytest services/technical-google-ai -q
   screenshots:

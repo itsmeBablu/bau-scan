@@ -132,7 +132,7 @@ enum MeasurementFormat {
     }
 
     /// Length formatting based on selected unit (mm, m, or both).
-    static func length(_ metersValue: Double, unit: MeasurementUnit = .both, locale: Locale = AppLanguage.locale) -> String {
+    static func length(_ metersValue: Double, unit: MeasurementUnit = .meters, locale: Locale = AppLanguage.locale) -> String {
         switch unit {
         case .feet: return feet(metersValue,locale:locale)
         case .inches: return inches(metersValue,locale:locale)
@@ -153,7 +153,7 @@ enum MeasurementFormat {
     }
 
     /// Opening width (top label on dimension line).
-    static func openingWidth(_ width: Double, unit: MeasurementUnit = .both, locale: Locale = AppLanguage.locale) -> String {
+    static func openingWidth(_ width: Double, unit: MeasurementUnit = .meters, locale: Locale = AppLanguage.locale) -> String {
         switch unit {
         case .feet: return feet(width,locale:locale)
         case .inches: return inches(width,locale:locale)
@@ -170,7 +170,7 @@ enum MeasurementFormat {
     }
 
     /// Opening height (bottom label under dimension line).
-    static func openingHeight(_ height: Double, unit: MeasurementUnit = .both, locale: Locale = AppLanguage.locale) -> String {
+    static func openingHeight(_ height: Double, unit: MeasurementUnit = .meters, locale: Locale = AppLanguage.locale) -> String {
         switch unit {
         case .feet: return feet(height,locale:locale)
         case .inches: return inches(height,locale:locale)
@@ -187,12 +187,12 @@ enum MeasurementFormat {
     }
 
     /// Combined opening dimensions (W / H).
-    static func openingDimensions(width: Double, height: Double, unit: MeasurementUnit = .both, locale: Locale = AppLanguage.locale) -> String {
+    static func openingDimensions(width: Double, height: Double, unit: MeasurementUnit = .meters, locale: Locale = AppLanguage.locale) -> String {
         "W: \(openingWidth(width, unit: unit, locale: locale)) · H: \(openingHeight(height, unit: unit, locale: locale))"
     }
 
     /// Parapet / sill height (BRH: Brüstungshöhe / Parapet Height) for windows.
-    static func parapetHeight(_ sillHeight: Double, unit: MeasurementUnit = .both, locale: Locale = AppLanguage.locale) -> String {
+    static func parapetHeight(_ sillHeight: Double, unit: MeasurementUnit = .meters, locale: Locale = AppLanguage.locale) -> String {
         switch unit {
         case .feet: return "BRH: \(feet(sillHeight,locale:locale))"
         case .inches: return "BRH: \(inches(sillHeight,locale:locale))"

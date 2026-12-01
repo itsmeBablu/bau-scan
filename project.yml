@@ -155,6 +155,11 @@ targets:
         LSSupportsOpeningDocumentsInPlace: true
         # Package .roomscan: full scan bundle treated as single document.
         UTExportedTypeDeclarations:
+          - UTTypeIdentifier: io.github.itsmebablu.dwalkscan.project
+            UTTypeDescription: dWalkScan Project
+            UTTypeConformsTo: [com.apple.package]
+            UTTypeTagSpecification:
+              public.filename-extension: [dwalkproject]
           - UTTypeIdentifier: io.github.itsmebablu.dwalkscan.room
             UTTypeDescription: dWalkScan room scan
             UTTypeConformsTo: [com.apple.package]
@@ -171,6 +176,11 @@ targets:
             UTTypeTagSpecification:
               public.filename-extension: [technicalroom]
         CFBundleDocumentTypes:
+          - CFBundleTypeName: dWalkScan Project
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSTypeIsPackage: true
+            LSItemContentTypes: [io.github.itsmebablu.dwalkscan.project]
           - CFBundleTypeName: dWalkScan room scan
             LSHandlerRank: Owner
             LSItemContentTypes: [io.github.itsmebablu.dwalkscan.room]
@@ -259,6 +269,11 @@ targets:
             NSUbiquitousContainerName: "dWalkScan"
             NSUbiquitousContainerSupportedFolderLevels: Any
         UTExportedTypeDeclarations:
+          - UTTypeIdentifier: io.github.itsmebablu.dwalkscan.project
+            UTTypeDescription: dWalkScan Project
+            UTTypeConformsTo: [com.apple.package]
+            UTTypeTagSpecification:
+              public.filename-extension: [dwalkproject]
           - UTTypeIdentifier: io.github.itsmebablu.dwalkscan.room
             UTTypeDescription: dWalkScan room scan
             UTTypeConformsTo: [com.apple.package]
@@ -275,6 +290,11 @@ targets:
             UTTypeTagSpecification:
               public.filename-extension: [technicalroom]
         CFBundleDocumentTypes:
+          - CFBundleTypeName: dWalkScan Project
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSTypeIsPackage: true
+            LSItemContentTypes: [io.github.itsmebablu.dwalkscan.project]
           - CFBundleTypeName: dWalkScan room scan
             CFBundleTypeRole: Viewer
             LSHandlerRank: Owner

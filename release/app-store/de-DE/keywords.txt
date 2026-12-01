@@ -1,1 +1,1 @@
-grundriss,lidar,raum,scan,3d,cad,bim,renovierung,messen,architektur,export,ipad
+grundriss,lidar,haus,wohnung,messen,bauplan,innenraum,immobilie,sanierung,cad,ar,dxf,pdf

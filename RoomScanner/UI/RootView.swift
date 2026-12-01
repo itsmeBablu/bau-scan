@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Root screen: library with `RoomStore` injected into the environment.
 struct RootView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage(AppLanguage.preferenceKey) private var language = AppLanguage.system.rawValue
     @State private var store = RoomStore(location: RootView.initialLocation(), allowsCloud: RootView.allowsCloud)
 
@@ -15,6 +16,9 @@ struct RootView: View {
     @State private var savedTechnicalID: UUID?
     @State private var technicalRefresh = 0
     @State private var importError: String?
+    @State private var projectImport:URL?
+    @State private var showingProjectImport = false
+    @State private var receivedProjectID:UUID?
     @State private var technicalImport: URL?
     @State private var showingTechnicalImport = false
 
@@ -34,12 +38,17 @@ struct RootView: View {
             .environment(\.locale,(AppLanguage(rawValue:language) ?? .system).locale)
             .environment(store)
 
-            .task { await store.activateCloudIfAvailable() }
+            .task { await store.activateCloudIfAvailable(); await ProjectDataLocation.cleanBin(store.location) }
+            .onChange(of:scenePhase) { _,phase in if phase == .active { Task { await ProjectDataLocation.cleanBin(store.location) } } }
             .onOpenURL { url in
                 if TechnicalGoogleAIAccount.handle(url) { return }
+                if url.pathExtension == ProjectTransferPackage.fileExtension { projectImport = url; showingProjectImport = true; return }
                 if url.pathExtension == "technicalroom" { technicalImport = url; showingTechnicalImport = true; return }
                 guard [FileLayout.packageExtension, FileLayout.housePackageExtension].contains(url.pathExtension) else { return }
                 do { try store.importAny(from: url) } catch { importError = error.localizedDescription }
+            }
+            .sheet(isPresented:$showingProjectImport,onDismiss:{ technicalRefresh += 1; store.reload() }) {
+                if let projectImport { ProjectReceiveView(source:projectImport,location:store.location) { receivedProjectID = $0 } }
             }
             .sheet(isPresented: $showingTechnicalImport, onDismiss: { technicalImport = nil; savedTechnicalID = nil; technicalRefresh += 1 }) { TechnicalRoomLibraryView(initialSelection: savedTechnicalID, importURL: technicalImport) }
             .alert("cloud.importFailed", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
@@ -48,7 +57,7 @@ struct RootView: View {
     }
     @ViewBuilder private var applicationContent: some View {
         #if os(iOS)
-        RenovationNavigation(refreshToken:technicalRefresh)
+        RenovationNavigation(refreshToken:technicalRefresh,receivedProjectID:$receivedProjectID)
 
         #else
         RoomListView()

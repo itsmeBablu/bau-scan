@@ -1,5 +1,101 @@
 # Mac handoff: verification and remaining consolidation
 
+## Floor-number badges — 1 December 2026
+
+House/Technik plan cards, list group headers and expanded room rows show a numeric
+badge beside the stored building-level name: basement -1, ground 0, first 1,
+further floors 2 etc. Custom names remain. Unknown levels remain Unassigned and
+never get an invented 0. Badge numbers are building levels, independent of scan
+sequence numbers and captured story indices. Levels use the existing ascending
+numeric grouping order. No package or capture geometry change. Check full-width,
+grid/list, English/German, light/dark, Dynamic Type and VoiceOver on iPhone/iPad/Mac.
+Swift build and visual/device validation remain pending on Windows.
+
+## App Store preparation — 1 December 2026
+
+Read `release/app-store/SUBMISSION_CHECKLIST.md` and `release-gates.json` before
+release. Membership is pending activation, URLs are unset, and current Apple builds
+and physical acceptance are unverified. Portable metadata/archive-validator tests
+do not establish build or device success. Run both full schemes and the production
+archive checks; keep release gates pending until there is actual evidence. The
+whole-project interrupted-import journal recovery tests and device kill/restart
+checks below remain release gates. Do not upload or submit without authorization.
+
+## Whole-project AirDrop, Bin, defaults and logo — 1 December 2026
+
+**New code is unbuilt; all 11 new XCTest methods are UNRUN on Windows.** Swift,
+XcodeGen and xcodebuild are unavailable here. Read
+`docs/PROJECT_TRANSFER_AND_BIN.md` first. Do not mark this device feature complete
+until the checks below actually run. No push or signing change is authorized by
+this checklist.
+
+### Mac build and automated tests
+
+Run the existing full-log harness below: `xcodegen generate`, full RoomScanner
+iOS simulator scheme, full RoomScannerMac macOS scheme. Both schemes must include
+AppDefaultsTests, ProjectTransferTests and ProjectBinTests. Fix compilation/test
+failures, rerun affected checks and record actual results with logs/xcresult paths.
+Also rerun the Node repository tests, strict localization audit and style audit.
+Inspect generated Info plists for the `.dwalkproject` package UTI/document type on
+both targets; XcodeGen registration has not been generated on Windows.
+
+### AirDrop and project integrity — device validation pending
+
+1. Install the updated build on two supported devices. Create a named project
+   with a House, individual room, Technik survey and Studio design. Add photos,
+   positioned text/voice notes, project details, labels and exports. Save first.
+2. Open that project's Project tab → header share icon → AirDrop / Share entire
+   project → choose the second device. Also test the Projects long-press action.
+3. Accept on iPhone/iPad and Mac. Check the custom package survives AirDrop as a
+   package and routes to dWalkScan/Open in app. If ShareLink cannot transfer this
+   directory document intact, fix its NSItemProvider/Transferable representation
+   before declaring sharing usable; do not silently export a partial report ZIP.
+4. Verify it opens the correct project, shows Received in Projects, retains native
+   geometry/IDs, editable Studio design/source, photos, camera poses, note text,
+   original audio bytes, project details/labels and deliverables. Change something
+   on the receiver, reopen the same transfer: its edits must survive.
+5. Test a new revision with colliding IDs: import must fail without overwriting
+   existing files. Missing/offline source, changed payload, symlink, full disk and
+   cancelled share preparation must fail visibly and retain source data.
+6. Force-quit during receiving, then reopen. Check `.project-import-*` journals
+   recover an uncommitted import before catalogue discovery, and retry succeeds.
+   A committed import must preserve recipient edits. Edit a partially published
+   asset: recovery must retain it and the journal, fail visibly, and never overwrite
+   it. Keep the original transfer/staging for diagnosis. Run the new interruption
+   and edited-asset recovery tests on both schemes; recovery remains unverified.
+
+### Bin and retention
+
+1. Settings → Storage → select project → Move project to Bin. Confirm project
+   leaves its library, appears in Bin, and restores with matching data/media.
+   Verify shared source data used by another project's Studio design remains.
+2. Test move-all, Unsorted, missing/cloud-offline roots, failing move/restore,
+   restart after interruption and restore collisions. Existing copies must survive.
+3. Run injected-time expiry tests (no production clock change needed). Unexpired
+   data survives; at five days expired data is removed on the next cleanup.
+   Confirm background/foreground transitions refresh it and offline data/journals
+   remain for retry. Exact deletion time while iOS is asleep is not promised.
+
+### Install defaults and visuals
+
+Use a fresh simulator data container and an existing-preference container. Fresh:
+Projects list, iPhone full-width House/Technik/Studio, iPad grid; System language
+and appearance; metres with two decimals (`0.25 m`, German `0,25 m`). Existing
+chosen preferences must remain. Check the new icon on iPhone/iPad; About image
+must be the previous one. Check centered small loader on opening app/projects,
+Studio and saving/creating exports; Reduce Motion shows a static logo. Cancellation
+controls must remain usable; meaningful numeric progress must remain visible.
+
+Mac continuation prompt:
+
+> Read runChecks.md (especially 1 December whole-project AirDrop/Bin section) and
+> docs/PROJECT_TRANSFER_AND_BIN.md. Preserve current local changes. Generate with
+> XcodeGen, build and run both full test schemes, fix verified failures locally,
+> and report exact logs/results. Verify package sharing/receiving on physical Apple
+> devices when available; mark AirDrop, UI, capture and interruption checks pending
+> otherwise. Do not change native formats, House capture, accuracy metadata or
+> dependencies, and do not push. Record journal recovery faults and remaining risks.
+
 ## Screenshot UI follow-up — 27 November 2026 (new, unverified)
 
 Final window choice: B (frame with sill), superseding A/the native window symbol

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/dwalkscan-logo-3d.png" width="128" height="128" alt="dWalkScan bau-scan logo" />
+  <img src="RoomScanner/Resources/dwalkscan-logo-white.svg" width="128" height="128" alt="dWalkScan logo" />
 </p>
 
 <h1 align="center">dWalkScan (bau-scan)</h1>

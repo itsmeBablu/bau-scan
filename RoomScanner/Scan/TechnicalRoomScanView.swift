@@ -191,6 +191,7 @@ struct TechnicalRoomScanView: View {
             }
         }
         .modifier(CaptureAwakeModifier())
+        .overlay { if saving { DWalkLoadingView(title:"Saving…") } }
 
         .sheet(isPresented: $showingVoiceNotes) {
             ScanVoiceNotesSheet(reference: .init(kind: .technicalRoom,itemID: persistence.id,library: "local"),location: .local(),preferredProjectID:voiceProjectID)

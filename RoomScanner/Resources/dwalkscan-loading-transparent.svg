@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <style>
+    /*
+     * 3.1s continuous loop (100% transparent background &amp; 6px transparent divider gaps):
+     *   0.0s - 1.4s (  0.00% -> 45.16%): draw forward (ease-in-out)
+     *   1.4s - 1.9s ( 45.16% -> 61.29%): hold fully drawn (0.5s)
+     *   1.9s - 2.8s ( 61.29% -> 90.32%): retract/erase from trailing end (ease-in-out)
+     *   2.8s - 3.1s ( 90.32% -> 100.0%): pause before next loop (0.3s)
+     */
+    .scan-band {
+      stroke-dasharray: 1.02 2;
+      stroke-dashoffset: 1.05;
+      animation: draw-retract 3.1s infinite;
+      will-change: stroke-dashoffset;
+    }
+
+    @keyframes draw-retract {
+      0% {
+        stroke-dashoffset: 1.05;
+        animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+      }
+      45.16% {
+        stroke-dashoffset: 0;
+        animation-timing-function: linear;
+      }
+      61.29% {
+        stroke-dashoffset: 0;
+        animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+      }
+      90.32% {
+        stroke-dashoffset: -1.05;
+        animation-timing-function: linear;
+      }
+      100% {
+        stroke-dashoffset: -1.05;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .scan-band {
+        animation: none;
+        stroke-dasharray: none;
+        stroke-dashoffset: 0;
+      }
+    }
+  </style>
+
+  <!-- Back Band (Golden Yellow #fbbf24): Draws clockwise (bottom-left -> peak -> bottom-right) -->
+  <!-- Spans x: 17..71 & 441..495; leaves a true transparent 6px gap (71..77) before middle band -->
+  <path
+    id="band-back"
+    class="scan-band"
+    pathLength="1"
+    d="M 44,512 L 44,207 L 256,48 L 468,207 L 468,512"
+    stroke="#fbbf24"
+    stroke-width="54"
+    stroke-linecap="butt"
+    stroke-linejoin="miter"
+    stroke-miterlimit="10"/>
+
+  <!-- Middle Band (Light Yellow #fde68a): Draws counter-clockwise (bottom-right -> peak -> bottom-left) -->
+  <!-- Spans x: 77..131 & 381..435; leaves a true transparent 6px gap (131..137) before inner shape -->
+  <path
+    id="band-middle"
+    class="scan-band"
+    pathLength="1"
+    d="M 408,512 L 408,237 L 256,123 L 104,237 L 104,512"
+    stroke="#fde68a"
+    stroke-width="54"
+    stroke-linecap="butt"
+    stroke-linejoin="miter"
+    stroke-miterlimit="10"/>
+
+  <!-- Static Inner Shape (Pale Cream #fff7d6), trimmed 3px inward so 6px gap stays transparent -->
+  <path
+    id="inner"
+    d="M 256,163.75 L 375,253 L 375,512 L 137,512 L 137,253 Z"
+    fill="#fff7d6"/>
+</svg>

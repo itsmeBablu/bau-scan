@@ -180,7 +180,7 @@ struct TechnicalStoredRoomView: View {
                 }
             }
             else if let error { ContentUnavailableView(error, systemImage: "exclamationmark.triangle") }
-            else { ProgressView("Opening saved survey…") }
+            else { DWalkLoadingView(title:"Opening saved survey…") }
         }
         .navigationTitle(package?.manifest.name ?? "Technical survey")
         .scanWorkspaceFocus()

@@ -1,5 +1,15 @@
 # Architecture — dWalkScan (miroir français)
 
+## Transfert de projet et corbeille — 1 décembre 2026
+
+Transfert AirDrop approuvé via un paquet indépendant `.dwalkproject` : paquets
+natifs d'origine, sources Studio, notes et exports. ProjectTransferPackage et
+ProjectPayload valident la copie ; ProjectReceiptStore conserve un reçu séparé
+pour le badge « Empfangen ». ProjectBinStore journalise le retrait réversible
+pendant cinq jours et le nettoyage au retour au premier plan. Les formats natifs
+et les cycles de capture restent inchangés. Voir `docs/PROJECT_TRANSFER_AND_BIN.md`
+pour le format, les limites de récupération et les contrôles Apple non vérifiés.
+
 ## Audit du système de design — S0, 2026-11-26
 
 S1 : AppTheme.swift est déplacé dans DesignSystem/, avec DS.swift, ExportPalette

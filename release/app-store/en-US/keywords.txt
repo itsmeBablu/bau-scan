@@ -1,1 +1,1 @@
-floorplan,lidar,room,scan,3d,cad,bim,renovation,measure,architect,export,ipad
+floorplan,lidar,house,blueprint,cad,ar,survey,interior,renovation,layout,dxf,pdf,property

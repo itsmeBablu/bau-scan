@@ -2,9 +2,33 @@
 
 This folder is a local submission package, not an uploaded/approved release.
 
+## Readiness — 1 December 2026
+
+**Not ready to submit.** Membership is not active/verified yet (the owner plans
+to enroll this evening). Current local Swift changes have not been built on this
+Windows host. `release-gates.json` records the remaining checks; do not mark a gate
+verified without an actual evidence reference. Public policy/support URLs are
+still unset. Read `SUBMISSION_CHECKLIST.md` for the Mac/device/Connect steps.
+
+Run the portable listing check:
+
+```
+python3 Scripts/check_app_store_metadata.py
+python3 Scripts/check_app_store_metadata.py --require-ready
+```
+
+The first checks listing content and reports remaining gates. The second exits
+nonzero while release gates or public URLs are missing. Neither command builds,
+signs, uploads, tests a device, checks live URLs or certifies Apple's approval.
+
 ## Production build
 
-`RoomScannerAppStore` archives with `Release-AppStore`, production bundle `io.github.itsmebablu.dwalkscan`, both device families, iOS/iPadOS 18+, release symbols and the iCloud document entitlements. `Config/AppStore.xcconfig` does not import personal signing or Google configuration. Current local/debug and Release-Local identities remain separate. The existing icon is unchanged (1024×1024, opaque).
+`RoomScannerAppStore` archives with `Release-AppStore`, production bundle `io.github.itsmebablu.dwalkscan`, both device families, iOS/iPadOS 18+, release symbols and the iCloud document entitlements. `Config/AppStore.xcconfig` does not import personal signing or Google configuration. Current local/debug and Release-Local identities remain separate. The supplied logo now supplies the opaque 1024×1024 iOS app icon; Settings/About's image is unchanged.
+
+Apple currently requires **Xcode 26+ with the iOS/iPadOS 26+ SDK** for uploads.
+This is the build toolchain requirement; the app's minimum deployment target
+remains iOS/iPadOS 18. The archive script checks the selected toolchain and
+explicitly resolves packages before archiving a fresh generated project.
 
 Run from the repository root:
 
@@ -34,7 +58,7 @@ Team IDs are identifiers, not passwords. Do not put Apple passwords, private key
 
 ## Remaining owner / Apple gates
 
-- Resolve “Unable to Continue” enrollment through https://developer.apple.com/contact/ (Membership and Account → Program Enrollment).
+- Complete enrollment and verify membership is active. If “Unable to Continue” remains, use https://developer.apple.com/contact/ (Membership and Account → Program Enrollment).
 - Approved membership, production identifiers/capabilities, signing and App Store Connect validation/TestFlight processing.
 - Host and verify public privacy/support URLs; review privacy answers and SDK report.
 - Choose price/territories/category, complete Apple's current age-rating, export compliance and applicable trader questionnaires, and provide review contact phone.
@@ -47,3 +71,4 @@ Apple references:
 https://developer.apple.com/app-store/submitting/
 https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/
 https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance/
+https://developer.apple.com/news/upcoming-requirements/?id=04282026a

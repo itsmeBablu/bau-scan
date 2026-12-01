@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <!-- Light Mode Background: Pure White (#ffffff) -->
+  <rect width="1024" height="1024" fill="#ffffff"/>
+
+  <!-- Back House (Largest): #fbbf24 + 8px #ffffff Border -->
+  <g id="face-back-h3">
+    <path d="M 512.00,40.00 L 984.00,394.00 L 984.00,1024.00 L 40.00,1024.00 L 40.00,394.00 Z" fill="#fbbf24"/>
+    <path d="M 40.00,1024.00 L 40.00,394.00 L 512.00,40.00 L 984.00,394.00 L 984.00,1024.00" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10"/>
+  </g>
+
+  <!-- Middle House: #fde68a + 8px #ffffff Border -->
+  <g id="face-middle-h2">
+    <path d="M 512.00,182.50 L 870.00,451.00 L 870.00,1024.00 L 154.00,1024.00 L 154.00,451.00 Z" fill="#fde68a"/>
+    <path d="M 154.00,1024.00 L 154.00,451.00 L 512.00,182.50 L 870.00,451.00 L 870.00,1024.00" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10"/>
+  </g>
+
+  <!-- Front House (Smallest): #fff7d6 + 8px #ffffff Border -->
+  <g id="face-front-h1">
+    <path d="M 512.00,325.00 L 756.00,508.00 L 756.00,1024.00 L 268.00,1024.00 L 268.00,508.00 Z" fill="#fff7d6"/>
+    <path d="M 268.00,1024.00 L 268.00,508.00 L 512.00,325.00 L 756.00,508.00 L 756.00,1024.00" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10"/>
+  </g>
+</svg>

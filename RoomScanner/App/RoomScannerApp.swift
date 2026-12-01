@@ -1,10 +1,18 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 /// Entry point: navigation stack library on iPhone, sidebar window on
 /// File menus on macOS (`MacUI/`).
 @main
 struct RoomScannerApp: App {
     init() {
+        #if os(iOS)
+        AppDefaults.register(isPhone:UIDevice.current.userInterfaceIdiom == .phone)
+        #else
+        AppDefaults.register(isPhone:false)
+        #endif
         AppLaunchTrace.start()
         #if os(iOS)
         _ = PerformanceMetrics.shared
