@@ -1,25 +1,99 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
-  <!-- Light Mode Background: Pure White (#ffffff) -->
+  <defs>
+    <linearGradient id="back-left" x1="15%" y1="10%" x2="55%" y2="95%">
+      <stop offset="0%" stop-color="#fde047"/>
+      <stop offset="55%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+    <linearGradient id="back-right" x1="45%" y1="10%" x2="90%" y2="95%">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="55%" stop-color="#e58e09"/>
+      <stop offset="100%" stop-color="#c26604"/>
+    </linearGradient>
+
+    <linearGradient id="mid-left" x1="15%" y1="10%" x2="55%" y2="95%">
+      <stop offset="0%" stop-color="#fefce8"/>
+      <stop offset="55%" stop-color="#fef08a"/>
+      <stop offset="100%" stop-color="#fde047"/>
+    </linearGradient>
+    <linearGradient id="mid-right" x1="45%" y1="10%" x2="90%" y2="95%">
+      <stop offset="0%" stop-color="#fde68a"/>
+      <stop offset="55%" stop-color="#fcd34d"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+
+    <linearGradient id="front-left" x1="18%" y1="8%" x2="58%" y2="95%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="55%" stop-color="#fffbeb"/>
+      <stop offset="100%" stop-color="#fef3c7"/>
+    </linearGradient>
+    <linearGradient id="front-right" x1="45%" y1="8%" x2="90%" y2="95%">
+      <stop offset="0%" stop-color="#fef9c3"/>
+      <stop offset="55%" stop-color="#fef0a8"/>
+      <stop offset="100%" stop-color="#fde07a"/>
+    </linearGradient>
+
+    <linearGradient id="base-depth" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#78350f" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#78350f" stop-opacity="0.16"/>
+    </linearGradient>
+
+    <linearGradient id="left-rim" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.92"/>
+    </linearGradient>
+
+    <filter id="shadow-ambient" x="-16%" y="-14%" width="136%" height="138%">
+      <feDropShadow dx="6" dy="18" stdDeviation="16" flood-color="#5c3d00" flood-opacity="0.22"/>
+    </filter>
+    <filter id="shadow-layer" x="-16%" y="-14%" width="136%" height="138%">
+      <feDropShadow dx="5" dy="10" stdDeviation="10" flood-color="#5c2d00" flood-opacity="0.28"/>
+    </filter>
+
+    <clipPath id="clip-back">
+      <path d="M 512,112 L 904,406 L 904,900 L 120,900 L 120,406 Z"/>
+    </clipPath>
+    <clipPath id="clip-middle">
+      <path d="M 512,242 L 800,458 L 800,900 L 224,900 L 224,458 Z"/>
+    </clipPath>
+    <clipPath id="clip-front">
+      <path d="M 512,372 L 696,510 L 696,900 L 328,900 L 328,510 Z"/>
+    </clipPath>
+  </defs>
+
   <rect width="1024" height="1024" fill="#ffffff"/>
+  <ellipse cx="516" cy="918" rx="355" ry="18" fill="#5c3d00" opacity="0.14"/>
 
-  <g transform="translate(85.333333333333 68.666666666667) scale(0.833333333333)">
-  <!-- Back House (Largest): #fbbf24 + 8px #ffffff Border -->
-  <g id="face-back-h3">
-    <path d="M 512.00,40.00 L 984.00,394.00 L 984.00,1024.00 L 40.00,1024.00 L 40.00,394.00 Z" fill="#fbbf24"/>
-    <path d="M 40.00,1024.00 L 40.00,394.00 L 512.00,40.00 L 984.00,394.00 L 984.00,1024.00" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10"/>
+  <g id="house-back" filter="url(#shadow-ambient)">
+    <g clip-path="url(#clip-back)">
+      <path d="M 120,112 L 512,112 L 512,900 L 120,900 Z" fill="url(#back-left)"/>
+      <path d="M 512,112 L 904,112 L 904,900 L 512,900 Z" fill="url(#back-right)"/>
+      <rect x="120" y="882" width="784" height="18" fill="url(#base-depth)"/>
+      <path d="M 122,407 L 512,114.5" stroke="url(#left-rim)" stroke-width="4" stroke-linecap="butt"/>
+      <line x1="512" y1="112" x2="512" y2="242" stroke="#ffffff" stroke-opacity="0.22" stroke-width="2"/>
+    </g>
   </g>
 
-  <!-- Middle House: #fde68a + 8px #ffffff Border -->
-  <g id="face-middle-h2">
-    <path d="M 512.00,182.50 L 870.00,451.00 L 870.00,1024.00 L 154.00,1024.00 L 154.00,451.00 Z" fill="#fde68a"/>
-    <path d="M 154.00,1024.00 L 154.00,451.00 L 512.00,182.50 L 870.00,451.00 L 870.00,1024.00" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10"/>
+  <g id="house-middle" filter="url(#shadow-layer)">
+    <g clip-path="url(#clip-middle)">
+      <path d="M 224,242 L 512,242 L 512,900 L 224,900 Z" fill="url(#mid-left)"/>
+      <path d="M 512,242 L 800,242 L 800,900 L 512,900 Z" fill="url(#mid-right)"/>
+      <rect x="224" y="884" width="576" height="16" fill="url(#base-depth)"/>
+      <path d="M 226,459 L 512,244.5" stroke="url(#left-rim)" stroke-width="3.5" stroke-linecap="butt"/>
+      <line x1="512" y1="242" x2="512" y2="372" stroke="#ffffff" stroke-opacity="0.28" stroke-width="2"/>
+    </g>
+    <path d="M 224,900 L 224,458 L 512,242 L 800,458 L 800,900" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10"/>
   </g>
 
-  <!-- Front House (Smallest): #fff7d6 + 8px #ffffff Border -->
-  <g id="face-front-h1">
-    <path d="M 512.00,325.00 L 756.00,508.00 L 756.00,1024.00 L 268.00,1024.00 L 268.00,508.00 Z" fill="#fff7d6"/>
-    <path d="M 268.00,1024.00 L 268.00,508.00 L 512.00,325.00 L 756.00,508.00 L 756.00,1024.00" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10"/>
-  </g>
+  <g id="house-front" filter="url(#shadow-layer)">
+    <g clip-path="url(#clip-front)">
+      <path d="M 328,372 L 512,372 L 512,900 L 328,900 Z" fill="url(#front-left)"/>
+      <path d="M 512,372 L 696,372 L 696,900 L 512,900 Z" fill="url(#front-right)"/>
+      <rect x="328" y="886" width="368" height="14" fill="url(#base-depth)"/>
+      <path d="M 330,511 L 512,374.5" stroke="url(#left-rim)" stroke-width="3.5" stroke-linecap="butt"/>
+      <line x1="512" y1="372" x2="512" y2="900" stroke="#ffffff" stroke-opacity="0.35" stroke-width="2"/>
+    </g>
+    <path d="M 328,900 L 328,510 L 512,372 L 696,510 L 696,900" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10"/>
   </g>
 </svg>

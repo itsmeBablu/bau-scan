@@ -3,6 +3,16 @@
     {
       "filename": "brand-mark.png",
       "idiom": "universal"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "brand-mark-dark.png",
+      "idiom": "universal"
     }
   ],
   "info": {

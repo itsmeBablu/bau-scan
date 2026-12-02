@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="RoomScanner/Resources/Assets.xcassets/AppIcon.appiconset/ios-1024.png" width="128" height="128" alt="dWalkScan app icon with padded artwork" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="RoomScanner/Resources/Assets.xcassets/AppIcon.appiconset/ios-1024-dark.png" />
+    <img src="RoomScanner/Resources/Assets.xcassets/AppIcon.appiconset/ios-1024.png" width="128" height="128" alt="dWalkScan 3D app icon" />
+  </picture>
 </p>
 
 <h1 align="center">dWalkScan (bau-scan)</h1>
@@ -230,7 +233,7 @@ d-walk-scan/
 ## 🔒 Branding & Upstream Alignment
 
 This repository includes an automated compliance engine in [`.agents/skills/sync-upstream-features`](.agents/skills/sync-upstream-features) to selectively synchronize algorithmic improvements and bug fixes from upstream while safeguarding local brand identity:
-* **Brand Identity:** **`dWalkScan`** by **`BabuReddy`** with the official **`dwalkscan-logo-3d`** logo ([new PNG](docs/assets/dwalkscan-logo-3d.png), plus previous [isometric PNG](docs/assets/dwalkscan-logo.png) / [SVG](docs/assets/dwalkscan-logo.svg)).
+* **Brand Identity:** **`dWalkScan`** by **`BabuReddy`** featuring the 3D layered mark ([Light SVG](RoomScanner/Resources/dwalkscan-logo-white.svg) / [Dark Charcoal SVG](RoomScanner/Resources/dwalkscan-logo-charcoal.svg) / [3D Loading SVG](RoomScanner/Resources/dwalkscan-loading-transparent.svg), plus About artwork [dwalkscan-logo-3d PNG](docs/assets/dwalkscan-logo-3d.png) and earlier [isometric PNG](docs/assets/dwalkscan-logo.png) / [SVG](docs/assets/dwalkscan-logo.svg)).
 * **Palette:** Brand Yellow (`#facc15`), Soft Yellow (`#fef08a`), and Charcoal (`#111110`).
 * **Standards:** Metric units (`mm` and `meters`) and Liquid Glass visual styling.
 

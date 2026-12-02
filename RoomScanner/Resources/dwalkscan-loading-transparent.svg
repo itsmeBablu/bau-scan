@@ -1,5 +1,39 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <defs>
+    <!-- Back Band 3D Split Gradient (y1 == y2 so vertical ridge aligns cleanly at x = 256) -->
+    <linearGradient id="band-back-3d" gradientUnits="userSpaceOnUse" x1="17" y1="0" x2="495" y2="0">
+      <stop offset="0%" stop-color="#fde047"/>
+      <stop offset="49.7%" stop-color="#fbbf24"/>
+      <stop offset="50.3%" stop-color="#e58e09"/>
+      <stop offset="100%" stop-color="#c26604"/>
+    </linearGradient>
+
+    <!-- Middle Band 3D Split Gradient (centered at x = 256) -->
+    <linearGradient id="band-middle-3d" gradientUnits="userSpaceOnUse" x1="77" y1="0" x2="435" y2="0">
+      <stop offset="0%" stop-color="#fefce8"/>
+      <stop offset="49.7%" stop-color="#fde047"/>
+      <stop offset="50.3%" stop-color="#fcd34d"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+
+    <!-- Static Inner Core Left/Right Facets -->
+    <linearGradient id="inner-left" x1="15%" y1="8%" x2="55%" y2="95%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="55%" stop-color="#fffbeb"/>
+      <stop offset="100%" stop-color="#fef3c7"/>
+    </linearGradient>
+    <linearGradient id="inner-right" x1="45%" y1="8%" x2="92%" y2="95%">
+      <stop offset="0%" stop-color="#fef9c3"/>
+      <stop offset="55%" stop-color="#fef0a8"/>
+      <stop offset="100%" stop-color="#fde07a"/>
+    </linearGradient>
+
+    <filter id="drop-3d" x="-12%" y="-12%" width="128%" height="130%">
+      <feDropShadow dx="2" dy="5" stdDeviation="4" flood-color="#451a03" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+
   <style>
     /*
      * 3.1s continuous loop (100% transparent background &amp; 6px transparent divider gaps):
@@ -46,35 +80,37 @@
     }
   </style>
 
-  <!-- Back Band (Golden Yellow #fbbf24): Draws clockwise (bottom-left -> peak -> bottom-right) -->
-  <!-- Spans x: 17..71 & 441..495; leaves a true transparent 6px gap (71..77) before middle band -->
+  <!-- Back Band (3D Faceted Gold): Clockwise (bottom-left -> peak -> bottom-right) -->
   <path
     id="band-back"
     class="scan-band"
+    filter="url(#drop-3d)"
     pathLength="1"
     d="M 44,512 L 44,207 L 256,48 L 468,207 L 468,512"
-    stroke="#fbbf24"
+    stroke="url(#band-back-3d)"
     stroke-width="54"
     stroke-linecap="butt"
     stroke-linejoin="miter"
     stroke-miterlimit="10"/>
 
-  <!-- Middle Band (Light Yellow #fde68a): Draws counter-clockwise (bottom-right -> peak -> bottom-left) -->
-  <!-- Spans x: 77..131 & 381..435; leaves a true transparent 6px gap (131..137) before inner shape -->
+  <!-- Middle Band (3D Faceted Amber): Counter-clockwise (bottom-right -> peak -> bottom-left) -->
   <path
     id="band-middle"
     class="scan-band"
+    filter="url(#drop-3d)"
     pathLength="1"
     d="M 408,512 L 408,237 L 256,123 L 104,237 L 104,512"
-    stroke="#fde68a"
+    stroke="url(#band-middle-3d)"
     stroke-width="54"
     stroke-linecap="butt"
     stroke-linejoin="miter"
     stroke-miterlimit="10"/>
 
-  <!-- Static Inner Shape (Pale Cream #fff7d6), trimmed 3px inward so 6px gap stays transparent -->
-  <path
-    id="inner"
-    d="M 256,163.75 L 375,253 L 375,512 L 137,512 L 137,253 Z"
-    fill="#fff7d6"/>
+  <!-- Static Inner Core (3D Left-Lit Ivory / Right-Shaded Cream, always visible) -->
+  <g id="inner" filter="url(#drop-3d)">
+    <path d="M 256,163.75 L 256,512 L 137,512 L 137,253 Z" fill="url(#inner-left)"/>
+    <path d="M 256,163.75 L 375,253 L 375,512 L 256,512 Z" fill="url(#inner-right)"/>
+    <path d="M 138.5,254 L 256,165.5" stroke="#ffffff" stroke-opacity="0.88" stroke-width="2" stroke-linecap="butt"/>
+    <line x1="256" y1="163.75" x2="256" y2="512" stroke="#ffffff" stroke-opacity="0.35" stroke-width="1.5"/>
+  </g>
 </svg>
