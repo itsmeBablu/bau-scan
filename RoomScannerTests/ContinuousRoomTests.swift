@@ -175,6 +175,17 @@ final class ContinuousRoomTests:XCTestCase {
         let graph = HouseWallGraph(house:House(room:plan))
         XCTAssertTrue(graph.walls.allSatisfy { $0.thickness == 0.10 && $0.thicknessSource == .defaultValue })
     }
+    func testWallCornerKeepsEntireBillboardInsideBothWallFaces() {
+        let polygon: [Point2D] = [.zero, .init(x: 4, y: 0), .init(x: 4, y: 3), .init(x: 0, y: 3)]
+        let anchor = TechnicalPoint3(x: 0, y: 2.5, z: 0)
+        let marker = ScanNoteRegistration.fittedMarker(anchor: anchor, polygon: polygon, ceiling: 2.5, offset: 0.28)
+        let radius = Double(AnnotationPresentation.iconSize) / sqrt(2)
+        XCTAssertEqual(marker.scale, 1, accuracy: 1e-6)
+        XCTAssertGreaterThan(marker.point.x, radius)
+        XCTAssertGreaterThan(-marker.point.z, radius)
+        XCTAssertLessThanOrEqual(marker.point.y + radius, 2.500001)
+    }
+
     func testNoteUsesItsPhysicalRoomAndKeepsVoiceOnThePinnedSurface() throws {
         let capture = scan(partitionLength:3)
         let house = try HouseBuilder().build(from:.init(rooms:[capture]),name:"House")

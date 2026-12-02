@@ -69,6 +69,8 @@ final class StudioConflictTests: XCTestCase {
         do { try SceneEditStore.write(mine,to:file); XCTFail("Stale writer overwrote newer data") }
         catch let conflict as SceneEditStore.Conflict {
             let copy = try JSONDecoder().decode(SceneEditDocument.self,from:Data(contentsOf:conflict.copy))
+            XCTAssertEqual(copy.originalScanID, mine.sourceID)
+            XCTAssertEqual(copy.evidenceID(in: root), mine.sourceID)
             XCTAssertTrue(copy.title.hasPrefix("Mine")); XCTAssertNotEqual(copy.sourceID,mine.sourceID)
         }
         XCTAssertEqual(try SceneEditStore.read(file,source:.room,id:room.id)?.title,"Other")

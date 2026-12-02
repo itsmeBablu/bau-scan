@@ -84,7 +84,11 @@ import Observation
             let owner = index.projects.first { $0.references.contains(entry.reference) }?.id
             let location = StorageLocation(kind:entry.reference.library == "icloud" ? .iCloud : .local,documentsURL:entry.root)
             let sourceKind: ProjectReference.Kind = entry.reference.kind == .designHouse ? .house : entry.reference.kind == .designRoom ? .room : entry.reference.kind == .designTechnical ? .technicalRoom : entry.reference.kind
-            let sourceURL: URL = entry.isDesign ? (sourceKind == .house ? location.housePackageURL(for:entry.reference.itemID) : sourceKind == .room ? location.packageURL(for:entry.reference.itemID) : entry.root.appendingPathComponent("TechnicalRooms/\(entry.reference.itemID.uuidString).technicalroom")) : entry.url
+            let designSource: SceneEditDocument.Source = sourceKind == .house ? .house : sourceKind == .room ? .room : .technical
+            let design = entry.isDesign ? try SceneEditStore.read(entry.url,source:designSource,id:entry.reference.itemID) : nil
+            guard !entry.isDesign || design != nil else { throw CocoaError(.fileNoSuchFile) }
+            let sourceRef = ProjectReference(kind: sourceKind, itemID: design?.evidenceID(in: entry.root) ?? entry.reference.itemID, library: entry.reference.library)
+            let sourceURL = entry.isDesign ? entry.root.appendingPathComponent(ProjectPayload.path(sourceRef)) : entry.url
             let newID: UUID
             if sourceKind == .technicalRoom {
                 let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("technicalroom")
@@ -94,10 +98,8 @@ import Observation
             } else {
                 newID = try RoomStore(location:location,allowsCloud:false).importAny(from:sourceURL).id
             }
-            if entry.isDesign {
-                let source: SceneEditDocument.Source = sourceKind == .house ? .house : sourceKind == .room ? .room : .technical
-                guard let copy = try SceneEditStore.read(entry.url,source:source,id:entry.reference.itemID) else { throw CocoaError(.fileNoSuchFile) }
-                try SceneEditStore.duplicate(copy,sourceID:newID,root:entry.root)
+            if let design {
+                try SceneEditStore.duplicate(design,sourceID:newID,root:entry.root)
             }
             // Package writes remain durable in their original library. Assign using
             // the original catalogue's latest revision, even after navigation.

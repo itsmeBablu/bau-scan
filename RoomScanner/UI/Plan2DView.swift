@@ -36,7 +36,8 @@ struct Plan2DView: View {
     @AppStorage("evidence.2d.audio") private var showNotes = false
     @AppStorage("evidence.2d.pins") private var showPins = false
     @State private var noteError:String?
-    @State private var photos: [ProjectPhotoAsset] = []
+    @State private var allPhotos: [ProjectPhotoAsset] = []
+    private var photos: [ProjectPhotoAsset] { ProjectPhotoAsset.visible(allPhotos, in: house, fullHouse: evidenceHouse) }
     @AppStorage("evidence.2d.photos") private var showPhotos = false
     @State private var selectedPhoto: ProjectPhotoAsset?
 
@@ -136,13 +137,13 @@ struct Plan2DView: View {
         }
         .accessibilityLabel(Text("plan.accessibility"))
         .task(id: packageURL) {
-            notes = []; photos = []; selectedNote = nil; selectedPhoto = nil; noteError = nil
+            notes = []; allPhotos = []; selectedNote = nil; selectedPhoto = nil; noteError = nil
             guard let url = packageURL else { return }
             let house = evidenceHouse ?? house, root = ScanVoiceNoteLibrary.root
             do {
                 let loaded = try await BackgroundWork.run { try SavedScanEvidence.load(packageURL:url,house:house,notesRoot:root) }
                 guard !Task.isCancelled else { return }
-                notes = loaded.notes; photos = loaded.photos
+                notes = loaded.notes; allPhotos = loaded.photos
                 noteError = [loaded.noteFailure,loaded.photoFailure].compactMap { $0 }.joined(separator:"\n")
                 if noteError?.isEmpty == true { noteError = nil }
             } catch { if !Task.isCancelled { noteError = error.localizedDescription } }

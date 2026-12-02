@@ -26,7 +26,8 @@ final class TechnicalRoomScanCoordinator: NSObject, @preconcurrency ARSessionDel
         guard persistencePolicy.shouldSave(sample,trigger:force ? .background : .update) else { return }
         saveRecoveryMap(allowUnverified:true)
         let observedIDs = Set(session.currentFrame?.anchors.compactMap { ($0 as? ARMeshAnchor)?.identifier } ?? [])
-        let activeIDs = observedIDs.isEmpty ? Set(snapshot.patches.map(\.anchorID)) : observedIDs
+        let retained = Set(snapshot.patches.map(\.anchorID))
+        let activeIDs = observedIDs.isEmpty ? retained : retained.intersection(observedIDs.union(restoredAnchorIDs))
         let journal = journal,alignment = alignment,document = persistedDocument
         persistenceTask = Task { @MainActor [weak self] in
             defer { self?.persistenceTask = nil }
@@ -105,6 +106,7 @@ final class TechnicalRoomScanCoordinator: NSObject, @preconcurrency ARSessionDel
     private var active = false
     private var generation = 0
     private var sceneColors = TechnicalSceneColorCache()
+    private var restoredAnchorIDs: Set<UUID> = []
     private var sceneMesh = TechnicalSceneMeshCache()
     private var lastColorSampleTimestamp = -Double.infinity
     private var pipeAnchors: [UUID: AnchorEntity] = [:]
@@ -206,6 +208,10 @@ final class TechnicalRoomScanCoordinator: NSObject, @preconcurrency ARSessionDel
         do { try package.validate() } catch { restorationFailed = true; errorMessage = error.localizedDescription; throw error }
         captureID = package.document.room.shellID
         alignment = package.alignment; journal = package.journal; evidence = package.evidence
+        if let previous = TechnicalSavedMeshGeometry.latest(in: package.journal.meshes) {
+            persistableSnapshot = sceneMesh.merge(previous)
+            restoredAnchorIDs = Set(previous.patches.map(\.anchorID))
+        }
         worldMapData = package.worldMapData; recoveryAvailable = true
         recovering = true; recoveryTrackingReady = false
     }
@@ -256,6 +262,10 @@ final class TechnicalRoomScanCoordinator: NSObject, @preconcurrency ARSessionDel
     }
 
     @discardableResult func captureMeshSnapshot() async -> Bool {
+        guard !recovering else {
+            errorMessage = AppLanguage.text("Map tracking recovered — verify the independent checkpoint")
+            return false
+        }
         guard !copyingSnapshot else { return false }
         copyingSnapshot = true
         defer { copyingSnapshot = false }
@@ -565,6 +575,7 @@ final class TechnicalRoomScanCoordinator: NSObject, @preconcurrency ARSessionDel
     }
 
     private func processMesh(_ frame: ARFrame) {
+        guard !recovering else { return }
         let mode = ScanPerformance(rawValue:UserDefaults.standard.string(forKey:ScanPerformance.preferenceKey) ?? "") ?? .balanced
         guard !copyingSnapshot,state.trackingNormal,frame.timestamp-lastLiveMeshTimestamp >= mode.previewInterval,
               (residentMemoryBytes ?? 0) < 800*1_048_576 else { return }

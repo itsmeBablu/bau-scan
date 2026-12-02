@@ -36,7 +36,6 @@ struct DXFExporter {
         for solid in ResolvedWallGeometry.solids(house: house, graph: graph) where solid.bottom == 0 {
             e.polyline(solid.footprint, layer: .walls)
         }
-        let renderer = PlanRenderer()
         let hiddenDoors = PlanRenderer.duplicateDoorIndices(in:house.allRooms)
         for room in house.allRooms {
             let t = room.transform
@@ -106,10 +105,12 @@ struct DXFExporter {
             e.text(name, at: t.apply(Point2D(x: center.x, y: center.y + 0.10)), angle: readable(t.rotation), height: textHeight, layer: .text)
             e.text(areaStr, at: t.apply(Point2D(x: center.x, y: center.y - 0.10)), angle: readable(t.rotation), height: textHeight * 0.8, layer: .text)
             for o in room.objects {
-                let c = cos(o.angle), s = sin(o.angle), hw = o.size.width / 2, hd = o.size.depth / 2
-                let corners = [(-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd)].map { (x, y) in Point2D(x: o.center.x + x * c - y * s, y: o.center.y + x * s + y * c) }
-                e.polyline(corners.map(t.apply), layer: .objects)
-                e.text(ObjectNaming.localizedName(o.category), at: t.apply(o.center), angle: readable(o.angle + t.rotation), height: textHeight * 0.8, layer: .text)
+                let symbol = PlanFurnitureSymbol(o)
+                e.polyline(symbol.footprint.map(t.apply), layer: .objects)
+                for stroke in symbol.detail { e.line(t.apply(stroke.start), t.apply(stroke.end), layer: .objects) }
+                if symbol.detail.isEmpty {
+                    e.text(ObjectNaming.localizedName(o.category), at: t.apply(o.center), angle: readable(o.angle + t.rotation), height: textHeight * 0.8, layer: .text)
+                }
             }
         }
         let b = house.bounds.insetBy(PlanRenderer.dimensionMargin)

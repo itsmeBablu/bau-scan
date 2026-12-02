@@ -29,6 +29,14 @@ final class TechnicalSavedMeshGeometryTests: XCTestCase {
         XCTAssertEqual(filtered.patches[1], pipe)
         XCTAssertEqual(snapshot.patches[0].triangleIndices.count, 3)
     }
+    func testPinRegistrationRejectsDistantSurfaces() throws {
+        let raw = TechnicalMeshSnapshot(timestamp: 1, patches: [triangle(), triangle(4)], alignmentVerified: true, truncated: false)
+        let surface = TechnicalMarkerSurface(try TechnicalSavedMeshGeometry(snapshot: raw, reference: nil))
+        XCTAssertNil(surface.closest(to: .init(x: 2, y: 0, z: 0)))
+        let hit = try XCTUnwrap(surface.closest(to: .init(x: 0.2, y: 0.2, z: 0.03)))
+        XCTAssertEqual(hit.z, 0, accuracy: 1e-8)
+    }
+
     func testMeshCacheKeepsEarlierSurfacesWhenFinalFrameHasNoAnchors() {
         var cache = TechnicalSceneMeshCache(maximumVertices: 6)
         let first = triangle()
@@ -40,6 +48,8 @@ final class TechnicalSavedMeshGeometryTests: XCTestCase {
         XCTAssertEqual(result.patches, [updated])
         let bounded = cache.merge(.init(timestamp: 4, patches: [triangle(6), triangle(9)], alignmentVerified: false, truncated: false))
         XCTAssertTrue(bounded.truncated)
+        let next = cache.merge(.init(timestamp: 5, patches: [], alignmentVerified: false, truncated: false))
+        XCTAssertTrue(next.truncated)
         XCTAssertEqual(bounded.patches.reduce(0) { $0 + $1.vertices.count }, 6)
     }
     func testCombinesPatchIndicesAndAppliesSavedReferenceWithoutChangingRawEvidence() throws {

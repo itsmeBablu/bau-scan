@@ -18,6 +18,7 @@ enum ConflictResolver {
                 _ = try HouseImportCopy.write(from:temporary,to:destination,name:record.name+" "+suffix)
             } else {
                 var document = try JSONDecoder().decode(SceneEditDocument.self,from:Data(contentsOf:temporary))
+                document.originalScanID = document.evidenceID(in: folder.deletingLastPathComponent())
                 document.sourceID = UUID(); document.title = String(document.title.prefix(200))+" "+suffix
                 document.revision = nil; document.modifiedAt = nil
                 _ = try SceneEditStore.write(document,to:SceneEditStore.url(root:folder.deletingLastPathComponent(),source:document.source,id:document.sourceID))

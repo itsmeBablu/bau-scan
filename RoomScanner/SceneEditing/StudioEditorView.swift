@@ -24,7 +24,7 @@ struct StudioProjectView: View {
         }
         .task(id:storageRoot.path+seed.source.rawValue+seed.sourceID.uuidString) {
             loaded = nil; error = nil; photos = []; notes = []
-            let source = seed.source, id = seed.sourceID, house = seed.shell, root = storageRoot
+            let source = seed.source, id = seed.evidenceID(in: storageRoot), house = seed.shell, root = storageRoot
             let loadedPhotos = (try? await Task.detached { () throws -> [SurveyPhotoImage] in
                 if source == .technical {
                     let url = root.appendingPathComponent("TechnicalRooms").appendingPathComponent(id.uuidString).appendingPathExtension("technicalroom")
@@ -54,15 +54,16 @@ struct StudioProjectView: View {
                 let url = SceneEditStore.url(root: storageRoot,source: seed.source,id: seed.sourceID)
                 let document = try await Task.detached { () throws -> SceneEditDocument in
                     var value = try SceneEditStore.read(url,source: seed.source,id: seed.sourceID) ?? seed
+                    if value.originalScanID == nil, id != value.sourceID { value.originalScanID = id }
                     if value.source != .technical {
                         let location = StorageLocation(kind: .local,documentsURL: storageRoot)
                         if value.source == .house {
-                            let package = location.housesURL.appendingPathComponent(value.sourceID.uuidString).appendingPathExtension(FileLayout.housePackageExtension)
+                            let package = location.housesURL.appendingPathComponent(id.uuidString).appendingPathExtension(FileLayout.housePackageExtension)
                             let scans = (try? HousePackage.readStructure(from: package))?.rooms ?? []
                             value.recoverFloorRegions(scans:scans)
                             value.recoverObjectElevations(scans:scans)
                         } else if value.source == .room {
-                            let package = location.roomsURL.appendingPathComponent(value.sourceID.uuidString).appendingPathExtension(FileLayout.packageExtension)
+                            let package = location.roomsURL.appendingPathComponent(id.uuidString).appendingPathExtension(FileLayout.packageExtension)
                             let scans = (try? RoomPackage.readScan(from: package)).map { [$0] } ?? []
                             value.recoverFloorRegions(scans:scans)
                             value.recoverObjectElevations(scans:scans)
@@ -929,7 +930,7 @@ struct StudioEditorView: View {
     }
     private func restoreFromScan() {
         guard !busy else { return }; busy = true
-        let source = session.document.source,id = session.document.sourceID
+        let source = session.document.source,id = session.document.originalScanID ?? session.document.sourceID
         let root = storageURL.deletingLastPathComponent().deletingLastPathComponent()
         Task { @MainActor in
             defer { busy = false }

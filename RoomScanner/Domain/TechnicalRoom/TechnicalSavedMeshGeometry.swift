@@ -108,7 +108,8 @@ struct TechnicalMarkerSurface {
 
     func closest(to point: TechnicalPoint3) -> TechnicalPoint3? {
         let p = Self.vector(point)
-        var bestDistance = Double.infinity
+        // A missing observed surface must not pull a note across the room.
+        var bestDistance = 0.08 * 0.08
         var best: SIMD3<Double>?
         for chunk in chunks {
             let bound = simd_max(chunk.low, simd_min(chunk.high, p))

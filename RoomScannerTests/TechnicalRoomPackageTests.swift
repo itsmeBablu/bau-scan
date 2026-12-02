@@ -66,6 +66,22 @@ final class TechnicalRoomPackageTests: XCTestCase {
         return .init(manifest: .init(id: room.id, name: "Boiler room"), document: .init(room: room), alignment: alignment,
                      journal: journal, worldMapData: Data([1, 2, 3]), thumbnailPNG: Data([137, 80, 78, 71]))
     }
+    #if os(iOS)
+    @MainActor func testResumedDraftCheckpointsOriginalMeshBeforeReceivingNewAnchors() async throws {
+        var original = try package()
+        let previous = previewMesh()
+        XCTAssertTrue(original.journal.append(previous))
+        let coordinator = TechnicalRoomScanCoordinator()
+        let checkpoint = CapturePersistence(kind: .technical, projectID: nil, root: root)
+        coordinator.persistence = checkpoint
+        try coordinator.restoreSurvey(original)
+        await coordinator.flushAndWait()
+        let disk = try XCTUnwrap(checkpoint.store)
+        let recovered = try await TechnicalSessionDeltaWriter.recover(store: disk, id: checkpoint.id)
+        XCTAssertEqual(recovered.meshes.last?.patches, previous.patches)
+    }
+    #endif
+
     func testEditableSurveyIncludesCorrectedRoutesAndOriginalObservations() throws {
         var value = try package()
         let run = try XCTUnwrap(value.document.room.pipeRuns.first)

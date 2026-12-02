@@ -90,15 +90,23 @@ final class ProjectTransferTests:XCTestCase {
         XCTAssertTrue(UTType.dwalkProject.conforms(to:.package))
     }
     func testStudioDesignIncludesSourceAndCloudReferencesBecomeLocal() throws {
+        try checkDesignTransfer(conflict: false)
+        try checkDesignTransfer(conflict: true)
+    }
+    private func checkDesignTransfer(conflict: Bool) throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:root) }
         let source = root.appendingPathComponent("source"),recipient = root.appendingPathComponent("recipient")
         let (original,_,entries,url) = try fixture(source)
         let plan = try RoomPackage.readPlan(from:url)
-        let document = SceneEditDocument.seed(house:House(room:plan),source:.room,id:plan.id,scans:[])
-        let designURL = SceneEditStore.url(root:source,source:.room,id:plan.id)
+        var document = SceneEditDocument.seed(house:House(room:plan),source:.room,id:plan.id,scans:[])
+        if conflict {
+            document.originalScanID = plan.id
+            document.sourceID = UUID()
+        }
+        let designURL = SceneEditStore.url(root:source,source:.room,id:document.sourceID)
         let saved = try SceneEditStore.write(document,to:designURL)
-        let design = ProjectReference(kind:.designRoom,itemID:plan.id,library:"icloud")
+        let design = ProjectReference(kind:.designRoom,itemID:document.sourceID,library:"icloud")
         var project = original; project.references = [design]
         let index = ProjectIndex(projects:[project]); try ProjectIndexStore.write(index,root:source)
         let remote = ProjectReference(kind:.room,itemID:plan.id,library:"icloud")
@@ -111,7 +119,7 @@ final class ProjectTransferTests:XCTestCase {
         let received = try XCTUnwrap(ProjectIndexStore.read(root:recipient).projects.first)
         XCTAssertEqual(received.references.count,2)
         XCTAssertTrue(received.references.allSatisfy { $0.library == "local" })
-        XCTAssertEqual(try SceneEditStore.read(SceneEditStore.url(root:recipient,source:.room,id:plan.id),source:.room,id:plan.id),saved)
+        XCTAssertEqual(try SceneEditStore.read(SceneEditStore.url(root:recipient,source:.room,id:document.sourceID),source:.room,id:document.sourceID),saved)
     }
     func testInterruptedImportRollsBackMatchingAssetsAndCanBeRetried() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

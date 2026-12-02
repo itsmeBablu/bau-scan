@@ -79,6 +79,7 @@ enum StudioCameraFraming {
             guard let p = note.displayPosition else { continue }
             let node = iconNode(symbol:note.audioFileName == nil ? "mappin" : AnnotationPresentation.audioSymbol,name:"note:"+note.id.uuidString)
             let iconPoint = AnnotationPresentation.noteIconPosition(note,anchor:p)
+            node.simdScale = SIMD3(repeating: Float(note.markerScale))
             node.position = SCNVector3(iconPoint.x,iconPoint.y,iconPoint.z); noteRoot.addChildNode(node)
             if let stem = annotationLine(from:p,to:iconPoint) { noteRoot.addChildNode(stem) }
             if note.markerIconPosition == nil, note.audioFileName == nil,let camera = note.viewingCameraPosition,let ray = annotationLine(from:camera,to:p) { noteRoot.addChildNode(ray) }
@@ -87,7 +88,7 @@ enum StudioCameraFraming {
     }
     private func iconNode(symbol:String,name:String) -> SCNNode {
         let material = SCNMaterial(); material.lightingModel = .constant; material.isDoubleSided = true
-        material.readsFromDepthBuffer = false; material.writesToDepthBuffer = false
+        material.readsFromDepthBuffer = true; material.writesToDepthBuffer = false
         material.diffuse.contents = AnnotationIcon.image(symbol)
         let size = CGFloat(AnnotationPresentation.iconSize)
         let node = SCNNode(geometry:SCNPlane(width:size,height:size)); node.name = name

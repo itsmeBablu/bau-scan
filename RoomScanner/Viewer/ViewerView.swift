@@ -24,7 +24,8 @@ struct ViewerView: View {
     @State private var selectedNote:ARNote?
     @State private var noteRoot:URL?
     @State private var markerRoot = Entity()
-    @State private var photos: [ProjectPhotoAsset] = []
+    @State private var allPhotos: [ProjectPhotoAsset] = []
+    private var photos: [ProjectPhotoAsset] { ProjectPhotoAsset.visible(allPhotos, in: house, fullHouse: evidenceHouse) }
     @State private var selectedPhoto: ProjectPhotoAsset?
     @State private var photoError: String?
     @State private var pendingPhoto: ProjectPhotoAsset?
@@ -41,11 +42,36 @@ struct ViewerView: View {
     @State private var camera = PerspectiveCamera()
     @State private var planNavigation = ViewerPlanNavigation()
 
+    private var sceneNotes: [ARNote] {
+        let elevations = house.displayElevations
+        return ScanNoteRegistration.visible(notes, in: house).map { value in
+            var note = value
+            let elevation = state.mode == .twoD ? 0 : note.level.flatMap { elevations[$0] } ?? 0
+            note.displayPosition?.y += elevation
+            note.markerIconPosition?.y += elevation
+            note.displayCameraPosition?.y += elevation
+            return note
+        }
+    }
+
+    private func scenePhoto(_ photo: SurveyPhoto) -> SurveyPhoto {
+        var result = photo
+        if state.mode != .twoD, let id = photo.roomID,
+           let story = house.stories.first(where: { $0.rooms.contains(where: { $0.id == id || $0.sourceCaptureID == id }) }),
+           let elevation = house.displayElevations[story.index], elevation != 0 {
+            var pose = photo.viewingPose
+            guard pose.count == 16 else { return photo }
+            pose[13] += elevation
+            result.displayPose = pose
+        }
+        return result
+    }
+
     var body: some View {
         Group {
         #if os(iOS)
         if state.mode == .ar {
-            CameraARView(house:house,state:state,radiators:radiators,notes:ScanNoteRegistration.visible(notes, in: house).filter { $0.audioFileName == nil ? state.showPins : state.showNotes },photos:state.showPhotos ? photos.map(\.photo) : [],onNote:selectNote,onPhoto:selectPhoto)
+            CameraARView(house:house,state:state,radiators:radiators,notes:sceneNotes.filter { $0.audioFileName == nil ? state.showPins : state.showNotes },photos:state.showPhotos ? photos.map { scenePhoto($0.photo) } : [],onNote:selectNote,onPhoto:selectPhoto)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             virtualView
@@ -59,7 +85,7 @@ struct ViewerView: View {
         .onChange(of:state.showNotes) { _,value in defaultAudio = value }
         .onChange(of:state.showPins) { _,value in defaultPins = value; updateMarkers() }
         .task(id:photoPackageURL) {
-            notes = []; photos = []; selectedNote = nil; selectedPhoto = nil; pendingPhoto = nil
+            notes = []; allPhotos = []; selectedNote = nil; selectedPhoto = nil; pendingPhoto = nil
             noteError = nil; photoError = nil
             guard let url = photoPackageURL else { return }
             let house = evidenceHouse ?? house, root = ScanVoiceNoteLibrary.root
@@ -67,7 +93,7 @@ struct ViewerView: View {
             do {
                 let loaded = try await BackgroundWork.run { try SavedScanEvidence.load(packageURL:url,house:house,notesRoot:root) }
                 guard !Task.isCancelled else { return }
-                notes = loaded.notes; photos = loaded.photos
+                notes = loaded.notes; allPhotos = loaded.photos
                 noteError = loaded.noteFailure.map { AppLanguage.text("Could not open voice notes")+": "+$0 }
                 photoError = loaded.photoFailure
             } catch { if !Task.isCancelled { noteError = error.localizedDescription } }
@@ -250,11 +276,11 @@ struct ViewerView: View {
     private func updateMarkers() {
         markerRoot.children.removeAll()
         if state.showPhotos { for photo in photos.suffix(200) {
-            let marker = SurveyPhotoMarkers.entity(photo.photo)
+            let marker = SurveyPhotoMarkers.entity(scenePhoto(photo.photo))
             if selectedPhoto?.id == photo.id,let icon = marker.children.first { icon.scale = SIMD3(repeating:1.25) }
             markerRoot.addChild(marker)
         } }
-        for note in ScanNoteRegistration.visible(notes, in: house).suffix(256) where note.audioFileName == nil ? state.showPins : state.showNotes {
+        for note in sceneNotes.suffix(256) where note.audioFileName == nil ? state.showPins : state.showNotes {
             guard let p = note.viewingPosition else { continue }
             markerRoot.addChild(AnnotationIcon.noteEntity(note,position:p))
         }
@@ -271,7 +297,7 @@ struct ViewerView: View {
     }
 
     private func applyPhotoCamera(_ photo: ProjectPhotoAsset) {
-        let m = photo.photo.viewingPose
+        let m = scenePhoto(photo.photo).viewingPose
         guard m.count == 16 else { return }
         camera.transform = Transform(matrix:simd_float4x4(columns:(
             SIMD4(Float(m[0]),Float(m[1]),Float(m[2]),0),
@@ -297,8 +323,12 @@ struct ViewerView: View {
     /// Frames house (centered at origin): 3/4 view in 3D, top-down zenith in 2D.
     private func frameCamera() {
         let b = house.bounds
-        let radius = Float(max(b.width, b.height, 2))
-        let target = SIMD3<Float>(0, 0.5, 0)
+        let elevations = house.displayElevations
+        let height = state.mode == .twoD || house.stories.count < 2 ? 0 : house.stories.map { story in
+            (elevations[story.index] ?? 0) + (story.rooms.map { $0.ceilingHeight.upperBound }.max() ?? 0)
+        }.max() ?? 0
+        let radius = Float(max(b.width, b.height, height, 2))
+        let target = SIMD3<Float>(0, height > 0 ? Float(height / 2) : 0.5, 0)
         switch state.mode {
         case .twoD:
             let height = radius * 1.15 / planNavigation.zoom.float

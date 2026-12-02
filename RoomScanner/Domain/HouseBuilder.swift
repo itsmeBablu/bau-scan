@@ -40,7 +40,9 @@ struct HouseBuilder {
         }
         let indices = Set(plans.map(\.story)).sorted()
         let stories = indices.map { i in Story(index: i, rooms: plans.filter { $0.story == i }) }
-        return House(id: structure.id, name: name, stories: stories)
+        var house = House(id: structure.id, name: name, stories: stories)
+        house.recoverStoryElevations(from: structure.rooms)
+        return house
     }
     /// Preserve custom names/IDs only for the same physical region. Index-based
     /// IDs can refer to a different room after an older combined region splits.

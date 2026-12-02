@@ -32,6 +32,7 @@ struct ARNote: Codable, Equatable, Identifiable {
     var transcript: String? = nil
     // Derived when opening a saved scan. Never persisted as captured evidence.
     var markerIconPosition: TechnicalPoint3? = nil
+    var markerScale: Double = 1
 
     func applyingPresentation(from displayed: ARNote) -> ARNote {
         var result = self
@@ -40,6 +41,7 @@ struct ARNote: Codable, Equatable, Identifiable {
         result.displayPosition = displayed.displayPosition
         result.displayCameraPosition = displayed.displayCameraPosition
         result.markerIconPosition = displayed.markerIconPosition
+        result.markerScale = displayed.markerScale
         return result
     }
 

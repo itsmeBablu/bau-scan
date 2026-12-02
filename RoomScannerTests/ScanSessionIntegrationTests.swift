@@ -117,6 +117,22 @@ final class ScanSessionIntegrationTests:XCTestCase {
         XCTAssertEqual(restored.note.reference,reference); XCTAssertEqual(restored.note.roomID,room)
         XCTAssertEqual(restored.note.level,1); XCTAssertEqual(restored.pose,value.pose); XCTAssertEqual(restored.audio,value.audio)
     }
+    func testMeshMetadataOnlyChangeSurvivesCompaction() async throws {
+        let root = root(); defer { try? FileManager.default.removeItem(at: root) }
+        let disk = ScanSessionStore(root: root), session = try await disk.create(kind: .technical, projectID: nil)
+        let patch = TechnicalMeshSnapshot.Patch(anchorID: UUID(), vertices: [.init(x:0,y:0,z:0),.init(x:1,y:0,z:0),.init(x:0,y:1,z:0)], triangleIndices: [0,1,2])
+        let writer = TechnicalSessionDeltaWriter()
+        for partial in [false, true] {
+            let mesh = TechnicalMeshSnapshot(timestamp: 1, patches: [patch], alignmentVerified: true, truncated: partial)
+            _ = try await writer.append(snapshot: mesh, active: [patch.anchorID], journal: .init(), store: disk, id: session.id)
+        }
+        let journal = try await TechnicalSessionDeltaWriter.recover(store: disk, id: session.id)
+        let mesh = try XCTUnwrap(journal.meshes.last)
+        XCTAssertTrue(mesh.truncated)
+        XCTAssertTrue(mesh.alignmentVerified)
+        XCTAssertEqual(mesh.patches, [patch])
+    }
+
     func testJournalDeltaHandlesChangedTimestampOriginWithoutDuplicatingFrames() async throws {
         let root = root(); defer { try? FileManager.default.removeItem(at:root) }
         let disk = ScanSessionStore(root:root),session = try await disk.create(kind:.technical,projectID:nil)

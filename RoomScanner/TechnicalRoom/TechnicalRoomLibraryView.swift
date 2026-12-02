@@ -60,7 +60,9 @@ struct TechnicalRoomLibraryView: View {
             .listStyle(.plain)
             .searchable(text: $search,prompt: "Search technical surveys")
             .navigationTitle(embedded ? "Technik" : "Technical Rooms")
-            .navigationDestination(for: UUID.self) { id in TechnicalStoredRoomView(id: id, library: library) }
+            .navigationDestination(for: UUID.self) { id in TechnicalStoredRoomView(id: id, library: library, onResumeSaved: { savedID in
+                do { try library.reload(); path.append(savedID) } catch { self.error = error.localizedDescription }
+            }) }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { if !embedded { Button("Done") { dismiss() } } }
                 ToolbarItem(placement: .primaryAction) {
@@ -144,6 +146,7 @@ struct TechnicalStoredRoomView: View {
     @AppStorage("renovation.proDetails") private var proDetails = false
     let id: UUID
     let library: TechnicalRoomLibraryStore
+    var onResumeSaved: ((UUID) -> Void)? = nil
     @State private var package: TechnicalRoomPackage?
     @State private var error: String?
     @State private var busy = false
@@ -172,7 +175,7 @@ struct TechnicalStoredRoomView: View {
                         Text(proDetails ? "MEP review" : "Find objects").tag(Tab.recognition)
                     }
                     .pickerStyle(.segmented).labelsHidden().padding(.horizontal).padding(.vertical, 8)
-                    if tab == .scan { TechnicalSavedScanView(package: package,noteReference:ScanVoiceNoteLibrary.reference(itemID:id,kind:.technicalRoom,storageRoot:library.root.deletingLastPathComponent()),onPhotoLink: savePhotoLink) }
+                    if tab == .scan { TechnicalSavedScanView(package: package,noteReference:ScanVoiceNoteLibrary.reference(itemID:package.manifest.id,kind:.technicalRoom,storageRoot:library.root.deletingLastPathComponent()),onPhotoLink: savePhotoLink) }
                     else if tab == .details { editor }
                     else {
                         TechnicalMEPReviewView(package: Binding(get: { self.package ?? package },set: { self.package = $0 }),persist: saveRecognition)
@@ -218,8 +221,11 @@ struct TechnicalStoredRoomView: View {
                 }.labelStyle(.iconOnly).disabled(package == nil || busy)
             }
         }
-        .task {
-            do { package = try await library.read(id) } catch { self.error = error.localizedDescription }
+        .task(id: id) {
+            do {
+                let loaded = try await library.read(id)
+                if !Task.isCancelled { package = loaded }
+            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
         .studioPresentation(item: $studioDocument) { document in
             NavigationStack { StudioProjectView(seed: document,storageRoot: library.root.deletingLastPathComponent()) }
@@ -235,9 +241,15 @@ struct TechnicalStoredRoomView: View {
         #if os(iOS)
         .fullScreenCover(isPresented: $resuming) {
             if let current = package {
-                TechnicalRoomScanView(restoring: current) { _ in
-                    Task { @MainActor in
-                        do { package = try await library.read(id) } catch { self.error = error.localizedDescription }
+                TechnicalRoomScanView(restoring: current, libraryRoot: library.root) { savedID in
+                    if let onResumeSaved { onResumeSaved(savedID) }
+                    else {
+                        Task { @MainActor in
+                            do {
+                                try library.reload()
+                                package = try await library.read(savedID)
+                            } catch { self.error = error.localizedDescription }
+                        }
                     }
                 }
             }
@@ -341,7 +353,7 @@ struct TechnicalStoredRoomView: View {
             defer { busy = false }
             do {
                 try await library.save(value); package = value; note = ""; success = "Saved"
-                if exportAfter { exportDocument = try TechnicalPackageDocument(url: library.url(for: id)); exporting = true }
+                if exportAfter { exportDocument = try TechnicalPackageDocument(url: library.url(for: value.manifest.id)); exporting = true }
             } catch { self.error = error.localizedDescription }
         }
     }

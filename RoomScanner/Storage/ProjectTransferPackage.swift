@@ -19,7 +19,10 @@ enum ProjectTransferPackage {
         // A saved design also needs its source scan on the receiving device.
         for ref in project.references where ref.kind.rawValue.hasPrefix("design") {
             let kind:ProjectReference.Kind = ref.kind == .designHouse ? .house : ref.kind == .designRoom ? .room : .technicalRoom
-            let source = ProjectReference(kind:kind,itemID:ref.itemID,library:ref.library)
+            let designSource: SceneEditDocument.Source = kind == .house ? .house : kind == .room ? .room : .technical
+            guard let entry = entries.first(where: { $0.reference == ref }),
+                  let design = try SceneEditStore.read(entry.url, source: designSource, id: ref.itemID) else { throw CocoaError(.fileNoSuchFile) }
+            let source = ProjectReference(kind:kind,itemID:design.evidenceID(in: entry.root),library:ref.library)
             if !selected.projects[0].references.contains(source) { selected.projects[0].references.append(source) }
         }
         try selected.validate()

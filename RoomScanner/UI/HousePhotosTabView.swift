@@ -5,7 +5,9 @@ import ImageIO
 struct HousePhotosTabView: View {
     let house: House
     let packageURL: URL
-    @State private var photos: [ProjectPhotoAsset] = []
+    var evidenceHouse: House? = nil
+    @State private var allPhotos: [ProjectPhotoAsset] = []
+    private var photos: [ProjectPhotoAsset] { ProjectPhotoAsset.visible(allPhotos, in: house, fullHouse: evidenceHouse) }
     @State private var selectedPhoto: ProjectPhotoAsset?
     @State private var loading = true
     @State private var error: String?
@@ -28,8 +30,8 @@ struct HousePhotosTabView: View {
             }
         }
         .task(id: packageURL.absoluteString+"|"+String(retry)) {
-            loading = true; error = nil; photos = []; selectedPhoto = nil
-            let root = packageURL, house = house
+            loading = true; error = nil; allPhotos = []; selectedPhoto = nil
+            let root = packageURL, house = evidenceHouse ?? house
             do {
                 let loaded = try await BackgroundWork.run {
                     guard let id = UUID(uuidString: root.deletingPathExtension().lastPathComponent) else { throw CocoaError(.fileReadCorruptFile) }
@@ -38,11 +40,11 @@ struct HousePhotosTabView: View {
                     return try ProjectPhotoAsset.list(from: root, house: house, reference: reference)
                 }
                 guard !Task.isCancelled else { return }
-                photos = loaded
+                allPhotos = loaded
             } catch {
                 guard !Task.isCancelled else { return }
                 self.error = error.localizedDescription
-                photos = []
+                allPhotos = []
             }
             loading = false
         }

@@ -56,6 +56,15 @@ struct PlanSceneBuilder {
     func makeScene(for house: House) -> Entity {
         let root = Entity()
         root.name = Names.root
+        if house.stories.count > 1 {
+            let elevations = house.displayElevations
+            for story in house.stories {
+                let level = makeScene(for: House(id: house.id, name: house.name, stories: [story]))
+                level.position.y = options.flattenWalls ? 0 : Float(elevations[story.index] ?? 0)
+                root.addChild(level)
+            }
+            return root
+        }
         let graph = HouseWallGraph(house: house)
         let resolvedWalls = Entity()
         resolvedWalls.name = Names.walls

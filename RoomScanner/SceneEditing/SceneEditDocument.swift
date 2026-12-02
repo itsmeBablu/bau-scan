@@ -184,6 +184,19 @@ struct SceneEditDocument: Codable,Equatable,Identifiable {
     var source: Source
     var sourceID: UUID
     var id: UUID { sourceID }
+    // A conflict copy has its own document ID but shares the captured evidence.
+    var originalScanID: UUID? = nil
+
+    func evidenceID(in root: URL) -> UUID {
+        if let originalScanID { return originalScanID }
+        // Older conflict copies kept the original identity in their immutable shell.
+        let kind: ProjectReference.Kind = source == .house ? .house : source == .room ? .room : .technicalRoom
+        let ownPath = ProjectPayload.path(.init(kind: kind, itemID: sourceID, library: "local"))
+        if FileManager.default.fileExists(atPath: root.appendingPathComponent(ownPath).path) { return sourceID }
+        let legacyID = source == .house ? shell.id : shell.allRooms.first?.id ?? sourceID
+        let legacyPath = ProjectPayload.path(.init(kind: kind, itemID: legacyID, library: "local"))
+        return FileManager.default.fileExists(atPath: root.appendingPathComponent(legacyPath).path) ? legacyID : sourceID
+    }
     var title: String
     var revision: Int? = nil
     var modifiedAt: Date? = nil
@@ -601,8 +614,11 @@ struct SceneEditDocument: Codable,Equatable,Identifiable {
     }
     var dirty: Bool { document != saved }
     func restoreFromScan(_ seed:SceneEditDocument) throws {
-        guard seed.source == document.source,seed.sourceID == document.sourceID else { throw SceneEditDocument.Failure.wrongSource }
+        guard seed.source == document.source,
+              seed.sourceID == (document.originalScanID ?? document.sourceID) else { throw SceneEditDocument.Failure.wrongSource }
         var restored = seed
+        restored.sourceID = document.sourceID
+        restored.originalScanID = document.originalScanID
         restored.revision = document.revision; restored.modifiedAt = document.modifiedAt
         restored.title = document.title
         try change { $0 = restored }
@@ -687,6 +703,7 @@ enum SceneEditStore {
     @discardableResult static func duplicate(_ document:SceneEditDocument,sourceID:UUID,root:URL) throws -> SceneEditDocument {
         guard sourceID != document.sourceID else { throw SceneEditDocument.Failure.wrongSource }
         var copy = document
+        copy.originalScanID = nil // The explicit Duplicate action also duplicates the source scan.
         copy.sourceID = sourceID; copy.revision = nil; copy.modifiedAt = nil
         return try write(copy,to:url(root:root,source:copy.source,id:sourceID))
     }
@@ -712,7 +729,9 @@ enum SceneEditStore {
                 }
             }
             if (latest?.revision ?? 0) != (document.revision ?? 0) || latest?.modifiedAt != document.modifiedAt {
-                var copy = document; copy.sourceID = UUID(); copy.revision = nil; copy.modifiedAt = nil
+                var copy = document
+                copy.originalScanID = document.evidenceID(in: file.deletingLastPathComponent().deletingLastPathComponent())
+                copy.sourceID = UUID(); copy.revision = nil; copy.modifiedAt = nil
                 copy.title = String(document.title.prefix(200))+" "+AppLanguage.text("cloud.conflictSuffix")
                 let destination = Self.url(root:file.deletingLastPathComponent().deletingLastPathComponent(),source:copy.source,id:copy.sourceID)
                 try encoder.encode(copy).write(to:destination,options:.atomic)

@@ -143,6 +143,36 @@ struct House: Codable, Equatable, Identifiable {
 
     var allRooms: [FloorPlan] { stories.flatMap(\.rooms) }
 
+    /// Viewer coordinates use the lowest displayed floor as zero. Older plans
+    /// without capture elevations stack by the preceding room heights.
+    var displayElevations: [Int: Double] {
+        let ordered = stories.sorted { $0.index < $1.index }
+        var result: [Int: Double] = [:]
+        var next = 0.0
+        var datum: Double?
+        for story in ordered {
+            var elevation = next
+            if let measured = story.floorElevation, measured.isFinite {
+                if datum == nil { datum = measured - next }
+                elevation = measured - (datum ?? measured)
+            }
+            result[story.index] = elevation
+            next = elevation + max(0.1, story.rooms.map { $0.ceilingHeight.upperBound }.max() ?? 0)
+        }
+        return result
+    }
+
+    mutating func recoverStoryElevations(from scans: [ScanInput]) {
+        let byID = Dictionary(grouping: scans, by: \.id)
+        for i in stories.indices where stories[i].floorElevation == nil {
+            let ids = Set(stories[i].rooms.map { $0.sourceCaptureID ?? $0.id })
+            let inputs = ids.compactMap { byID[$0]?.first }
+            let floors = inputs.filter { !$0.floors.isEmpty || !$0.walls.isEmpty }
+                .map { StoryDetector.floorHeight(of: $0) }.filter(\.isFinite).sorted()
+            if !floors.isEmpty { stories[i].floorElevation = floors[floors.count / 2] }
+        }
+    }
+
     /// Bounding box of all rooms in house coordinates (transforms applied).
     var bounds: Rect2D {
         var pts: [Point2D] = []
@@ -157,4 +187,5 @@ struct House: Codable, Equatable, Identifiable {
 struct Story: Codable, Equatable {
     var index: Int
     var rooms: [FloorPlan]
+    var floorElevation: Double? = nil
 }

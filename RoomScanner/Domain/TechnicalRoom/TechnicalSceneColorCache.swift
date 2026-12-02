@@ -34,6 +34,7 @@ struct TechnicalSceneColorCache {
 struct TechnicalSceneMeshCache {
     private var patches: [UUID: TechnicalMeshSnapshot.Patch] = [:]
     private var order: [UUID] = []
+    private var lostGeometry = false
     private let maximumVertices: Int
     init(maximumVertices: Int = 250_000) { self.maximumVertices = maximumVertices }
     mutating func merge(_ snapshot: TechnicalMeshSnapshot) -> TechnicalMeshSnapshot {
@@ -42,17 +43,17 @@ struct TechnicalSceneMeshCache {
             patches[patch.anchorID] = patch
         }
         var count = 0
-        var truncated = snapshot.truncated
+        lostGeometry = lostGeometry || snapshot.truncated
         // Prefer recently observed geometry under memory pressure.
         var retained: [TechnicalMeshSnapshot.Patch] = []
         for id in order.reversed() {
             guard let patch = patches[id] else { continue }
             if count + patch.vertices.count <= maximumVertices {
                 retained.append(patch); count += patch.vertices.count
-            } else { patches.removeValue(forKey: id); truncated = true }
+            } else { patches.removeValue(forKey: id); lostGeometry = true }
         }
         order.removeAll { patches[$0] == nil }
         return .init(timestamp: snapshot.timestamp, patches: retained.reversed(),
-                     alignmentVerified: snapshot.alignmentVerified, truncated: truncated)
+                     alignmentVerified: snapshot.alignmentVerified, truncated: lostGeometry)
     }
 }

@@ -66,6 +66,8 @@ struct AnnotationTarget:Component {}
         let iconPoint = AnnotationPresentation.noteIconPosition(note,anchor:p,camera:camera)
         let localIcon = TechnicalPoint3(x:iconPoint.x-p.x,y:iconPoint.y-p.y,z:iconPoint.z-p.z)
         let icon = entity(symbol:note.audioFileName == nil ? "mappin" : AnnotationPresentation.audioSymbol,name:name ?? "scan-note:"+note.id.uuidString)
+        icon.components.remove(ModelSortGroupComponent.self)
+        icon.scale = SIMD3(repeating: Float(note.markerScale))
         icon.position = SIMD3(Float(localIcon.x),Float(localIcon.y),Float(localIcon.z)); root.addChild(icon)
         if let stem = line(from:.init(x:0,y:0,z:0),to:localIcon) { stem.name = "pin-label-leader"; root.addChild(stem) }
         if note.markerIconPosition == nil, note.audioFileName == nil,let c = camera ?? note.viewingCameraPosition,let beam = line(from:.init(x:c.x-p.x,y:c.y-p.y,z:c.z-p.z),to:.init(x:0,y:0,z:0)) { beam.name = "capture-to-pin"; root.addChild(beam) }

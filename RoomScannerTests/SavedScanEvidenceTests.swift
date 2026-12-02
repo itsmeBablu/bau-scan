@@ -2,6 +2,18 @@ import XCTest
 @testable import RoomScanner
 
 final class SavedScanEvidenceTests: XCTestCase {
+    func testStorySelectionFiltersPhotoMarkersAndKeepsUnassignedInFullGallery() throws {
+        let house = try HouseBuilder().build(from: SyntheticRooms.twoStoryHouse(), name: "House")
+        let upstairs = house.stories[1]
+        let roomIDs: [UUID?] = [house.allRooms[0].id, upstairs.rooms[0].id, nil]
+        let assets = roomIDs.map { id in
+            ProjectPhotoAsset(reference: .init(kind: .house, itemID: house.id, library: "local"),
+                photo: .init(id: UUID(), roomID: id, number: 1, pose: SyntheticWorkload.pose, timestamp: 0),
+                roomName: "", root: FileManager.default.temporaryDirectory, relativePath: "")
+        }
+        XCTAssertEqual(ProjectPhotoAsset.visible(assets, in: House(name: "", stories: [upstairs]), fullHouse: house), [assets[1]])
+        XCTAssertEqual(ProjectPhotoAsset.visible(assets, in: house, fullHouse: house), assets)
+    }
     func testBadNoteCatalogueDoesNotHideLazyPhotoMetadata() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:root) }

@@ -68,11 +68,12 @@ struct TechnicalRoomScanView: View {
     @State private var frozenCheckpointAccepted = false
     private let workspace: RenovationWorkspace?
     let voiceProjectID: UUID?
+    private let libraryRoot: URL?
     let onSaved: (UUID) -> Void
     private let previousManifest: TechnicalRoomManifest?
     private let previousRecognition: TechnicalMEPReview
 
-    init(restoring package: TechnicalRoomPackage? = nil, voiceProjectID: UUID? = nil, workspace: RenovationWorkspace? = nil, preparedPersistence: CapturePersistence? = nil, onSaved: @escaping (UUID) -> Void) {
+    init(restoring package: TechnicalRoomPackage? = nil, voiceProjectID: UUID? = nil, workspace: RenovationWorkspace? = nil, preparedPersistence: CapturePersistence? = nil, libraryRoot: URL? = nil, onSaved: @escaping (UUID) -> Void) {
         let scanner = TechnicalRoomScanCoordinator()
         if let package {
             do { try scanner.restoreSurvey(package) }
@@ -103,6 +104,7 @@ struct TechnicalRoomScanView: View {
         previousRecognition = package?.recognition ?? .init()
         self.workspace = workspace
         self.voiceProjectID = voiceProjectID
+        self.libraryRoot = libraryRoot
         self.onSaved = onSaved
     }
 
@@ -602,15 +604,13 @@ struct TechnicalRoomScanView: View {
                 await persistence.state(.finalizing)
                 var finalPackage = package
                 if let store = persistence.store {
-                    var compacted = try await TechnicalSessionDeltaWriter.recover(store:store,id:persistence.id)
-                    for depth in package.journal.depths { guard compacted.append(depth) else { throw CocoaError(.fileWriteOutOfSpace) } }
-                    finalPackage.journal = compacted
+                    finalPackage.journal = try await TechnicalSessionDeltaWriter.recover(store:store,id:persistence.id,depths:package.journal.depths)
                 }
                 let snapshots = finalPackage.journal.meshes
                 finalPackage.meshPreviewPNG = try await BackgroundWork.run {
                     TechnicalSavedMeshGeometry.latest(in:snapshots).flatMap { TechnicalMeshPreviewRenderer.png($0) }
                 }
-                try await TechnicalRoomLibraryStore().save(finalPackage)
+                try await TechnicalRoomLibraryStore(root: libraryRoot).save(finalPackage)
                 try await persistence.registerOrganization(for:.init(kind:.technicalRoom,itemID:package.manifest.id,library:"local"),catalogueRoot:workspace?.notesRoot ?? StorageLocation.local().documentsURL)
                 await persistence.complete()
                 saving = false; onSaved(package.manifest.id); dismiss()
@@ -662,7 +662,7 @@ final class TechnicalCameraHost: UIViewController {
             meshOverlay.children.removeAll(); displayed = [:]; displayedNodes = [:]; return
         }
         let filtered = showCeiling ? snapshot : snapshot.hidingCeilings()
-        let ids = Set(filtered.patches.map(\.anchorID))
+        let ids = Set(filtered.patches.filter { !$0.triangleIndices.isEmpty }.map(\.anchorID))
         for id in Array(displayed.keys) where !ids.contains(id) {
             displayedNodes.removeValue(forKey:id)?.removeFromParent(); displayed.removeValue(forKey:id)
         }

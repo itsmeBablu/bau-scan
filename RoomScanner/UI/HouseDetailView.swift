@@ -3,7 +3,7 @@ import ImageIO
 
 /// House detail view: story picker, 2D Plan / 3D Viewer / Measurements tabs,
 /// export (⌘E), renamable title.
-/// ('All stories' overlays stories in 3D).
+/// The 3D viewer stacks the selected stories.
 struct HouseDetailView: View {
     @Environment(RoomStore.self) private var store
     let record: HouseRecord
@@ -18,6 +18,7 @@ struct HouseDetailView: View {
     @State private var showingRadiators = false
     @State private var showingStudio = false
     @State private var showingVoiceNotes = false
+    @State private var radiatorError: String?
     @State private var radiators: [HouseRadiator] = []
     @State private var newName = ""
     @State private var roomToRename: FloorPlan?
@@ -104,6 +105,10 @@ struct HouseDetailView: View {
 
     @ViewBuilder private func content(_ house: House) -> some View {
         VStack(spacing: 0) {
+            if let radiatorError {
+                Label(radiatorError, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+            }
             if observedRecovery?.applied == true {
                 Text("Includes recovered capture observations").font(.caption).foregroundStyle(.secondary).padding(.vertical,4)
             }
@@ -144,7 +149,7 @@ struct HouseDetailView: View {
                 newRoomName = room.name; roomToRename = room
             })
             case .photos:
-                HousePhotosTabView(house: shown(house), packageURL: store.packageURL(for: currentRecord))
+                HousePhotosTabView(house: shown(house), packageURL: store.packageURL(for: currentRecord), evidenceHouse: house)
             }
         }
         #if os(macOS)
@@ -189,10 +194,20 @@ struct HouseDetailView: View {
     }
     private func load() {
         do {
-            let h = try store.house(for: currentRecord)
+            var h = try store.house(for: currentRecord)
+            if h.stories.count > 1, h.stories.contains(where: { $0.floorElevation == nil }),
+               let structure = try? HousePackage.readStructure(from: store.packageURL(for: currentRecord)) {
+                h.recoverStoryElevations(from: structure.rooms)
+            }
             house = h
             observedRecovery = try HouseCaptureObservationStore.read(in:store.packageURL(for:currentRecord))
-            radiators = (try? HousePackage.readRadiators(from: store.packageURL(for: currentRecord)))?.radiators ?? []
+            do {
+                radiators = try HousePackage.readRadiators(from: store.packageURL(for: currentRecord))?.radiators ?? []
+                radiatorError = nil
+            } catch {
+                radiators = []
+                radiatorError = AppLanguage.text("Radiator survey") + " · " + error.localizedDescription
+            }
             // Start a multi-level plan on one physical floor. Explicit All selection
             // remains available and survives subsequent reloads/renames.
             if !selectedInitialStory {

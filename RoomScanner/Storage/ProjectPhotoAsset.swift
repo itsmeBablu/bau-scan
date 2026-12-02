@@ -10,6 +10,18 @@ struct ProjectPhotoAsset: Identifiable, Equatable {
     var id: String { reference.id+":"+photo.id.uuidString }
     var url: URL { root.appendingPathComponent(relativePath) }
     var title: String { roomName+" · "+String(photo.number) }
+    static func visible(_ assets: [Self], in house: House, fullHouse: House?) -> [Self] {
+        guard let fullHouse, Set(house.stories.map(\.index)) != Set(fullHouse.stories.map(\.index)) else { return assets }
+        let visible = Set(house.allRooms.map(\.id))
+        let bySource = Dictionary(grouping: fullHouse.allRooms) { $0.sourceCaptureID ?? $0.id }
+        return assets.filter { asset in
+            guard let id = asset.photo.roomID else { return false }
+            if visible.contains(id) { return true }
+            guard let regions = bySource[id] else { return false }
+            return regions.allSatisfy { visible.contains($0.id) }
+        }
+    }
+
     func image() throws -> SurveyPhotoImage {
         try RoomPackage.coordinatedRead(at:root) { source in
             try Task.checkCancellation()

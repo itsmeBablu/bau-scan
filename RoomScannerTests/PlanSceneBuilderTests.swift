@@ -66,6 +66,20 @@ final class PlanSceneBuilderTests: XCTestCase {
         XCTAssertEqual(floor.position.x,5,accuracy: 0.001)
         XCTAssertEqual(floor.position.z,-8,accuracy: 0.001)
     }
+    func testAllStoriesStackAndSingleFloorUsesLocalZero() throws {
+        let full = try HouseBuilder().build(from: SyntheticRooms.twoStoryHouse(), name: "House")
+        let scene = PlanSceneBuilder().makeScene(for: full)
+        XCTAssertEqual(scene.children.count, 2)
+        let lower = full.stories[0], upper = full.stories[1]
+        let rise = try XCTUnwrap(upper.floorElevation) - XCTUnwrap(lower.floorElevation)
+        XCTAssertGreaterThan(rise, 2.5)
+        XCTAssertEqual(Double(scene.children[1].position.y), rise, accuracy: 1e-5)
+        XCTAssertEqual(House(name: "Upstairs", stories: [upper]).displayElevations[upper.index], 0)
+        var legacy = full
+        for i in legacy.stories.indices { legacy.stories[i].floorElevation = nil }
+        XCTAssertEqual(legacy.displayElevations[upper.index], lower.rooms.map { $0.ceilingHeight.upperBound }.max())
+    }
+
     func testSceneHierarchy() {
         let house = House(room: plan())
         let root = PlanSceneBuilder().makeScene(for: house)

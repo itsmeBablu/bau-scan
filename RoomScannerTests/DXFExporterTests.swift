@@ -16,6 +16,18 @@ final class DXFExporterTests: XCTestCase {
         return out
     }
 
+    func testSofaAndChairDetailsReachTheCADObjectsLayer() throws {
+        var room = house.allRooms[0]
+        var seat = try XCTUnwrap(room.objects.first)
+        for category in ["sofa", "chair"] {
+            seat.category = category
+            seat.angle = .pi / 4
+            room.objects = [seat]
+            let text = DXFExporter(locale: Locale(identifier: "en_US")).dxf(for: House(room: room))
+            XCTAssertEqual(text.components(separatedBy: "0\nLINE\n8\nOBJECTS\n").count - 1, PlanFurnitureSymbol(seat).detail.count)
+        }
+    }
+
     func testStructureR12() throws {
         let dxf = DXFExporter(locale:Locale(identifier:"en_US")).dxf(for: house)
         let p = try pairs(dxf)

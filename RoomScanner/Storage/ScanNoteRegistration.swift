@@ -32,6 +32,7 @@ enum ScanNoteRegistration {
             note.displayPosition = nil
             note.displayCameraPosition = nil
             note.markerIconPosition = nil
+            note.markerScale = 1
             let identified = frames.filter { frame in
                 guard let id = original.roomID else { return false }
                 return frame.room.id == id || frame.room.sourceCaptureID == id
@@ -71,8 +72,9 @@ enum ScanNoteRegistration {
             note.displayPosition = anchor
             let offset = original.audioFileName == nil ? 0.12 : 0.28
             let top = frame.room.ceilingHeight.upperBound
-            let radius = min(Double(AnnotationPresentation.iconSize) / 2, top / 2)
-            note.markerIconPosition = .init(x: anchor.x, y: min(top - radius, max(radius, anchor.y + offset)), z: anchor.z)
+            let marker = fittedMarker(anchor: anchor, polygon: frame.polygon, ceiling: top, offset: offset)
+            note.markerIconPosition = marker.point
+            note.markerScale = marker.scale
             if let camera = original.displayCameraPosition ?? original.cameraPosition.flatMap(frame.display) {
                 note.displayCameraPosition = contained(camera, in: frame.room)
             }
@@ -80,6 +82,50 @@ enum ScanNoteRegistration {
             note.roomID = frame.room.id
             return note
         }
+    }
+
+    /// Fit the entire rotating billboard, keeping the stem on the captured surface.
+    static func fittedMarker(anchor: TechnicalPoint3, polygon: [Point2D], ceiling: Double, offset: Double) -> (point: TechnicalPoint3, scale: Double) {
+        let start = Point2D(x: anchor.x, y: -anchor.z)
+        let edges = polygon.indices.map { Segment2D(start: polygon[$0], end: polygon[($0 + 1) % polygon.count]) }
+        let radius = Double(AnnotationPresentation.iconSize) / sqrt(2)
+        // Leave the displayed wall face clear of the icon at ordinary boundaries.
+        let preferred = radius + FloorPlan.defaultWallThickness / 2
+        func clearance(_ p: Point2D) -> Double {
+            guard Polygon2D.contains(polygon, p) else { return 0 }
+            return edges.map { $0.distance(to: p) }.min() ?? 0
+        }
+        var center = start, best = clearance(start)
+        if best < preferred {
+            // Search locally, stopping each ray at the first polygon boundary.
+            for index in 0..<24 {
+                let angle = Double(index) * .pi / 12
+                let direction = Point2D(x: cos(angle), y: sin(angle))
+                var reach = preferred * 2
+                for edge in edges {
+                    let side = edge.end - edge.start, delta = edge.start - start
+                    let denominator = direction.x * side.y - direction.y * side.x
+                    guard abs(denominator) > 1e-10 else { continue }
+                    let along = (delta.x * side.y - delta.y * side.x) / denominator
+                    let across = (delta.x * direction.y - delta.y * direction.x) / denominator
+                    if along > 1e-9, (0...1).contains(across) { reach = min(reach, along) }
+                }
+                for step in 1...8 {
+                    let p = start + direction * (reach * Double(step) / 8)
+                    let space = clearance(p)
+                    guard space > 0 else { break }
+                    if min(space, preferred) > min(best, preferred) ||
+                        (space >= preferred && p.distance(to: start) < center.distance(to: start)) {
+                        center = p
+                        best = space
+                    }
+                    if space >= preferred { break }
+                }
+            }
+        }
+        let fit = min(radius, best, ceiling / 2)
+        let y = min(ceiling - fit, max(fit, anchor.y + offset))
+        return (.init(x: center.x, y: y, z: -center.y), fit / radius)
     }
 
     /// Refine the hit against its identified face after RoomPlan finishes the scan.
