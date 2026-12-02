@@ -258,7 +258,7 @@ struct Plan2DView: View {
         r.options.dimensionColor = drawingInk
         r.options.dimensionLineColor = drawingInk.copy(alpha:0.55) ?? drawingInk
         r.options.textColor = drawingInk
-        r.options.windowColor = drawingInk
+        // Keep the renderer's distinct glazing colour; wall ink/hatches stop at the opening.
         r.options.mode = .fill
         return r.image(house, pageSize: size, pixelScale: displayScale * 2)
     }

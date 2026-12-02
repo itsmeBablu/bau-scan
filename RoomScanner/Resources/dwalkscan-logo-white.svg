@@ -3,6 +3,7 @@
   <!-- Light Mode Background: Pure White (#ffffff) -->
   <rect width="1024" height="1024" fill="#ffffff"/>
 
+  <g transform="translate(85.333333333333 68.666666666667) scale(0.833333333333)">
   <!-- Back House (Largest): #fbbf24 + 8px #ffffff Border -->
   <g id="face-back-h3">
     <path d="M 512.00,40.00 L 984.00,394.00 L 984.00,1024.00 L 40.00,1024.00 L 40.00,394.00 Z" fill="#fbbf24"/>
@@ -19,5 +20,6 @@
   <g id="face-front-h1">
     <path d="M 512.00,325.00 L 756.00,508.00 L 756.00,1024.00 L 268.00,1024.00 L 268.00,508.00 Z" fill="#fff7d6"/>
     <path d="M 268.00,1024.00 L 268.00,508.00 L 512.00,325.00 L 756.00,508.00 L 756.00,1024.00" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10"/>
+  </g>
   </g>
 </svg>

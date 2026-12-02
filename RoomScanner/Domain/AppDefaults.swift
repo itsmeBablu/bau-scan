@@ -7,7 +7,7 @@ enum AppDefaults {
             "ui.projects.layout":"list",
             "ui.houseLibrary.layout":isPhone ? "fullWidth" : "grid",
             "ui.technicalLibrary.layout":isPhone ? "fullWidth" : "grid",
-            "ui.studioLibrary.layout":isPhone ? "fullWidth" : "grid",
+            "ui.studioLibrary.layout":"grid",
             "ui.appearance":"system", AppLanguage.preferenceKey:"system",
             "measurementUnit":"m", "measurementDecimalPlaces":2
         ])

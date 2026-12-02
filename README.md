@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="RoomScanner/Resources/dwalkscan-logo-white.svg" width="128" height="128" alt="dWalkScan logo" />
+  <img src="RoomScanner/Resources/Assets.xcassets/AppIcon.appiconset/ios-1024.png" width="128" height="128" alt="dWalkScan app icon with padded artwork" />
 </p>
 
 <h1 align="center">dWalkScan (bau-scan)</h1>
@@ -21,7 +21,7 @@
 
 **dWalkScan** transforms your LiDAR-equipped iPhone into a professional-grade building survey, CAD/BIM modeling, and renovation management workstation.
 
-Capture single rooms, entire multi-story buildings, or complex mechanical plant rooms (**Technik**) in one continuous walkthrough. Instantly produce **architecturally dimensioned 2D floor plans (DIN standard)**, high-fidelity **3D meshes**, and detailed **BIM models**. Edit and reconfigure your spaces in the real-time **Studio 3D Editor**, compute **opening-aware material takeoffs**, and export directly to **Autodesk Revit**, **IFC**, **CAD (DXF / SVG)**, and **client PDF deliverable packages**.
+Capture single rooms, entire multi-story buildings, or complex mechanical plant rooms (**Technik**) in one continuous walkthrough. Produce **dimensioned 2D floor plans**, **3D meshes**, and **BIM models**. Edit and reconfigure your spaces in the real-time **Studio 3D Editor**, compute **opening-aware material takeoffs**, and export **IFC for Autodesk Revit**, **CAD (DXF / SVG)**, and **client PDF deliverable packages**. Scan-derived geometry and measurements need validation before engineering use; no DIN compliance is claimed.
 
 The universal companion **Mac application** shares the exact same Swift core codebase, enabling seamless multi-device collaboration through **iCloud Drive** or local offline storage.
 
@@ -34,7 +34,7 @@ The universal companion **Mac application** shares the exact same Swift core cod
 │                                         dWalkScan Architecture                                         │
 ├───────────────────────────────┬───────────────────────────────┬────────────────────────────────────────┤
 │     1. LiDAR Field Capture    │       2. Studio 3D Editor     │          3. Deliverables & BIM         │
-│  • Single Rooms & Multi-Story │  • Real-time 3D Spatial Layout│  • Autodesk Revit (.rvt / IFC) Export  │
+│  • Single Rooms & Multi-Story │  • Real-time 3D Spatial Layout│  • IFC Export for Autodesk Revit       │
 │  • Technik MEP Plant Rooms    │  • Office & Home Collections  │  • Multi-Level Separated DXF / SVG     │
 │  • Continuous Walkthrough     │  • Automatic 32" Monitor Rule │  • Client PDF Reports & Photo Gallery  │
 │  • Spatial 3D Survey Photos   │  • Grid Snap & Cutaway Walls  │  • Net Wall & Floor Material Takeoffs  │

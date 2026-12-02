@@ -19,16 +19,20 @@ struct TechnicalSessionState: Codable {
 /// Hashes and serializes only changed anchor geometry. One commit record covers
 /// a whole flush, so an interruption cannot publish half of a mesh delta.
 actor TechnicalSessionDeltaWriter {
+    private(set) var lastEncodedAnchorCount = 0
     private var hashes: [UUID:Data] = [:]
     private var lastTruncated: Bool?
     private var lastAlignment: Bool?
     private var frameKeys: Set<Data> = []
     private var eventKeys: Set<String> = []
     func append(snapshot:TechnicalMeshSnapshot,active:Set<UUID>,journal:TechnicalCaptureJournal,
-                store:ScanSessionStore,id:UUID) async throws -> Int {
+                store:ScanSessionStore,id:UUID,candidates:Set<UUID>? = nil) async throws -> Int {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         var next = hashes,changed:[TechnicalMeshSnapshot.Patch] = []
+        lastEncodedAnchorCount = 0
         for patch in snapshot.patches where active.contains(patch.anchorID) {
+            if let candidates,!candidates.contains(patch.anchorID),hashes[patch.anchorID] != nil { continue }
+            lastEncodedAnchorCount += 1
             let bytes = try encoder.encode(patch),hash = Data(SHA256.hash(data:bytes))
             if hashes[patch.anchorID] != hash { changed.append(patch); next[patch.anchorID] = hash }
         }

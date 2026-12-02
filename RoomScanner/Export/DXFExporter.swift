@@ -33,7 +33,7 @@ struct DXFExporter {
     func dxf(for house: House) -> String {
         var e = Entities(fmt:fmt,locale:locale)
         let graph = HouseWallGraph(house: house)
-        for solid in ResolvedWallGeometry.solids(house: house, graph: graph) where solid.bottom == 0 {
+        for solid in ResolvedWallGeometry.solids(house: house, graph: graph,planCut:true) where solid.bottom == 0 {
             e.polyline(solid.footprint, layer: .walls)
         }
         let hiddenDoors = PlanRenderer.duplicateDoorIndices(in:house.allRooms)
@@ -70,11 +70,10 @@ struct DXFExporter {
                     let a2 = atan2(leafEnd.y - hinge.y, leafEnd.x - hinge.x) + t.rotation
                     e.arc(center: t.apply(hinge), radius: o.width, from: a1, to: a2, layer: .doors)
                 case .window:
-                    let n = seg.leftNormal * (graph.hostThickness(roomID: room.id, openingID: o.id) * 0.3)
-                    e.line(t.apply(seg.start + n), t.apply(seg.end + n), layer: .windows)
-                    e.line(t.apply(seg.start - n), t.apply(seg.end - n), layer: .windows)
-                    e.line(t.apply(seg.start + n), t.apply(seg.start - n), layer: .windows)
-                    e.line(t.apply(seg.end + n), t.apply(seg.end - n), layer: .windows)
+                    let symbol = PlanWindowSymbol(segment:seg,wallThickness:graph.hostThickness(roomID:room.id,openingID:o.id))
+                    e.polyline(symbol.frame.map(t.apply),layer:.windows)
+                    for jamb in symbol.jambs { e.polyline(jamb.map(t.apply),layer:.windows) }
+                    for glass in symbol.glazing { e.line(t.apply(glass.start),t.apply(glass.end),layer:.windows) }
                     let parText = MeasurementFormat.parapetHeight(o.sillHeight, unit: unit, locale: locale)
                     e.text(parText, at: t.apply(seg.midpoint + inward * 0.16), angle: ang, height: textHeight * 0.7, layer: .windows)
                 case .opening:

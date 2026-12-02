@@ -9,9 +9,10 @@ final class AppDefaultsTests:XCTestCase {
             defer { defaults.removePersistentDomain(forName:name) }
             AppDefaults.register(in:defaults,isPhone:phone)
             XCTAssertEqual(defaults.string(forKey:"ui.projects.layout"),"list")
-            for key in ["ui.houseLibrary.layout","ui.technicalLibrary.layout","ui.studioLibrary.layout"] {
+            for key in ["ui.houseLibrary.layout","ui.technicalLibrary.layout"] {
                 XCTAssertEqual(defaults.string(forKey:key),phone ? "fullWidth" : "grid")
             }
+            XCTAssertEqual(defaults.string(forKey:"ui.studioLibrary.layout"),"grid")
             XCTAssertEqual(defaults.string(forKey:"ui.appearance"),"system")
             XCTAssertEqual(defaults.string(forKey:AppLanguage.preferenceKey),"system")
             XCTAssertEqual(defaults.string(forKey:"measurementUnit"),"m")

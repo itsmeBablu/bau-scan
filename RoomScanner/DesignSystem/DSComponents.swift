@@ -356,7 +356,7 @@ struct DSFloorNumberBadge:View {
     var body:some View {
         Text(verbatim:String(level))
             .font(DS.Typography.caption.weight(.semibold)).monospacedDigit()
-            .foregroundStyle(DS.ColorToken.brandInk.color)
+            .foregroundStyle(DS.ColorToken.accent.color)
             .padding(.horizontal,DS.Spacing.s).padding(.vertical,DS.Spacing.xs)
             .background(DS.ColorToken.brandSubtle.color,in:Capsule())
             .overlay(Capsule().strokeBorder(DS.ColorToken.separator.color,lineWidth:DS.Stroke.separator))

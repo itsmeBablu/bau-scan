@@ -17,9 +17,10 @@ enum StudioCameraFraming {
     var darkAppearance = false { didSet { if oldValue != darkAppearance { applySceneBackground() } } }
     private func applySceneBackground() {
         let night = previous?.source != .technical && previous?.lighting == .night
-        let grey:CGFloat = darkAppearance ? 0.055 : visualStyle == .paper ? 0.82 : night ? 0.09 : 0.87
+        let lineStyle = visualStyle == .wireframe || visualStyle == .hiddenLine
+        let grey:CGFloat = darkAppearance ? 0.055 : lineStyle ? 0.98 : visualStyle == .paper ? 0.82 : night ? 0.09 : 0.87
         view?.scene?.background.contents = platformColor(CGColor(gray:grey,alpha:1))
-        if visualStyle == .wireframe {
+        if lineStyle {
             view?.scene?.rootNode.enumerateChildNodes { node,_ in
                 if node.name?.hasPrefix("style:") == true {
                     node.geometry?.materials.forEach { $0.diffuse.contents = platformColor(CGColor(gray:darkAppearance ? 0.8 : 0.22,alpha:1)) }

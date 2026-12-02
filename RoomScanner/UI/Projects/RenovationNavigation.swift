@@ -13,6 +13,7 @@ struct RenovationNavigation: View {
     @State private var openProjectID: UUID?
     @State private var savedReference: ProjectReference?
     @State private var openingSavedScan = false
+    @State private var initialLoading = true
     @State private var settings = false
     @State private var scanRequest:ProjectScanRequest?
     @State private var pendingCapture: PreparedProjectCapture?
@@ -47,6 +48,7 @@ struct RenovationNavigation: View {
         .task(id:refreshToken) {
             let target = receivedProjectID; receivedProjectID = nil
             await workspace.reloadAndWait(location:store.location)
+            initialLoading = false
             if let target,workspace.project(target) != nil { openProjectID = target }
             guide = !onboarded && target == nil
         }
@@ -107,7 +109,8 @@ struct RenovationNavigation: View {
             Button("OK") { workspace.error = nil }
         } message: { Text(workspace.error ?? "") }
         .overlay {
-            if openingSavedScan || workspace.loading { DWalkLoadingView(title:"Opening scan…") }
+            if initialLoading { DWalkStartupView() }
+            else if openingSavedScan || workspace.loading { DWalkLoadingView(title:"Opening scan…") }
         }
         .environment(workspace)
     }
@@ -202,7 +205,7 @@ struct RenovationNavigation: View {
                 if !project.isUnsorted {
                     Button("Rename",systemImage:"pencil") { renamingProject = project }
                 }
-                Button("Delete project data…",systemImage:"trash",role:.destructive) { privacyProject = project }
+                Button("Move project to Bin",systemImage:"trash",role:.destructive) { privacyProject = project }
             }
     }
     private var onboarding: some View {
@@ -547,6 +550,18 @@ struct ProjectChatWorkspace: View {
                             Button("Share entire project",systemImage:"square.and.arrow.up") { sharingProject = project }
                         }
                     }
+                    if index == 3 {
+                        ToolbarItem(placement:.topBarTrailing) {
+                            Menu {
+                                Picker("Layout",selection:$studioLayout) {
+                                    Label("Grid",systemImage:"square.grid.2x2").tag("grid")
+                                    Label("List",systemImage:"list.bullet").tag("list")
+                                    Label("Full width",systemImage:"rectangle").tag("fullWidth")
+                                }
+                            } label: { Image(systemName:studioLayout == "grid" ? "square.grid.2x2" : studioLayout == "list" ? "list.bullet" : "rectangle") }
+                            .accessibilityLabel("View options")
+                        }
+                    }
                 }
                 .navigationDestination(for: ProjectReference.self) { reference in
                     if let entry = workspace.destination(reference) { RenovationItemDestination(entry: entry) }
@@ -555,9 +570,27 @@ struct ProjectChatWorkspace: View {
         }
     }
     private func cards(_ values: [ProjectLibraryEntry], studio: Bool = false) -> some View {
-        LazyVGrid(columns: studioLayout == "fullWidth" || studioLayout == "list" ? [GridItem(.flexible())] : DS.libraryColumns(compact:sizeClass == .compact,textSize:textSize),spacing:DS.Spacing.l) {
-            ForEach(values) { ProjectEntryRow(entry: $0, openAsDesign: studio, card: true).dsLibraryButton() }
+        let columns = studioLayout != "grid" || textSize.isAccessibilitySize ? [GridItem(.flexible())] :
+            UIDevice.current.userInterfaceIdiom == .phone ? [GridItem(.flexible()),GridItem(.flexible())] : DS.libraryColumns(compact:sizeClass == .compact,textSize:textSize)
+        return LazyVGrid(columns:columns,spacing:DS.Spacing.l) {
+            ForEach(values) { entry in
+                VStack(alignment:.leading,spacing:DS.Spacing.s) {
+                    if let organization = workspace.organization(for:entry.reference) ?? workspace.organization(for:sourceReference(entry.reference)) {
+                        HStack {
+                            if let level = organization.level {
+                                DSFloorNumberBadge(level:level)
+                                Text(workspace.floorName(level,projectID:projectID,locale:AppLanguage.locale)).font(.caption).foregroundStyle(.secondary)
+                            } else { Text(organization.levelName(locale:AppLanguage.locale)).font(.caption).foregroundStyle(.secondary) }
+                        }
+                    }
+                    ProjectEntryRow(entry:entry,openAsDesign:studio,card:studioLayout != "list").dsLibraryButton()
+                }
+            }
         }
+    }
+    private func sourceReference(_ reference:ProjectReference) -> ProjectReference {
+        let kind:ProjectReference.Kind = reference.kind == .designHouse ? .house : reference.kind == .designRoom ? .room : reference.kind == .designTechnical ? .technicalRoom : reference.kind
+        return .init(kind:kind,itemID:reference.itemID,library:reference.library)
     }
     private func scanCards(mode: ScanMode) -> some View {
         ProjectScanLibraryView(projectID:projectID,technical:mode == .technicalRoom,onScan:{ onCapture(mode) })

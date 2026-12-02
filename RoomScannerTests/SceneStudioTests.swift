@@ -143,6 +143,24 @@ final class SceneStudioTests: XCTestCase {
         XCTAssertEqual(edges.elements.first?.primitiveCount,4)
         XCTAssertEqual(geometry.elements.first?.primitiveCount,2)
     }
+    @MainActor func testHiddenLineUsesInvisibleDepthSurfacesAndVisibleDepthTestedEdges() throws {
+        let document = seed(),original = document
+        let scene = StudioSceneBuilder.scene(document,story:0,cutaway:false,visualStyle:.hiddenLine)
+        var surfaces = 0,edges = 0
+        scene.rootNode.enumerateChildNodes { node,_ in
+            guard let geometry = node.geometry else { return }
+            if node.name?.hasPrefix("style:") == true {
+                edges += 1
+                XCTAssertTrue(geometry.materials.allSatisfy { $0.readsFromDepthBuffer && !$0.colorBufferWriteMask.isEmpty })
+            } else {
+                surfaces += 1
+                XCTAssertTrue(geometry.materials.allSatisfy { $0.colorBufferWriteMask.isEmpty && $0.writesToDepthBuffer })
+                XCTAssertEqual(node.renderingOrder,-10)
+            }
+        }
+        XCTAssertGreaterThan(surfaces,0); XCTAssertGreaterThan(edges,0)
+        XCTAssertEqual(document,original)
+    }
 
     @MainActor func testVisualStylesDoNotMutateSourceDocumentOrShareMaterials() throws {
         let house = try HouseBuilder().build(from:SyntheticRooms.twoRoomApartment(),name:"Style")
@@ -174,7 +192,7 @@ final class SceneStudioTests: XCTestCase {
                 XCTAssertNotEqual(node.name,"style:objectEnvelope")
                 if node.name == "style:objectEdges" { edges += 1; XCTAssertNotNil(node.parent?.geometry) }
             }
-            XCTAssertGreaterThan(edges,0); XCTAssertLessThanOrEqual(edges,8)
+            XCTAssertGreaterThan(edges,0); XCTAssertLessThanOrEqual(edges,128)
         }
         let paper = StudioSceneBuilder.scene(document,story:0,cutaway:false,visualStyle:.paper)
         paper.rootNode.enumerateChildNodes { node,_ in

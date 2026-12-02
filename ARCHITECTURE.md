@@ -1,5 +1,14 @@
 # Architecture — dWalkScan (miroir français)
 
+## Ajustements locaux — 2 décembre 2026
+
+PlanWindowSymbol et les solides `planCut` séparent les fenêtres 2D des hachures ;
+les allèges et linteaux 3D restent inchangés. Les indicateurs de couverture et de
+cohérence de profondeur Technik sont temporaires et Foundation-only. Les deltas
+d'ancrages, sauvegardes d'annotations regroupées et archives de carte hors UI
+visent la fluidité sans modifier la capture House ni les formats natifs. Voir
+`docs/CAPTURE_REFINEMENTS_2026-12-02.md`. Builds Apple et validation appareil en attente.
+
 ## Transfert de projet et corbeille — 1 décembre 2026
 
 Transfert AirDrop approuvé via un paquet indépendant `.dwalkproject` : paquets

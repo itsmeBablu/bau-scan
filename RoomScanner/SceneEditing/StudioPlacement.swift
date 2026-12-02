@@ -105,6 +105,27 @@ enum StudioPlacement {
         if axis == .z { result.position.x = item.position.x; result.position.y = item.position.y }
         return result
     }
+    /// Procedural furniture fronts use local +Z, backs local -Z. Explicit design
+    /// action only: captured yaw, dimensions and existing saved designs are untouched.
+    static func facingRoom(_ item:SceneEditObject,in document:SceneEditDocument) -> SceneEditObject {
+        guard item.axis == nil else { return item } // Keep pipe/equipment orientation bases.
+        let center = Point2D(x:item.position.x,y:-item.position.z)
+        let candidates = document.architecturalShell.allRooms.filter {
+            $0.story == item.story && Polygon2D.contains($0.floorPolygon.map($0.transform.apply),center)
+        }
+        guard let room = candidates.first else { return item }
+        let walls = room.walls.filter { document.includesElement($0.id) }.map {
+            Segment2D(start:room.transform.apply($0.segment.start),end:room.transform.apply($0.segment.end))
+        }
+        guard let wall = walls.min(by:{ $0.distance(to:center) < $1.distance(to:center) }) else { return item }
+        // Use the room polygon to choose the normal, independent of edge winding.
+        let target = center.distance(to:wall.closestPoint(to:center)) > 0.001 ? center : room.transform.apply(Polygon2D.interiorPoint(room.floorPolygon))
+        var normal = wall.leftNormal
+        if (target-wall.midpoint).x*normal.x+(target-wall.midpoint).y*normal.y < 0 { normal = normal * -1 }
+        var result = item
+        result.yaw = atan2(normal.x,-normal.y)
+        return result
+    }
     static func floorPolygons(_ document: SceneEditDocument,story: Int) -> [[Point2D]] {
         document.architecturalShell.allRooms.filter { $0.story == story }.flatMap { room -> [[Point2D]] in
             let regions = document.floorRegions?.filter { $0.roomID == room.id }.map(\.polygon) ?? []

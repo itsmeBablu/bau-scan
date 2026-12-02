@@ -23,6 +23,7 @@ struct TechnicalRoomScanView: View {
     @State private var viewport: ARView?
     @State private var pins = CapturePins()
     @State private var showMesh = true
+    @State private var showCoverage = true
     @State private var showRoomSurfaces = true
     @State private var showAudio = true
     @AppStorage("technical.showCeiling") private var showCeiling = false
@@ -111,7 +112,7 @@ struct TechnicalRoomScanView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                TechnicalCaptureCamera(scanner: scanner, viewport: $viewport,showMesh: showMesh,showCeiling: showCeiling,showRoomSurfaces:showRoomSurfaces)
+                TechnicalCaptureCamera(scanner: scanner, viewport: $viewport,showMesh: showMesh,showCeiling: showCeiling,showRoomSurfaces:showRoomSurfaces,showCoverage:showCoverage)
                     .overlay { Image(systemName: "plus").font(.title).foregroundStyle(DS.ColorToken.onAccent.color).shadow(color: .black,radius: 1).allowsHitTesting(false) }
                     .overlay {
                         if let selectedPoints, let viewport, scanner.state.canAnnotate, let reference = scanner.referenceFrame {
@@ -149,6 +150,16 @@ struct TechnicalRoomScanView: View {
                     }.scrollIndicators(.hidden).fixedSize(horizontal: false,vertical: true)
                         .dsMaterial(in:Capsule()) }
                     if persistence.failure != nil { ScanSaveStatus(persistence:persistence) }
+                    if showMesh && showCoverage {
+                        VStack(spacing:DS.Spacing.xs) {
+                            HStack(spacing:DS.Spacing.m) {
+                                Label("Observed",systemImage:"checkmark.circle").foregroundStyle(DS.ColorToken.success.color)
+                                Label("Partial",systemImage:"circle.lefthalf.filled").foregroundStyle(DS.ColorToken.warning.color)
+                                Label("Weak",systemImage:"exclamationmark.circle").foregroundStyle(DS.ColorToken.error.color)
+                            }
+                            Text("Coverage guidance, not accuracy. Unseen areas are unknown.")
+                        }.font(.caption2).padding(DS.Spacing.s).dsMaterial(in:Capsule())
+                    }
                     HStack(spacing: 12) {
                         if showAudio { VoiceNoteHUD(reference:.init(kind:.technicalRoom,itemID:persistence.id,library:"local"),
                             persistence:persistence,workspace:workspace,projectID:voiceProjectID,
@@ -159,6 +170,7 @@ struct TechnicalRoomScanView: View {
                         Menu {
                             Button("Survey tools") { showingControls.toggle() }
                             Toggle("Show captured mesh",isOn:$showMesh)
+                            Toggle("Coverage colours",isOn:$showCoverage)
                             Toggle("Room surfaces",isOn:$showRoomSurfaces)
                             Toggle("Ceiling",isOn:$showCeiling)
                             Toggle("Photos",isOn:photoVisibility)
@@ -601,6 +613,7 @@ struct TechnicalRoomScanView: View {
         Task { @MainActor in
             do {
                 await scanner.flushAndWait()
+                try scanner.requireSuccessfulCheckpoints()
                 await persistence.state(.finalizing)
                 var finalPackage = package
                 if let store = persistence.store {
@@ -625,6 +638,7 @@ private struct TechnicalCaptureCamera: UIViewControllerRepresentable {
     let showMesh: Bool
     let showCeiling: Bool
     let showRoomSurfaces: Bool
+    let showCoverage:Bool
 
     func makeUIViewController(context: Context) -> TechnicalCameraHost {
         let host = TechnicalCameraHost(scanner: scanner)
@@ -634,7 +648,7 @@ private struct TechnicalCaptureCamera: UIViewControllerRepresentable {
     }
     func updateUIViewController(_ controller: TechnicalCameraHost, context: Context) { updateMesh(controller) }
     private func updateMesh(_ controller: TechnicalCameraHost) {
-        controller.displayMesh(scanner.liveMeshSnapshot,visible: showMesh,showCeiling: showCeiling,showSurfaces:showRoomSurfaces)
+        controller.displayMesh(scanner.liveMeshSnapshot,visible: showMesh,showCeiling: showCeiling,showSurfaces:showRoomSurfaces,showCoverage:showCoverage)
     }
     static func dismantleUIViewController(_ controller: TechnicalCameraHost, coordinator: ()) {
         // The scan screen's onDisappear/Finish owns shutdown. Recycling this
@@ -652,37 +666,44 @@ final class TechnicalCameraHost: UIViewController {
     private var surfacesVisible = true
     private var displayed: [UUID:TechnicalMeshSnapshot.Patch] = [:]
     private var displayedNodes: [UUID:ModelEntity] = [:]
-    func displayMesh(_ incoming: TechnicalMeshSnapshot?,visible: Bool,showCeiling: Bool,showSurfaces:Bool) {
+    private var displayedMaterials:[UUID:[UInt32]] = [:]
+    private var coverageVisible = true
+    private var normalTracking = false
+    private lazy var wireMaterials:[UnlitMaterial] = [DS.ColorToken.error,.warning,.success,.info].map { token in
+        var material = UnlitMaterial(color:UIColor(token.color))
+        material.triangleFillMode = .lines; material.faceCulling = .none
+        material.blending = .transparent(opacity:.init(floatLiteral:0.65)); material.writesDepth = false
+        return material
+    }
+    func displayMesh(_ incoming: TechnicalMeshSnapshot?,visible: Bool,showCeiling: Bool,showSurfaces:Bool,showCoverage:Bool) {
         let snapshot = showSurfaces ? incoming : incoming?.hidingRoomSurfaces()
-        guard meshTimestamp != snapshot?.timestamp || meshVisible != visible || ceilingVisible != showCeiling || surfacesVisible != showSurfaces else { return }
+        guard meshTimestamp != snapshot?.timestamp || meshVisible != visible || ceilingVisible != showCeiling || surfacesVisible != showSurfaces || coverageVisible != showCoverage || normalTracking != scanner.state.trackingNormal else { return }
+        coverageVisible = showCoverage; normalTracking = scanner.state.trackingNormal
         let changedCeiling = ceilingVisible != showCeiling || surfacesVisible != showSurfaces
         surfacesVisible = showSurfaces
         meshTimestamp = snapshot?.timestamp; meshVisible = visible; ceilingVisible = showCeiling
         guard visible,let snapshot else {
-            meshOverlay.children.removeAll(); displayed = [:]; displayedNodes = [:]; return
+            meshOverlay.children.removeAll(); displayed = [:]; displayedNodes = [:]; displayedMaterials = [:]; return
         }
         let filtered = showCeiling ? snapshot : snapshot.hidingCeilings()
         let ids = Set(filtered.patches.filter { !$0.triangleIndices.isEmpty }.map(\.anchorID))
         for id in Array(displayed.keys) where !ids.contains(id) {
             displayedNodes.removeValue(forKey:id)?.removeFromParent(); displayed.removeValue(forKey:id)
+            displayedMaterials.removeValue(forKey:id)
         }
         for patch in filtered.patches {
-        if !changedCeiling,displayed[patch.anchorID] == patch { continue }
-        displayedNodes.removeValue(forKey:patch.anchorID)?.removeFromParent()
-        guard let geometry = try? TechnicalSavedMeshGeometry(snapshot:.init(timestamp:snapshot.timestamp,patches:[patch],alignmentVerified:false,truncated:false),reference:nil) else {
-            displayed.removeValue(forKey:patch.anchorID); continue
-        }
+        guard !patch.vertices.isEmpty,!patch.triangleIndices.isEmpty,patch.triangleIndices.count.isMultiple(of:3),patch.vertices.allSatisfy(TechnicalPointEditing.valid),patch.triangleIndices.allSatisfy({ Int($0) < patch.vertices.count }) else { continue }
+        let materials = showCoverage ? scanner.meshCoverage.faceMaterials(vertices:patch.vertices,indices:patch.triangleIndices,trackingNormal:normalTracking) : Array(repeating:UInt32(3),count:patch.triangleIndices.count/3)
+        if !changedCeiling,displayed[patch.anchorID] == patch,displayedMaterials[patch.anchorID] == materials { continue }
         var descriptor = MeshDescriptor(name: "Live equipment mesh")
-        descriptor.positions = MeshBuffers.Positions(geometry.vertices.map { SIMD3(Float($0.x),Float($0.y),Float($0.z)) })
-        descriptor.primitives = .triangles(geometry.triangleIndices)
+        descriptor.positions = MeshBuffers.Positions(patch.vertices.map { SIMD3(Float($0.x),Float($0.y),Float($0.z)) })
+        descriptor.primitives = .triangles(patch.triangleIndices)
+        descriptor.materials = .perFace(materials)
         guard let mesh = try? MeshResource.generate(from: [descriptor]) else { continue }
-        var material = UnlitMaterial(color: UIColor.systemCyan)
-        material.triangleFillMode = .lines; material.faceCulling = .none
-        material.blending = .transparent(opacity: .init(floatLiteral: 0.65))
-        material.writesDepth = false
-        let node = ModelEntity(mesh:mesh,materials:[material])
+        let node = ModelEntity(mesh:mesh,materials:wireMaterials)
+        displayedNodes.removeValue(forKey:patch.anchorID)?.removeFromParent()
         meshOverlay.addChild(node)
-        displayed[patch.anchorID] = patch; displayedNodes[patch.anchorID] = node
+        displayed[patch.anchorID] = patch; displayedNodes[patch.anchorID] = node; displayedMaterials[patch.anchorID] = materials
         }
     }
     init(scanner: TechnicalRoomScanCoordinator) {

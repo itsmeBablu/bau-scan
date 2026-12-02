@@ -16,34 +16,73 @@ final class TechnicalRoomScanCoordinator: NSObject, @preconcurrency ARSessionDel
     private let deltaWriter = TechnicalSessionDeltaWriter()
     private var persistenceTask: Task<Void,Never>?
     private var lastPersistence = -Double.infinity
-    private var persistencePolicy = ScanCheckpointPolicy()
+    // Technik-only cadence: small deltas, never a full package per sensor point.
+    private var persistencePolicy:ScanCheckpointPolicy = {
+        var policy = ScanCheckpointPolicy()
+        policy.interval = 3; policy.geometryGrowth = 1; policy.encodedGrowth = 256*1024; policy.minimumSpacing = 1
+        return policy
+    }()
+    private var pendingMeshChanges:[UUID:Double] = [:]
+    @ObservationIgnored private var dirtyAnchors:[UUID:Int] = [:]
+    @ObservationIgnored private var dirtyRevision = 0
+    private var lastMapRequest = -Double.infinity
+    private var mapInFlight = false
+    private var annotationTask:Task<Void,Never>?
+    private var annotationRevision = 0
+    private var meshCheckpointFailure:String?
+    private var annotationCheckpointFailure:String?
     private var persistableSnapshot: TechnicalMeshSnapshot?
-    var persistedDocument: TechnicalAnnotationDocument?
+    var persistedDocument: TechnicalAnnotationDocument? { didSet { queueAnnotationCheckpoint() } }
+    private func queueAnnotationCheckpoint() {
+        annotationRevision &+= 1
+        guard annotationTask == nil,persistence != nil,persistedDocument != nil else { return }
+        annotationTask = Task { @MainActor [weak self] in
+            defer { self?.annotationTask = nil }
+            while let self {
+                // Coalesce dragging/rapid edits instead of writing every UI event.
+                try? await Task.sleep(for:.milliseconds(300))
+                let revision = self.annotationRevision
+                guard let document = self.persistedDocument,let persistence = self.persistence else { return }
+                do {
+                    try await persistence.write(TechnicalSessionState(document:document,alignment:self.alignment),key:"technical-state")
+                    self.annotationCheckpointFailure = nil
+                } catch { self.annotationCheckpointFailure = error.localizedDescription; return }
+                if revision == self.annotationRevision { return }
+            }
+        }
+    }
     func flushIncremental(force:Bool = false) {
+        if force { queueAnnotationCheckpoint() }
         guard persistenceTask == nil,let persistence,let snapshot = persistableSnapshot else { return }
         let sample = ScanCheckpointPolicy.Sample(time:snapshot.timestamp,geometry:snapshot.patches.count,
             bytes:snapshot.patches.reduce(0) { $0+$1.vertices.count*24+$1.triangleIndices.count*4 })
         guard persistencePolicy.shouldSave(sample,trigger:force ? .background : .update) else { return }
-        saveRecoveryMap(allowUnverified:true)
+        if force || snapshot.timestamp-lastMapRequest >= 30 {
+            lastMapRequest = snapshot.timestamp; saveRecoveryMap(allowUnverified:true)
+        }
         let observedIDs = Set(session.currentFrame?.anchors.compactMap { ($0 as? ARMeshAnchor)?.identifier } ?? [])
         let retained = Set(snapshot.patches.map(\.anchorID))
         let activeIDs = observedIDs.isEmpty ? retained : retained.intersection(observedIDs.union(restoredAnchorIDs))
-        let journal = journal,alignment = alignment,document = persistedDocument
+        let journal = journal,changes = pendingMeshChanges
         persistenceTask = Task { @MainActor [weak self] in
             defer { self?.persistenceTask = nil }
             do {
                 try await persistence.prepare()
                 guard let store = persistence.store else { throw CocoaError(.fileWriteUnknown) }
                 let start = Date()
-                let bytes = try await self?.deltaWriter.append(snapshot:snapshot,active:activeIDs,journal:journal,store:store,id:persistence.id) ?? 0
-                if let document { try await persistence.write(TechnicalSessionState(document:document,alignment:alignment),key:"technical-state") }
+                let bytes = try await self?.deltaWriter.append(snapshot:snapshot,active:activeIDs,journal:journal,store:store,id:persistence.id,candidates:Set(changes.keys)) ?? 0
+                for (id,time) in changes where self?.pendingMeshChanges[id] == time { self?.pendingMeshChanges.removeValue(forKey:id) }
                 self?.lastPersistence = snapshot.timestamp
+                self?.meshCheckpointFailure = nil
                 self?.persistencePolicy.committed(sample)
                 persistence.recordSaved(bytes:bytes,milliseconds:Date().timeIntervalSince(start)*1000)
-            } catch { persistence.recordFailure(error) }
+            } catch { self?.meshCheckpointFailure = error.localizedDescription; persistence.recordFailure(error) }
         }
     }
-    func flushAndWait() async { await persistenceTask?.value; flushIncremental(force:true); await persistenceTask?.value }
+    func flushAndWait() async { await meshTask?.value; await persistenceTask?.value; flushIncremental(force:true); await persistenceTask?.value; await annotationTask?.value }
+    func requireSuccessfulCheckpoints() throws {
+        if let message = meshCheckpointFailure ?? annotationCheckpointFailure { throw AppError.storageFailed(message) }
+    }
 
     // Renderer lifetime follows the survey, not SwiftUI's representable host.
     // Recreated hosts must not display an idle ARView beside the active session.
@@ -61,18 +100,20 @@ final class TechnicalRoomScanCoordinator: NSObject, @preconcurrency ARSessionDel
     }
     private(set) var state = TechnicalCaptureState()
     private(set) var errorMessage: String?
-    private(set) var frameCount = 0
+    @ObservationIgnored private(set) var frameCount = 0
     private(set) var meshAnchorCount = 0
-    private(set) var lastTimestamp: TimeInterval?
+    @ObservationIgnored private(set) var lastTimestamp: TimeInterval?
     private(set) var alignment = TechnicalAlignmentSurvey()
     var referenceFrame: TechnicalTransform? { alignment.referenceFrame }
     private(set) var fps = 0.0
+    @ObservationIgnored private var sampledFPS = 0.0
     private(set) var recoveryAvailable = false
     private(set) var recovering = false
     private(set) var worldMapData: Data?
     private(set) var frameHistory = TechnicalFrameHistory()
     private(set) var meshSnapshot: TechnicalMeshSnapshot?
     private(set) var liveMeshSnapshot: TechnicalMeshSnapshot?
+    @ObservationIgnored private(set) var meshCoverage = TechnicalMeshCoverage()
     private var lastLiveMeshTimestamp = -Double.infinity
     private var meshTask: Task<Void,Never>?
     private var copyingSnapshot = false
@@ -288,6 +329,7 @@ final class TechnicalRoomScanCoordinator: NSObject, @preconcurrency ARSessionDel
         }
         meshSnapshot = snapshot
         persistableSnapshot = snapshot
+        for patch in snapshot.patches { pendingMeshChanges[patch.anchorID] = snapshot.timestamp }
         errorMessage = nil
         return true
     }
@@ -365,15 +407,19 @@ final class TechnicalRoomScanCoordinator: NSObject, @preconcurrency ARSessionDel
     }
 
     func saveRecoveryMap(allowUnverified:Bool = false) {
-        guard active, (allowUnverified || state.canAnnotate) else { return }
+        guard active,!mapInFlight,(allowUnverified || state.canAnnotate) else { return }
+        mapInFlight = true
         let requestGeneration = generation
         session.getCurrentWorldMap { [weak self] map, error in
             Task { @MainActor in
-                guard let self, self.active, self.generation == requestGeneration else { return }
+                guard let self else { return }
+                defer { self.mapInFlight = false }
+                guard self.active,self.generation == requestGeneration else { return }
                 guard allowUnverified || self.state.canAnnotate else { self.errorMessage = "Alignment changed while saving the map. Verify the checkpoint and save again."; return }
                 guard let map else { self.errorMessage = error?.localizedDescription ?? "World map unavailable"; return }
                 do {
-                    let data = try NSKeyedArchiver.archivedData(withRootObject: map, requiringSecureCoding: true)
+                    let data = try await Task.detached(priority:.utility) { try NSKeyedArchiver.archivedData(withRootObject:map,requiringSecureCoding:true) }.value
+                    guard self.active,self.generation == requestGeneration else { return }
                     guard data.count <= 64 * 1_048_576 else { self.errorMessage = "Recovery map exceeds the 64 MiB retention limit."; return }
                     self.worldMapData = data
                     if let persistence = self.persistence { Task { try? await persistence.write(data,key:"world-map") } }
@@ -415,8 +461,18 @@ final class TechnicalRoomScanCoordinator: NSObject, @preconcurrency ARSessionDel
         guard state.canAnnotate, let referenceFrame,
               let query = viewport.makeRaycastQuery(from: point, allowing: .estimatedPlane, alignment: .any),
               let result = session.raycast(query).first,
-              let camera = session.currentFrame?.camera else { return nil }
+              let frame = session.currentFrame else { return nil }
+        let camera = frame.camera
         let p = result.worldTransform.columns.3
+        guard viewport.bounds.width > 0,viewport.bounds.height > 0 else { return nil }
+        let orientation = viewport.window?.windowScene?.interfaceOrientation ?? .portrait
+        let imagePoint = CGPoint(x:point.x/viewport.bounds.width,y:point.y/viewport.bounds.height)
+            .applying(frame.displayTransform(for:orientation,viewportSize:viewport.bounds.size).inverted())
+        let agreement = TechnicalRoomFrameProcessor.depthAgreement(frame:frame,imagePoint:imagePoint,world:p)
+        guard agreement != .inconsistent else {
+            errorMessage = "Unstable surface depth. Move closer and select the surface again."
+            return nil
+        }
         var n = SIMD3<Float>(result.worldTransform.columns.1.x, result.worldTransform.columns.1.y, result.worldTransform.columns.1.z)
         let cameraPosition = camera.transform.columns.3
         let towardCamera = SIMD3<Float>(cameraPosition.x - p.x, cameraPosition.y - p.y, cameraPosition.z - p.z)
@@ -425,7 +481,7 @@ final class TechnicalRoomScanCoordinator: NSObject, @preconcurrency ARSessionDel
         var rotation = referenceFrame
         rotation.translation = .init(x: 0, y: 0, z: 0)
         let normal = TechnicalReferenceFrame.apply(rotation, to: .init(x: Double(n.x), y: Double(n.y), z: Double(n.z)))
-        return TechnicalSurfaceHit(position: .init(value: position, unit: "m", source: .measured, method: "estimatedPlaneOrMeshRaycast", accuracyMm: nil),
+        return TechnicalSurfaceHit(position: .init(value: position, unit: "m", source: agreement == .supported ? .measured : .estimated, method: agreement == .supported ? "meshRaycastDepthChecked-deviceValidationPending" : "estimatedPlaneOrMeshRaycast-depthUnverified", accuracyMm: nil),
             normal: .init(value: normal, unit: "unitless", source: .estimated, method: "raycastSurfaceNormalTowardCamera", accuracyMm: nil))
     }
 
@@ -466,7 +522,7 @@ final class TechnicalRoomScanCoordinator: NSObject, @preconcurrency ARSessionDel
         record(.started, recoveryMap == nil ? "New AR capture" : "AR recovery capture")
         // Ignore frames queued before this run/recovery request.
         minimumFrameTimestamp = session.currentFrame?.timestamp ?? -Double.infinity
-        if recoveryMap != nil { session.run(configuration, options: [.resetTracking, .removeExistingAnchors]) }
+        if recoveryMap != nil { meshCoverage = TechnicalMeshCoverage(); session.run(configuration, options: [.resetTracking, .removeExistingAnchors]) }
         else { session.run(configuration) }
     }
 
@@ -528,6 +584,7 @@ final class TechnicalRoomScanCoordinator: NSObject, @preconcurrency ARSessionDel
     private func record(_ kind: TechnicalCaptureJournal.Event.Kind, _ message: String) {
         journal.append(.init(timestamp: lastTimestamp ?? 0, kind: kind, message: message, alignmentVerified: state.canAnnotate,
                              referenceFrame: referenceFrame, checkpoint: kind == .checkpoint ? alignment.checkpoints.last : nil))
+        if kind == .checkpoint || kind == .referenceDefined || kind == .referenceLocked { queueAnnotationCheckpoint() }
     }
 
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
@@ -536,17 +593,20 @@ final class TechnicalRoomScanCoordinator: NSObject, @preconcurrency ARSessionDel
         if firstTimestamp == nil { firstTimestamp = frame.timestamp }
         if let previousTimestamp, frame.timestamp > previousTimestamp {
             let instantaneous = 1 / (frame.timestamp - previousTimestamp)
-            fps = fps == 0 ? instantaneous : fps * 0.9 + instantaneous * 0.1
+            sampledFPS = sampledFPS == 0 ? instantaneous : sampledFPS * 0.9 + instantaneous * 0.1
         }
         previousTimestamp = frame.timestamp
         lastTimestamp = frame.timestamp
-        meshAnchorCount = frame.anchors.compactMap { $0 as? ARMeshAnchor }.count
-        state.tracking(normal: frame.camera.trackingState == .normal)
-        if recovering {
-            recoveryTrackingReady = frame.camera.trackingState == .normal &&
-                (frame.worldMappingStatus == .mapped || frame.worldMappingStatus == .extending)
+        let normal = frame.camera.trackingState == .normal
+        if state.trackingNormal != normal {
+            state.tracking(normal:normal)
+            updateAnnotationVisibility()
         }
-        updateAnnotationVisibility()
+        if recovering {
+            let ready = normal &&
+                (frame.worldMappingStatus == .mapped || frame.worldMappingStatus == .extending)
+            if recoveryTrackingReady != ready { recoveryTrackingReady = ready }
+        }
         let tracking = String(describing: frame.camera.trackingState)
         if tracking != previousTracking {
             previousTracking = tracking
@@ -555,6 +615,9 @@ final class TechnicalRoomScanCoordinator: NSObject, @preconcurrency ARSessionDel
         processMesh(frame)
         if frame.timestamp - lastRecordedTimestamp >= 1 {
             lastRecordedTimestamp = frame.timestamp
+            // Diagnostics do not need to invalidate SwiftUI on every camera frame.
+            fps = sampledFPS
+            meshAnchorCount = frame.anchors.reduce(0) { $0+($1 is ARMeshAnchor ? 1 : 0) }
             residentMemoryBytes = TechnicalRoomFrameProcessor.residentMemoryBytes()
             let matrix = frame.camera.transform
             let intrinsics = frame.camera.intrinsics
@@ -577,35 +640,55 @@ final class TechnicalRoomScanCoordinator: NSObject, @preconcurrency ARSessionDel
     private func processMesh(_ frame: ARFrame) {
         guard !recovering else { return }
         let mode = ScanPerformance(rawValue:UserDefaults.standard.string(forKey:ScanPerformance.preferenceKey) ?? "") ?? .balanced
-        guard !copyingSnapshot,state.trackingNormal,frame.timestamp-lastLiveMeshTimestamp >= mode.previewInterval,
+        let warm = ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical
+        let interval = max(mode.previewInterval,max(meshProcessingMs/500,warm ? 2 : 0))
+        guard collectingEvidence,!copyingSnapshot,state.trackingNormal,frame.timestamp-lastLiveMeshTimestamp >= interval,
               (residentMemoryBytes ?? 0) < 800*1_048_576 else { return }
         guard meshTask == nil else { processingSkipped += 1; return }
         lastLiveMeshTimestamp = frame.timestamp
-        let colorsDue = frame.timestamp-lastColorSampleTimestamp >= 3
+        let colorsDue = frame.timestamp-lastColorSampleTimestamp >= (warm ? 8 : 3)
         if colorsDue { lastColorSampleTimestamp = frame.timestamp }
         let requestGeneration = generation
         let verified = state.canAnnotate
         // Value caches move into one bounded worker, then return with their results.
-        let colors = sceneColors, meshes = sceneMesh
+        let colors = sceneColors, meshes = sceneMesh,coverage = meshCoverage
+        let revisions = dirtyAnchors,changed = Set(dirtyAnchors.keys)
         meshTask = Task { @MainActor [weak self] in
             let result = await Task.detached(priority:.utility) {
                 let start = Date()
                 let preview = TechnicalRoomMeshCollector.snapshot(frame:frame,alignmentVerified:false,
                     maximumVertices:mode.previewVertices,includeColors:false,maximumTriangles:mode.previewTriangles)
-                var colors = colors,meshes = meshes
-                let persisted = colorsDue ? meshes.merge(colors.merge(TechnicalRoomMeshCollector.snapshot(frame:frame,alignmentVerified:verified))) : nil
-                return (preview,colors,meshes,Date().timeIntervalSince(start)*1000,persisted)
+                var colors = colors,meshes = meshes,coverage = coverage
+                let camera = frame.camera.transform.columns.3
+                coverage.observe(TechnicalRoomFrameProcessor.coverageSamples(frame:frame),camera:.init(x:Double(camera.x),y:Double(camera.y),z:Double(camera.z)),timestamp:frame.timestamp,trackingNormal:true)
+                let copied = TechnicalRoomMeshCollector.snapshot(frame:frame,alignmentVerified:verified,includeColors:colorsDue,anchorIDs:colorsDue ? nil : changed)
+                let persisted = meshes.merge(colors.merge(copied))
+                return (preview,colors,meshes,Date().timeIntervalSince(start)*1000,persisted,coverage)
             }.value
             guard let self else { return }
             defer { self.meshTask = nil }
             guard self.generation == requestGeneration,self.active else { return }
+            self.meshCoverage = result.5
             self.liveMeshSnapshot = result.0
-            if let snapshot = result.4 { self.persistableSnapshot = snapshot }
+            self.persistableSnapshot = result.4
+            for patch in result.4.patches where colorsDue || changed.contains(patch.anchorID) { self.pendingMeshChanges[patch.anchorID] = result.4.timestamp }
+            for (id,revision) in revisions where self.dirtyAnchors[id] == revision { self.dirtyAnchors.removeValue(forKey:id) }
             self.flushIncremental()
             self.previewVertexCount = result.0.patches.reduce(0){ $0+$1.vertices.count }
             self.sceneColors = result.1; self.sceneMesh = result.2
             self.meshProcessingMs = result.3
         }
+    }
+
+    func session(_ session:ARSession,didAdd anchors:[ARAnchor]) { markMeshChanges(anchors) }
+    func session(_ session:ARSession,didUpdate anchors:[ARAnchor]) { markMeshChanges(anchors) }
+    func session(_ session:ARSession,didRemove anchors:[ARAnchor]) {
+        for anchor in anchors { dirtyAnchors.removeValue(forKey:anchor.identifier) }
+        dirtyRevision &+= 1
+    }
+    private func markMeshChanges(_ anchors:[ARAnchor]) {
+        dirtyRevision &+= 1
+        for anchor in anchors where anchor is ARMeshAnchor { dirtyAnchors[anchor.identifier] = dirtyRevision }
     }
 
     func sessionWasInterrupted(_ session: ARSession) {

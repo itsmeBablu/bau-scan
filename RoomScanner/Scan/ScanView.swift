@@ -157,7 +157,6 @@ struct ScanView: View {
             DWalkLoadingView(title:coordinator.state == .merging ? "scan.merging" : "scan.processing")
             .frame(width:180,height:110)
             .padding(24)
-            .dsMaterial(in:RoundedRectangle(cornerRadius: DS.Radius.floating))
         default:
             EmptyView()
         }

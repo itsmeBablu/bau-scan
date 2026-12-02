@@ -10,7 +10,7 @@ struct ResolvedWallGeometry {
         let top: Double
     }
 
-    static func solids(house: House, graph: HouseWallGraph) -> [Solid] {
+    static func solids(house: House, graph: HouseWallGraph,planCut:Bool = false) -> [Solid] {
         var result: [Solid] = []
         for wall in graph.walls {
             let rooms = house.allRooms.filter {
@@ -27,14 +27,16 @@ struct ResolvedWallGeometry {
                         $0.roomID == room.id && $0.openingID == opening.id && $0.wallIDs.contains(wall.id)
                     }) else { continue }
                     let center = room.transform.apply(opening.center)
-                    let segment = opening.segment
+                    let segment = planCut ? PlanOpeningPlacement.window(opening,in:room,graph:graph).segment : opening.segment
                     let first = room.transform.apply(segment.start)
                     let last = room.transform.apply(segment.end)
                     let a = projection(first, on: wall.segment)
                     let b = projection(last, on: wall.segment)
-                    let bottom = opening.kind == .door ? 0 : max(0, opening.sillHeight)
+                    // A plan cuts through windows rather than drawing their solid
+                    // parapet at floor level. 3D callers keep the original solids.
+                    let bottom = planCut || opening.kind == .door ? 0 : max(0, opening.sillHeight)
                     guard center.x.isFinite, center.y.isFinite else { continue }
-                    openings.append((min(a, b), max(a, b), bottom, min(height, bottom + opening.height)))
+                    openings.append((min(a, b), max(a, b), bottom, planCut ? height : min(height, bottom + opening.height)))
                 }
             }
             let levels = Array(Set([0, height] + openings.flatMap { [$0.bottom, $0.top] }.filter { $0 >= 0 && $0 <= height })).sorted()

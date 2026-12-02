@@ -1,5 +1,51 @@
 # Mac handoff: verification and remaining consolidation
 
+## Capture/window/icon refinements — 2 December 2026
+
+Read `docs/CAPTURE_REFINEMENTS_2026-12-02.md`. Current local refinements have not
+been built here; 11 new Swift tests and updated defaults/style tests remain unrun.
+Regenerate with XcodeGen and run both full schemes. Review changed DXF/SVG/PDF/PNG
+goldens explicitly: 2D cuts clear window parapets; 3D sills/lintels stay unchanged.
+
+Device validation pending:
+
+- Repeat the same continuous House route/Finish once on old November 23 and
+  current builds. Compare saved raw captures, wall/door/window observations,
+  partitions, names and areas before blaming display changes. Verify pins, photos,
+  voice notes, radiators, room identities and checkpoint/observation recovery.
+- Technik: 10-minute small and large room sessions on iPhone 14 Pro. Record FPS
+  distribution, preview-worker ms, resident memory, thermal changes, checkpoint
+  latency/bytes and skipped previews. Test Balanced/Performance, coverage on/off,
+  repeated views, reflectors, low light and occlusion. Confirm no green is treated
+  as measurement validation or complete unseen-room capture.
+- Verify changed anchors and confirmed annotation edits recover after abrupt
+  termination; latest queued data can be lost. Finish must drain pending writes.
+  Test rapid edits while a mesh write is pending, low storage and backgrounding.
+  An unfinished pipe route remains transient until confirmed. The 1–3s save cadence
+  is a target, not a per-point durability guarantee. World-map archiving must not
+  stall the UI; validate relocalisation/checkpoints after interruption.
+- Tape-check five pipe lengths and three equipment dimensions, repeated three
+  times. Verify depth-pick rejection on edges/reflective surfaces in portrait and
+  landscape. All unvalidated accuracyMm remains null; do not infer precision from
+  display decimals or the depth disagreement threshold.
+- Check new icon/README, About unchanged, startup logo/name without forced delay,
+  no loader flash below 300ms, Reduce Motion, transparent processing overlay,
+  Studio grid/list/full-width, level badges, existing layout preference, Dynamic
+  Type, VoiceOver and iPhone/iPad dark/light modes.
+- Project → Floor plans shows known level badges with tab-bar accent ink in both
+  appearances; Settings → Storage metrics expand without a Bin row inside. Hold
+  a project for Rename/Move to Bin, then restore using the bottom icon-labelled Bin.
+- Studio hidden-line: invisible surfaces write depth, visible edges respect depth,
+  no filled-white wall blocks or ideal cuboid cages around rounded furniture.
+  Check curved parts, narrow furniture legs and 20+ objects at actual frame rate;
+  compare wireframe (through-edges) against hidden-line (occluded edges hidden).
+  Face into room / Turn around are explicit design edits with undo and collision
+  checks; confirm +Z furniture fronts face the chosen wall's interior and Restore
+  scan position brings back original captured yaw. No automatic migration/rotation.
+- Icon preview now uses the official Apple iOS 27 template's 820px height guide
+  on its 1024px canvas (not the superseded 88% artwork). Inspect actual Home Screen
+  masking/default/dark/tinted presentation and README's matching icon asset.
+
 ## Floor-number badges — 1 December 2026
 
 House/Technik plan cards, list group headers and expanded room rows show a numeric

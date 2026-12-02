@@ -2,6 +2,24 @@ import XCTest
 @testable import RoomScanner
 
 final class StudioFloorPlacementTests: XCTestCase {
+    func testFaceIntoRoomUsesFrontAxisWithoutMovingOrResizingFurniture() {
+        var room = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"Room")
+        room.transform = .identity
+        room.floorPolygon = [.init(x:0,y:0),.init(x:4,y:0),.init(x:4,y:4),.init(x:0,y:4)]
+        room.walls = [.init(id:UUID(),segment:.init(start:.init(x:0,y:0),end:.init(x:4,y:0)),height:2.5,thickness:0.1,confidence:.high)]
+        let shell = House(room:room)
+        let document = SceneEditDocument(source:.house,sourceID:shell.id,title:"Facing",shell:shell,objects:[])
+        let item = SceneEditObject(origin:"Test",name:"Sofa",family:.sofa,position:.init(x:2,y:0.5,z:-0.6),size:.init(x:1.8,y:1,z:0.8),yaw:0)
+        let faced = StudioPlacement.facingRoom(item,in:document)
+        XCTAssertEqual(abs(faced.yaw),.pi,accuracy:1e-8)
+        XCTAssertEqual(faced.position,item.position); XCTAssertEqual(faced.size,item.size)
+        XCTAssertEqual(faced.scanReference,item.scanReference)
+        var reverse = document
+        reverse.shell.stories[0].rooms[0].walls[0].segment = .init(start:.init(x:4,y:0),end:.init(x:0,y:0))
+        XCTAssertEqual(StudioPlacement.facingRoom(item,in:reverse).yaw,faced.yaw,accuracy:1e-8)
+        var outside = item; outside.position.x = 8
+        XCTAssertEqual(StudioPlacement.facingRoom(outside,in:document),outside)
+    }
     func testConcaveFloorAndDifferentStoreyExtents() throws {
         var lower = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"L")
         lower.walls = []; lower.objects = []

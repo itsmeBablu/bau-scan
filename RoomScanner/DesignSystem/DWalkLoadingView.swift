@@ -5,9 +5,10 @@ struct DWalkLoadingView:View {
     var title:LocalizedStringKey = "Working…"
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var started = Date()
+    @State private var visible = false
     var body:some View {
         VStack(spacing:DS.Spacing.s) {
-            TimelineView(.animation(minimumInterval:1.0/30,paused:reduceMotion)) { timeline in
+            TimelineView(.animation(minimumInterval:1.0/30,paused:reduceMotion || !visible)) { timeline in
                 let phase = timeline.date.timeIntervalSince(started).truncatingRemainder(dividingBy:3.1)
                 let draw = reduceMotion || phase >= 1.4 ? 1 : smooth(phase/1.4)
                 let erase = reduceMotion || phase < 1.9 ? 0 : smooth(min(1,(phase-1.9)/0.9))
@@ -26,7 +27,12 @@ struct DWalkLoadingView:View {
                 }.frame(width:64,height:64).accessibilityHidden(true)
             }
             Text(title).font(.caption).foregroundStyle(.secondary)
-        }.frame(maxWidth:.infinity,maxHeight:.infinity).accessibilityElement(children:.combine).allowsHitTesting(false)
+        }.frame(maxWidth:.infinity,maxHeight:.infinity).opacity(visible ? 1 : 0)
+            .accessibilityElement(children:.combine).accessibilityHidden(!visible).allowsHitTesting(false)
+            .task {
+                do { try await Task.sleep(for:.milliseconds(300)) } catch { return }
+                guard !Task.isCancelled else { return }; started = Date(); visible = true
+            }
     }
     private func smooth(_ value:Double) -> Double { value*value*(3-2*value) }
     private func band(_ points:[(Double,Double)],scale:CGFloat) -> Path {
@@ -34,5 +40,16 @@ struct DWalkLoadingView:View {
             let point = CGPoint(x:point.0*scale,y:point.1*scale)
             if index == 0 { p.move(to:point) } else { p.addLine(to:point) }
         } }
+    }
+}
+
+/// Only while the first catalogue actually loads; no artificial splash delay.
+struct DWalkStartupView:View {
+    var body:some View {
+        ZStack {
+            DS.ColorToken.surface.color.ignoresSafeArea()
+            Image("BrandMark").resizable().scaledToFit().frame(width:144,height:144).accessibilityHidden(true)
+            VStack { Spacer(); Text(verbatim:"dWalkScan").font(.title3.weight(.semibold)).padding(.bottom,DS.Spacing.xl) }
+        }.accessibilityLabel(Text(verbatim:"dWalkScan"))
     }
 }

@@ -134,11 +134,12 @@ enum StudioVisualStyle:String,CaseIterable {
                     material.roughness.contents = 0.9; material.metalness.contents = 0
                 case .wireframe, .hiddenLine:
                     material.fillMode = .fill; material.lightingModel = .constant
-                    material.diffuse.contents = platformColor(CGColor(gray:0.96,alpha:1)); material.isDoubleSided = false
-                    if style == .wireframe {
-                        material.colorBufferWriteMask = []
-                        material.writesToDepthBuffer = false
-                    }
+                    // Hidden-line surfaces are an invisible depth prepass. A
+                    // white wall fill obscured the line drawing in the old style.
+                    material.colorBufferWriteMask = []
+                    material.writesToDepthBuffer = style == .hiddenLine
+                    material.readsFromDepthBuffer = style == .hiddenLine
+                    material.isDoubleSided = true
                 case .clay:
                     material.diffuse.contents = platformColor(CGColor(red:0.76,green:0.68,blue:0.57,alpha:1))
                     material.lightingModel = .lambert; material.roughness.contents = 1; material.metalness.contents = 0
@@ -148,19 +149,17 @@ enum StudioVisualStyle:String,CaseIterable {
                 }
                 return material
             }
+            if style == .hiddenLine { node.renderingOrder = -10; node.castsShadow = false }
         }
         if style == .wireframe || style == .hiddenLine {
             for object in scene.rootNode.childNodes where object.name?.hasPrefix("object:") == true {
                 var parts:[SCNNode] = []
                 object.enumerateChildNodes { node,_ in if node.geometry != nil { parts.append(node) } }
-                func volume(_ node:SCNNode) -> Float {
-                    let bounds = node.boundingBox
-                    return abs(Float(bounds.max.x-bounds.min.x)*Float(bounds.max.y-bounds.min.y)*Float(bounds.max.z-bounds.min.z))
-                }
-                parts.sort { volume($0) > volume($1) }
-                let largest = parts.first.map(volume) ?? 0
-                for part in parts.prefix(8) where volume(part) >= largest*0.03 {
-                    guard let geometry = part.geometry,let edges = primitiveEdges(geometry) ?? faceEdges(geometry) else { continue }
+                // Preserve visible legs/handles and use actual bevel topology;
+                // outlining ideal SCNBox cages around rounded parts looked like
+                // stacked cubes. Depth testing hides internal/intersecting edges.
+                for part in parts.prefix(128) {
+                    guard let geometry = part.geometry,let edges = styleEdges(geometry) else { continue }
                     if style == .wireframe { edges.materials.forEach { $0.readsFromDepthBuffer = false } }
                     let line = SCNNode(geometry:edges); line.name = "style:objectEdges"
                     line.renderingOrder = 2; line.castsShadow = false; part.addChildNode(line)
@@ -174,6 +173,12 @@ enum StudioVisualStyle:String,CaseIterable {
             let ink = SCNNode(geometry:edges); ink.name = "style:faceEdges"; ink.renderingOrder = 2; ink.castsShadow = false
             node.addChildNode(ink)
         }
+    }
+    static func styleEdges(_ geometry:SCNGeometry) -> SCNGeometry? {
+        if let box = geometry as? SCNBox,box.chamferRadius > 0 {
+            return faceEdges(geometry)
+        }
+        return primitiveEdges(geometry) ?? faceEdges(geometry)
     }
     /// Native primitives use their physical local dimensions, never a surrounding
     /// object bounding cage or a triangle tessellation.

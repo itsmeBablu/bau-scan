@@ -221,7 +221,7 @@ struct SettingsView: View {
                     #endif
                     Divider()
                     ProjectStorageList(location: store.location, refreshKey: storageTaskID)
-                    NavigationLink("Bin") { ProjectBinView(location:store.location) }
+                    NavigationLink { ProjectBinView(location:store.location) } label: { Label("Bin",systemImage:"trash") }
                     Divider()
                     Button { openLibraryFolder() } label: { Label("settings.openFolder", systemImage: "folder") }
                         .buttonStyle(.borderless)
@@ -406,6 +406,9 @@ private struct ProjectStorageList: View {
     @State private var loading = true
     @State private var showAll = false
     @State private var expandedProjects: Set<UUID> = []
+    @State private var projectActions = RenovationWorkspace()
+    @State private var renaming:RenovationProject?
+    @State private var removing:RenovationProject?
 
     private static let compactThreshold = 3
     private var visibleEntries: [ProjectStorageEntry] {
@@ -448,7 +451,17 @@ private struct ProjectStorageList: View {
         .padding(.vertical, DS.Spacing.xs)
         .fixedSize(horizontal: false, vertical: true)
         .task(id: refreshKey) {
+            await projectActions.reloadAndWait(location:location)
             await reload()
+        }
+        .sheet(item:$renaming,onDismiss:{ Task { await reload() } }) { project in
+            ProjectRenameSheet(project:project).environment(projectActions)
+        }
+        .sheet(item:$removing,onDismiss:{ Task { await projectActions.reloadAndWait(location:location); await reload() } }) { project in
+            NavigationStack {
+                ProjectPrivacyView(projectID:project.id)
+                    .toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done") { removing = nil } } }
+            }
         }
     }
 
@@ -488,7 +501,6 @@ private struct ProjectStorageList: View {
                     .accessibilityHint(Text("Project details"))
 
                     if isExpanded {
-                        NavigationLink("Move project to Bin") { ProjectPrivacyView(projectID:entry.id) }
                         DSFlowLayout(spacing: DS.Spacing.s, lineSpacing: DS.Spacing.s) {
                             DSMetricBadge(title: "Layouts", value: String(entry.layouts), tone: .sky)
                             DSMetricBadge(title: "Floors", value: String(entry.floors), tone: .lavender)
@@ -498,6 +510,12 @@ private struct ProjectStorageList: View {
                         }
                         .padding(.leading, DS.Spacing.xl)
                         .padding(.bottom, DS.Spacing.s)
+                    }
+                }
+                .contextMenu {
+                    if let project = projectActions.project(entry.id) {
+                        if !project.isUnsorted { Button("Rename",systemImage:"pencil") { renaming = project } }
+                        Button("Move project to Bin",systemImage:"trash",role:.destructive) { removing = project }
                     }
                 }
                 if index < visibleEntries.count - 1 {

@@ -45,7 +45,7 @@ struct PlanRenderer {
         /// Multiplier for in-plan labels and dimensions. The interactive 2D viewer exposes this to users.
         var textScale: CGFloat = 1
         var showLabelBackground = false
-        var windowColor = CGColor(gray: 0.28, alpha: 1)
+        var windowColor = CGColor(red:0,green:0.43,blue:0.78,alpha:1)
         /// House: each room receives a distinct floor tint (`PlanRenderer.roomTint`).
         var tintRooms = false
     }
@@ -257,7 +257,7 @@ struct PlanRenderer {
     }
 
     private func drawResolvedWalls(_ house: House, graph: HouseWallGraph, mapper: Mapper, in ctx: CGContext) {
-        let solids = ResolvedWallGeometry.solids(house:house,graph:graph).filter { $0.bottom == 0 }
+        let solids = ResolvedWallGeometry.solids(house:house,graph:graph,planCut:true).filter { $0.bottom == 0 }
         for solid in solids {
             let interior = graph.walls.first(where:{ $0.id == solid.wallID })?.wallType == .interior
             let hatch = (interior ? options.interiorWallHatch : options.exteriorWallHatch) ?? options.wallHatch
@@ -438,7 +438,6 @@ struct PlanRenderer {
     private func drawOpening(_ o: Opening, side: InteriorSide, mapper: Mapper, thickness: Double, in ctx: CGContext) {
         let seg = o.segment
         let a = mapper.point(seg.start), b = mapper.point(seg.end)
-        let n = seg.leftNormal
         let inward = side.inward(of: seg)
         let outward = inward * -1
         let thin = max(mapper.length(0.02), 0.8)
@@ -460,21 +459,14 @@ struct PlanRenderer {
             ctx.strokePath()
             ctx.setLineDash(phase: 0, lengths: [])
         case .window:
-            // Plan cut: clear the solid wall band, then draw frame and glazing.
-            // The sill remains in 3D; a floor-level wall fill must not hide glass.
-            let half = n * (thickness / 2)
-            let corners = [seg.start+half,seg.end+half,seg.end-half,seg.start-half]
-            path(corners,mapper:mapper,in:ctx)
-            ctx.setFillColor(CGColor(gray:1,alpha:1)); ctx.fillPath()
-            ctx.setStrokeColor(options.windowColor); ctx.setLineWidth(thin); ctx.setLineDash(phase: 0, lengths: [])
-            let off = n * (thickness * 0.15)
-            for d in [half,half * -1,off,off * -1] {
-                ctx.move(to: mapper.point(seg.start + d)); ctx.addLine(to: mapper.point(seg.end + d))
-            }
-            // End jambs tie the glazing symbol to the resolved wall band.
-            for end in [seg.start, seg.end] {
-                ctx.move(to: mapper.point(end + n * (thickness / 2)))
-                ctx.addLine(to: mapper.point(end - n * (thickness / 2)))
+            let symbol = PlanWindowSymbol(segment:seg,wallThickness:thickness)
+            ctx.setLineDash(phase:0,lengths:[])
+            ctx.setStrokeColor(options.wallColor); ctx.setLineWidth(thin*0.6)
+            path(symbol.frame,mapper:mapper,in:ctx); ctx.strokePath()
+            for jamb in symbol.jambs { path(jamb,mapper:mapper,in:ctx); ctx.strokePath() }
+            ctx.setStrokeColor(options.windowColor); ctx.setLineWidth(thin*0.65)
+            for glass in symbol.glazing {
+                ctx.move(to:mapper.point(glass.start)); ctx.addLine(to:mapper.point(glass.end))
             }
             ctx.strokePath()
         case .opening:

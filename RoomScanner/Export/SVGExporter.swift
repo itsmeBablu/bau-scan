@@ -32,7 +32,7 @@ struct SVGExporter {
 
         var floors = "", walls = "", doors = "", windows = "", openings = "", objects = "", dims = "", texts = ""
         let hiddenDoors = PlanRenderer.duplicateDoorIndices(in: rooms)
-        for solid in ResolvedWallGeometry.solids(house: house, graph: graph) where solid.bottom == 0 {
+        for solid in ResolvedWallGeometry.solids(house: house, graph: graph,planCut:true) where solid.bottom == 0 {
             walls += poly(solid.footprint, .identity, "fill=\"#111110\" stroke=\"none\"")
         }
         for room in rooms {
@@ -70,9 +70,10 @@ struct SVGExporter {
                     let sweep = arcSweep(hinge: seg.start, from: seg.end, to: leaf.end, flipY: true)
                     doors += "  <path d=\"M \(X(seg.end, t)) \(Y(seg.end, t)) A \(r) \(r) 0 0 \(sweep) \(X(leaf.end, t)) \(Y(leaf.end, t))\" fill=\"none\" stroke=\"#1a1a1a\" stroke-width=\"10\" stroke-dasharray=\"50 40\"/>\n"
                 case .window:
-                    let n = seg.leftNormal * (graph.hostThickness(roomID: room.id, openingID: o.id) * 0.3)
-                    windows += line(Segment2D(start: seg.start + n, end: seg.end + n), t, "stroke=\"#facc15\" stroke-width=\"15\"")
-                    windows += line(Segment2D(start: seg.start - n, end: seg.end - n), t, "stroke=\"#facc15\" stroke-width=\"15\"")
+                    let symbol = PlanWindowSymbol(segment:seg,wallThickness:graph.hostThickness(roomID:room.id,openingID:o.id))
+                    windows += poly(symbol.frame,t,"data-role=\"window-frame\" fill=\"none\" stroke=\"#111110\" stroke-width=\"8\"")
+                    for jamb in symbol.jambs { windows += poly(jamb,t,"fill=\"none\" stroke=\"#111110\" stroke-width=\"8\"") }
+                    for glass in symbol.glazing { windows += line(glass,t,"data-role=\"window-glazing\" stroke=\"#006ec7\" stroke-width=\"8\"") }
                     let parText = MeasurementFormat.parapetHeight(o.sillHeight, unit: unit, locale: locale)
                     let pBRH = t.apply(seg.midpoint + inward * 0.16)
                     windows += "  <text x=\"\(mm(pBRH.x - b.minX))\" y=\"\(mm(b.maxY - pBRH.y))\" font-size=\"80\" fill=\"#272000\" text-anchor=\"middle\" dominant-baseline=\"middle\" transform=\"rotate(\(fmt(angle)) \(mm(pBRH.x - b.minX)) \(mm(b.maxY - pBRH.y)))\">\(esc(parText))</text>\n"

@@ -56,8 +56,16 @@ struct RenovationProjectPage: View {
                             ScrollView(.horizontal) {
                                 LazyHStack(alignment: .top, spacing: DS.Spacing.l) {
                                     ForEach(plans) { entry in
-                                        ProjectEntryRow(entry:entry,card:true,layoutPreview:true)
-                                            .frame(width:200)
+                                        VStack(alignment:.leading,spacing:DS.Spacing.s) {
+                                            let organization = workspace.organization(for:entry.reference)
+                                            let levels = Array(Set(([organization?.level].compactMap { $0 })+(organization?.storyLevels?.values.map { $0 } ?? []))).sorted()
+                                            if !levels.isEmpty {
+                                                DSFlowLayout(spacing:DS.Spacing.s,lineSpacing:DS.Spacing.xs) {
+                                                    ForEach(levels,id:\.self) { level in DSFloorNumberBadge(level:level) }
+                                                }
+                                            }
+                                            ProjectEntryRow(entry:entry,card:true,layoutPreview:true)
+                                        }.frame(width:200)
                                     }
                                 }
                             }.scrollIndicators(.hidden)

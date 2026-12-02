@@ -770,6 +770,16 @@ struct StudioEditorView: View {
                     }
                     if session.document.source != .technical {
                         Button("Use furniture default size") { replace(item,with: item.family) }
+                        if item.axis == nil {
+                            Button("Face into room",systemImage:"arrow.up.forward") {
+                                perform { try update(StudioPlacement.facingRoom(item,in:session.document)) }
+                            }
+                            Button("Turn furniture around",systemImage:"arrow.uturn.backward") {
+                                var updated = item; updated.yaw += .pi
+                                perform { try update(updated) }
+                            }
+                            Text("Furniture fronts face local +Z. These are design adjustments; captured orientation stays available in Restore scan position.").font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                     if session.document.source == .technical {
                         Button("Equipment data · German references") { equipmentEditor = item }

@@ -4,6 +4,13 @@
 
 _Mirror: `ARCHITECTURE.md` (French). Edit both in the same change._
 
+2 December local refinements: PlanWindowSymbol and explicit `planCut` wall solids
+separate 2D windows from hatches while 3D keeps its original sill/lintel solids.
+Technik coverage/depth-agreement helpers are Foundation-only, transient guidance;
+incremental anchor candidates, coalesced annotation checkpoints and background map
+archiving target smoothness without altering House capture or native formats.
+See `docs/CAPTURE_REFINEMENTS_2026-12-02.md`; Apple builds/device results are pending.
+
 Approved 1 December 2026: whole-project AirDrop uses an independent `.dwalkproject`
 document package (original native packages, Studio sources, notes and exports).
 ProjectTransferPackage/ProjectPayload validate and publish it; ProjectReceiptStore

@@ -80,6 +80,43 @@ final class ScanSessionIntegrationTests:XCTestCase {
         let recovered = try await TechnicalSessionDeltaWriter.recover(store:disk,id:session.id)
         XCTAssertEqual(recovered.meshes.last?.patches,[patch(a,2)])
     }
+    func testMeshDeltaSkipsEncodingUnchangedCandidatesButIncludesNewAnchors() async throws {
+        let root = root(); defer { try? FileManager.default.removeItem(at:root) }
+        let disk = ScanSessionStore(root:root),session = try await disk.create(kind:.technical,projectID:nil)
+        let writer = TechnicalSessionDeltaWriter(),a = UUID(),b = UUID()
+        func patch(_ id:UUID) -> TechnicalMeshSnapshot.Patch {
+            .init(anchorID:id,vertices:[.init(x:0,y:0,z:0),.init(x:1,y:0,z:0),.init(x:0,y:1,z:0)],triangleIndices:[0,1,2])
+        }
+        let first = TechnicalMeshSnapshot(timestamp:1,patches:[patch(a)],alignmentVerified:false,truncated:false)
+        _ = try await writer.append(snapshot:first,active:[a],journal:.init(),store:disk,id:session.id)
+        let unchanged = try await writer.append(snapshot:first,active:[a],journal:.init(),store:disk,id:session.id,candidates:[])
+        let skipped = await writer.lastEncodedAnchorCount
+        XCTAssertEqual(unchanged,0); XCTAssertEqual(skipped,0)
+        let second = TechnicalMeshSnapshot(timestamp:2,patches:[patch(a),patch(b)],alignmentVerified:false,truncated:false)
+        _ = try await writer.append(snapshot:second,active:[a,b],journal:.init(),store:disk,id:session.id,candidates:[])
+        let encoded = await writer.lastEncodedAnchorCount
+        XCTAssertEqual(encoded,1)
+        let recovered = try await TechnicalSessionDeltaWriter.recover(store:disk,id:session.id)
+        XCTAssertEqual(Set(recovered.meshes.last?.patches.map(\.anchorID) ?? []),[a,b])
+    }
+    func testFailedMeshDeltaIsNotMarkedSavedAndCanBeRetried() async throws {
+        let root = root(); defer { try? FileManager.default.removeItem(at:root) }
+        let disk = ScanSessionStore(root:root),session = try await disk.create(kind:.technical,projectID:nil)
+        let failing = ScanSessionStore(root:root,fault:{ point in
+            if case .afterPayload = point { throw CocoaError(.fileWriteUnknown) }
+        })
+        let patch = TechnicalMeshSnapshot.Patch(anchorID:UUID(),vertices:[.init(x:0,y:0,z:0),.init(x:1,y:0,z:0),.init(x:0,y:1,z:0)],triangleIndices:[0,1,2])
+        let snapshot = TechnicalMeshSnapshot(timestamp:1,patches:[patch],alignmentVerified:false,truncated:false)
+        let writer = TechnicalSessionDeltaWriter()
+        do {
+            _ = try await writer.append(snapshot:snapshot,active:[patch.anchorID],journal:.init(),store:failing,id:session.id)
+            XCTFail("Injected failure must propagate")
+        } catch { }
+        let bytes = try await writer.append(snapshot:snapshot,active:[patch.anchorID],journal:.init(),store:disk,id:session.id,candidates:[])
+        XCTAssertGreaterThan(bytes,0)
+        let recovered = try await TechnicalSessionDeltaWriter.recover(store:disk,id:session.id)
+        XCTAssertEqual(recovered.meshes.last?.patches,[patch])
+    }
     func testMediaIsOnDiskImmediatelyAndKeepsRoomAndPose() async throws {
         let root = root(); defer { try? FileManager.default.removeItem(at:root) }
         let disk = ScanSessionStore(root:root),session = try await disk.create(kind:.house,projectID:nil),room = UUID()

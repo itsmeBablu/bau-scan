@@ -3,7 +3,7 @@ import ARKit
 
 /// Copies one bounded snapshot on request, never retains Metal buffer pointers.
 enum TechnicalRoomMeshCollector {
-    static func snapshot(frame: ARFrame, alignmentVerified: Bool, maximumVertices: Int = 250_000,includeColors: Bool = true,maximumTriangles: Int = .max) -> TechnicalMeshSnapshot {
+    static func snapshot(frame: ARFrame, alignmentVerified: Bool, maximumVertices: Int = 250_000,includeColors: Bool = true,maximumTriangles: Int = .max,anchorIDs:Set<UUID>? = nil) -> TechnicalMeshSnapshot {
         let image = frame.capturedImage
         let depth = includeColors ? (frame.sceneDepth ?? frame.smoothedSceneDepth)?.depthMap : nil
         if includeColors { CVPixelBufferLockBaseAddress(image, .readOnly) }
@@ -54,6 +54,7 @@ enum TechnicalRoomMeshCollector {
         var truncated = false
         var triangles = 0
         for anchor in frame.anchors.compactMap({ $0 as? ARMeshAnchor }) {
+            if let anchorIDs,!anchorIDs.contains(anchor.identifier) { continue }
             guard triangles < maximumTriangles else { truncated = true; break }
             let geometry = anchor.geometry
             guard count + geometry.vertices.count <= maximumVertices else { truncated = true; continue }
