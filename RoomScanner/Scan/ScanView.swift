@@ -239,7 +239,7 @@ struct ScanView: View {
                 let extras = result.rooms.mapValues { HousePackage.RoomExtras(capturedRoomData: $0.capturedRoomData, usdzData: $0.usdzData, usdzMeshData: $0.usdzMeshData) }
                 let name = store.proposedHouseName()
                 var package = try await Task.detached(priority:.userInitiated) {
-                    try HousePackage.assemble(structure:result.structure,name:name,capturedStructureData:result.capturedStructureData,usdzData:result.usdzData,roomExtras:extras)
+                    try HousePackage.assemble(structure:result.structure,name:name,capturedStructureData:result.capturedStructureData,usdzData:result.usdzData,roomExtras:extras,observationRecovery:result.observationRecovery)
                 }.value
                 package.house.id = captureID
                 package.record.id = captureID

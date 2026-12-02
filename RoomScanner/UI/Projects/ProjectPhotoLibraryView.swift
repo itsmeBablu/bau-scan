@@ -290,7 +290,7 @@ private struct ProjectPhotoPage: View {
     @State private var error:String?
     var body:some View {
         Group {
-            if let bytes { SurveyPhotoCanvas(data:bytes).padding(12) }
+            if let bytes { SurveyPhotoCanvas(data:bytes,cameraPose:asset.photo.pose).padding(12) }
             else if let error { ContentUnavailableView("Photo unavailable",systemImage:"photo.badge.exclamationmark",description:Text(error)) }
             else { ProgressView("Loading photo…") }
         }.task(id:asset.id) {

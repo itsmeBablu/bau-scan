@@ -17,6 +17,7 @@ struct HousePackage {
     var radiators: HouseRadiatorSurvey? = nil
     var surveyPhotos: [SurveyPhoto]? = nil
     var surveyPhotoAssets: [UUID:Data] = [:]
+    var observationRecovery:CaptureObservationRecovery.Report? = nil
 
     typealias F = FileLayout.HousePackageFile
 
@@ -26,19 +27,23 @@ struct HousePackage {
     /// Assembles full package from neutral structure: house is constructed by
     /// `HouseBuilder`, each room receives its `.roomscan` bundle (plan, scan, raw captures, thumbnail).
     static func assemble(structure: StructureInput, name: String, capturedStructureData: Data?, usdzData: Data?,
-                         roomExtras: [UUID: RoomExtras] = [:], createdAt: Date = Date()) throws -> HousePackage {
-        let house = try HouseBuilder().build(from: structure, name: name)
+                         roomExtras: [UUID: RoomExtras] = [:], createdAt: Date = Date(),
+                         observationRecovery:CaptureObservationRecovery.Report? = nil) throws -> HousePackage {
+        let planning = try CaptureObservationRecovery.applying(observationRecovery,to:structure)
+        let house = try HouseBuilder().build(from: planning, name: name)
         let rooms = house.allRooms.map { plan -> RoomPackage in
             let sourceID = plan.sourceCaptureID ?? plan.id
             let extras = plan.id == sourceID ? roomExtras[sourceID] : nil
             return RoomPackage(record: RoomRecord(plan: plan, createdAt: createdAt), plan: plan,
-                               scan: plan.id == sourceID ? structure.rooms.first { $0.id == sourceID } : nil,
+                               scan: plan.id == sourceID ? planning.rooms.first { $0.id == sourceID } : nil,
                                capturedRoomData: extras?.capturedRoomData, usdzData: extras?.usdzData, usdzMeshData: extras?.usdzMeshData,
                                thumbnailPNG: PlanRenderer.thumbnailPNG(for: plan))
         }
-        return HousePackage(record: HouseRecord(house: house, createdAt: createdAt), house: house, structure: structure,
+        var package = HousePackage(record: HouseRecord(house: house, createdAt: createdAt), house: house, structure: structure,
                             capturedStructureData: capturedStructureData, rooms: rooms, usdzData: usdzData,
                             thumbnailPNG: PlanRenderer.thumbnailPNG(for: house))
+        package.observationRecovery = observationRecovery
+        return package
     }
 
     func write(to packageURL: URL, fileManager fm: FileManager = .default) throws {
@@ -57,6 +62,13 @@ struct HousePackage {
             try data.write(to: staging.appendingPathComponent("radiators.json"))
         }
         if let structure { try RoomPackage.encoder.encode(structure).write(to: staging.appendingPathComponent(F.structure)) }
+        if let observationRecovery {
+            guard let structure else { throw CocoaError(.fileWriteUnknown) }
+            _ = try CaptureObservationRecovery.applying(observationRecovery,to:structure)
+            let data = try RoomPackage.encoder.encode(observationRecovery)
+            guard data.count <= 2*1_048_576 else { throw CocoaError(.fileWriteOutOfSpace) }
+            try data.write(to:staging.appendingPathComponent(HouseCaptureObservationStore.filename))
+        }
         if let capturedStructureData { try capturedStructureData.write(to: staging.appendingPathComponent(F.capturedStructure)) }
         if let usdzData { try usdzData.write(to: staging.appendingPathComponent(F.usdz)) }
         if let thumbnailPNG { try thumbnailPNG.write(to: staging.appendingPathComponent(F.thumbnail)) }

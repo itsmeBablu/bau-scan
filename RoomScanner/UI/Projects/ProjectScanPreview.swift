@@ -45,7 +45,7 @@ struct ProjectScanPreview: View {
                 ScrollView(.horizontal) {
                     HStack { ForEach(photos) { image in
                         Button { photo = image } label: {
-                            VStack { SurveyPhotoCanvas(data:image.jpegData).frame(width:180,height:150); Text(image.title).font(.caption).lineLimit(2) }
+                            VStack { SurveyPhotoCanvas(data:image.jpegData,cameraPose:image.photo.pose).frame(width:180,height:150); Text(image.title).font(.caption).lineLimit(2) }
                         }.buttonStyle(.plain)
                     } }
                 }

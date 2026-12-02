@@ -3,6 +3,30 @@ import ImageIO
 @testable import RoomScanner
 
 final class PhotoImageProcessorTests: XCTestCase {
+    func testSensorPoseKeepsPortraitAndLandscapeUprightWithoutChangingBytes() throws {
+        let bytes = try SyntheticWorkload.jpeg(),original = bytes
+        var pose:[Double] = [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]
+        let landscape = try PhotoImageProcessor.thumbnail(bytes,maximumPixelSize:200,cameraPose:pose)
+        pose[1] = -1;pose[5] = 0
+        XCTAssertEqual(PhotoImageProcessor.sensorOrientation(cameraPose:pose),.right)
+        let portrait = try PhotoImageProcessor.thumbnail(bytes,maximumPixelSize:200,cameraPose:pose)
+        XCTAssertEqual(portrait.width,landscape.height);XCTAssertEqual(portrait.height,landscape.width)
+        pose[1] = 1;XCTAssertEqual(PhotoImageProcessor.sensorOrientation(cameraPose:pose),.left)
+        pose[1] = 0;pose[5] = -1;XCTAssertEqual(PhotoImageProcessor.sensorOrientation(cameraPose:pose),.down)
+        pose[5] = 0;XCTAssertEqual(PhotoImageProcessor.sensorOrientation(cameraPose:pose),.up)
+        XCTAssertEqual(bytes,original)
+    }
+    func testExplicitExifOrientationIsNotAppliedTwice() throws {
+        let bytes = try SyntheticWorkload.jpeg(),source = try XCTUnwrap(CGImageSourceCreateWithData(bytes as CFData,nil))
+        let cg = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source,0,nil)),tagged = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(tagged,"public.jpeg" as CFString,1,nil))
+        CGImageDestinationAddImage(destination,cg,[kCGImagePropertyOrientation:6] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let pose:[Double] = [0,-1,0,0,1,0,0,0,0,0,1,0,0,0,0,1]
+        let explicit = try PhotoImageProcessor.thumbnail(tagged as Data,maximumPixelSize:200)
+        let fallback = try PhotoImageProcessor.thumbnail(tagged as Data,maximumPixelSize:200,cameraPose:pose)
+        XCTAssertEqual(explicit.width,fallback.width);XCTAssertEqual(explicit.height,fallback.height)
+    }
     func testFreshJPEGIsBoundedAndDoesNotMutateInputOrCopyLocationMetadata() throws {
         let clean = try SyntheticWorkload.jpeg()
         let source = try XCTUnwrap(CGImageSourceCreateWithData(clean as CFData,nil))

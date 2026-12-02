@@ -21,6 +21,17 @@ struct RoomNaming {
         return deduplicated(kept.map(localizedBaseName).joined(separator: " / "), existingNames)
     }
 
+    /// A fallback suggestion only when a separated region has no RoomPlan
+    /// section label. Furniture never defines a boundary or measurement.
+    static func suggestedLabels(objects:[PlacedObject]) -> [RoomLabel] {
+        let categories = Set(objects.map { $0.category.lowercased() })
+        var labels:[RoomLabel] = []
+        if categories.contains("bed") { labels.append(.bedroom) }
+        if categories.contains("sofa") { labels.append(.livingRoom) }
+        if !categories.isDisjoint(with:["oven","stove","refrigerator"]) { labels.append(.kitchen) }
+        return labels
+    }
+
     private func deduplicated(_ base: String, _ existingNames: [String]) -> String {
         guard existingNames.contains(base) else { return base }
         var n = 2

@@ -24,6 +24,7 @@ struct HouseDetailView: View {
     @State private var newRoomName = ""
     @State private var renameError: String?
     @State private var viewerState = ViewerState()
+    @State private var observedRecovery:CaptureObservationRecovery.Report?
 
     typealias Tab = ScanDetailTab
 
@@ -49,7 +50,9 @@ struct HouseDetailView: View {
             ScanDetailToolbar(ready:house != nil,export:{ exporting = true },
                               design:{ viewerState.mode = .threeD; showingStudio = true },
                               rename:{ newName = currentRecord.name; renaming = true },
-                              radiators:{ viewerState.mode = .threeD; showingRadiators = true })
+                              radiators:{ viewerState.mode = .threeD; showingRadiators = true },
+                              observedRecoveryApplied:observedRecovery?.surfaces.isEmpty == false ? observedRecovery?.applied : nil,
+                              toggleObservedRecovery:toggleObservedRecovery)
         }
         .sheet(isPresented: $showingVoiceNotes) {
             ScanVoiceNotesSheet(reference: .init(kind: .house,itemID: record.id,library: store.isCloud ? "icloud" : "local"),location: store.location)
@@ -82,7 +85,12 @@ struct HouseDetailView: View {
             Button("Cancel",role: .cancel) { roomToRename = nil }
         }
         .alert("Unable to rename room",isPresented: Binding(get: { renameError != nil },set: { if !$0 { renameError = nil } })) { Button("OK") { renameError = nil } } message: { Text(renameError ?? "") }
-        .task(id: record.id) { load() }
+        .task(id: record.id) {
+            do { try await HouseCaptureObservationStore.recoverAvailable(id:record.id,in:store.packageURL(for:currentRecord)) }
+            catch is CancellationError { return }
+            catch { actionError = error.localizedDescription }
+            guard !Task.isCancelled else { return }; load()
+        }
         .alert("Error",isPresented:Binding(get:{ actionError != nil },set:{ if !$0 { actionError = nil } })) {
             Button("OK") { actionError = nil }
         } message: { Text(actionError ?? "") }
@@ -96,6 +104,9 @@ struct HouseDetailView: View {
 
     @ViewBuilder private func content(_ house: House) -> some View {
         VStack(spacing: 0) {
+            if observedRecovery?.applied == true {
+                Text("Includes recovered capture observations").font(.caption).foregroundStyle(.secondary).padding(.vertical,4)
+            }
             VStack(spacing: 8) {
                 ScanDetailTabPicker(selection:$tab)
                 if house.stories.count > 1 {
@@ -169,10 +180,18 @@ struct HouseDetailView: View {
         }
     }
 
+    private func toggleObservedRecovery() {
+        guard let report = observedRecovery else { return }
+        do {
+            try HouseCaptureObservationStore.setApplied(!report.applied,in:store.packageURL(for:currentRecord))
+            load()
+        } catch { actionError = error.localizedDescription }
+    }
     private func load() {
         do {
             let h = try store.house(for: currentRecord)
             house = h
+            observedRecovery = try HouseCaptureObservationStore.read(in:store.packageURL(for:currentRecord))
             radiators = (try? HousePackage.readRadiators(from: store.packageURL(for: currentRecord)))?.radiators ?? []
             // Start a multi-level plan on one physical floor. Explicit All selection
             // remains available and survives subsequent reloads/renames.

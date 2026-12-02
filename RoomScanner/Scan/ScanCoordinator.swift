@@ -27,6 +27,7 @@ final class ScanCoordinator {
         let usdzData: Data?
         /// Captures per room (key: room ID) — `room.json`, parametric USDZ, and mesh.
         let rooms: [UUID: RoomCapture]
+        var observationRecovery:CaptureObservationRecovery.Report? = nil
         struct RoomCapture: Equatable { let capturedRoomData: Data; let usdzData: Data?; let usdzMeshData: Data? }
         static func == (a: HouseScanResult, b: HouseScanResult) -> Bool { a.structure.id == b.structure.id }
     }
@@ -261,9 +262,8 @@ final class ScanCoordinator {
         Task { [weak self] in
             do {
                 await persistence.state(.finalizing)
-                let saved = try await persistence.rooms().filter {
-                    !$0.partial && $0.scan.id != finalRoom?.identifier
-                }
+                let snapshots = try await persistence.rooms()
+                let saved = snapshots.filter { !$0.partial && $0.scan.id != finalRoom?.identifier }
                 var rooms = try await Task.detached(priority:.userInitiated) {
                     try saved.map { try JSONDecoder().decode(CapturedRoom.self,from:$0.raw) }
                 }.value
@@ -273,7 +273,11 @@ final class ScanCoordinator {
                 if let finalRoom { rooms.append(finalRoom) }
                 guard !rooms.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
                 let structure = try await StructureBuilder(options:[.beautifyObjects]).capturedStructure(from:rooms)
-                self?.receive(structure:structure)
+                let input = CapturedStructureAdapter.structureInput(from:structure)
+                let observationRecovery = await Task.detached(priority:.userInitiated) {
+                    CaptureObservationRecovery.recover(input,snapshots:snapshots.filter(\.partial).map(\.scan)).1
+                }.value
+                self?.receive(structure:structure,observationRecovery:observationRecovery)
             } catch {
                 await persistence.state(.failed)
                 if self?.active == true { self?.state = .failed(.scanFailed(Self.describe(error))) }
@@ -353,7 +357,7 @@ final class ScanCoordinator {
         }
     }
 
-    private func receive(structure: CapturedStructure) {
+    private func receive(structure: CapturedStructure,observationRecovery:CaptureObservationRecovery.Report? = nil) {
         guard active else { return }
         do {
             let data = try CapturedStructureAdapter.encode(structure)
@@ -364,7 +368,7 @@ final class ScanCoordinator {
                                                                      usdzData: nil, usdzMeshData: nil)
             }
             let input = CapturedStructureAdapter.structureInput(from: structure)
-            state = .finishedHouse(HouseScanResult(structure: input, capturedStructureData: data, usdzData: usdz, rooms: rooms))
+            state = .finishedHouse(HouseScanResult(structure: input, capturedStructureData: data, usdzData: usdz, rooms: rooms,observationRecovery:observationRecovery?.surfaces.isEmpty == false ? observationRecovery : nil))
         } catch {
             state = .failed(.scanFailed(error.localizedDescription))
         }

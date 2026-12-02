@@ -29,7 +29,7 @@ struct SurveyPhotoGallery: View {
             VStack(spacing:10) {
                 TabView(selection:$selected) {
                     ForEach(photos) { photo in
-                        SurveyPhotoCanvas(data:photo.jpegData).tag(Optional(photo.id))
+                        SurveyPhotoCanvas(data:photo.jpegData,cameraPose:photo.photo.pose).tag(Optional(photo.id))
                     }
                 }
                 #if os(iOS)
@@ -76,7 +76,7 @@ struct SurveyPhotoGallery: View {
         .studioPresentation(isPresented:$fullScreen) {
             NavigationStack {
                 Group {
-                    if let current { SurveyPhotoCanvas(data:current.jpegData).navigationTitle(current.title) }
+                    if let current { SurveyPhotoCanvas(data:current.jpegData,cameraPose:current.photo.pose).navigationTitle(current.title) }
                 }.toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done") { fullScreen = false } } }
             }
         }
@@ -91,6 +91,7 @@ struct SurveyPhotoGallery: View {
 
 struct SurveyPhotoCanvas: View {
     let data: Data
+    var cameraPose:[Double]? = nil
     @State private var image: CGImage?
     @State private var zoom = 1.0
     @State private var failed = false
@@ -114,7 +115,7 @@ struct SurveyPhotoCanvas: View {
         }
         .task(id:data) {
             image = nil; failed = false
-            let decoded = try? await PhotoThumbnailCache.shared.image(data:data,maximumPixelSize:2048)
+            let decoded = try? await PhotoThumbnailCache.shared.image(data:data,maximumPixelSize:2048,cameraPose:cameraPose)
             guard !Task.isCancelled else { return }
             image = decoded; failed = decoded == nil
         }

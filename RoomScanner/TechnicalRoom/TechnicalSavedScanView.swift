@@ -19,7 +19,7 @@ private struct SurveyPhotoThumbnail: View {
         }.frame(maxWidth: 220, maxHeight: 140)
         .task(id: photo.id) {
             image = nil
-            let decoded = try? await PhotoThumbnailCache.shared.image(data:photo.jpegData,maximumPixelSize:480)
+            let decoded = try? await PhotoThumbnailCache.shared.image(data:photo.jpegData,maximumPixelSize:480,cameraPose:photo.depth.cameraTransform)
             guard !Task.isCancelled else { return }; image = decoded
         }
         .onDisappear { image = nil }

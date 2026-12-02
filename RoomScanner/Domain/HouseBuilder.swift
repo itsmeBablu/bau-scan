@@ -27,9 +27,13 @@ struct HouseBuilder {
             plan.transform = .identity
             let regions = RoomRegionBuilder.rooms(from:plan,scan:scan)
             for var region in regions {
-                let labels = regions.count > 1 ? (scan.sections ?? []).filter {
+                var labels = regions.count > 1 ? (scan.sections ?? []).filter {
                     Polygon2D.contains(region.floorPolygon,Point2D(projecting:$0.center))
                 }.map(\.label) : scan.sectionLabels
+                if regions.count > 1,!labels.contains(where:{ $0 != .unidentified }) {
+                    labels = RoomNaming.suggestedLabels(objects:region.objects)
+                    region.label = labels.first ?? .unidentified
+                }
                 region.name = naming.proposedName(for:labels,existingNames:names)
                 names.append(region.name); plans.append(region)
             }

@@ -401,7 +401,7 @@ struct StudioEditorView: View {
                                 Button { controller.flyToPhoto(photo.photo) } label: { Image(systemName:"viewfinder") }.accessibilityLabel("Go to photo camera position")
                                 Button { selectedPhoto = nil } label: { Image(systemName:"xmark.circle.fill") }.accessibilityLabel("Close photo")
                             }.buttonStyle(.bordered)
-                            SurveyPhotoCanvas(data:photo.jpegData)
+                            SurveyPhotoCanvas(data:photo.jpegData,cameraPose:photo.photo.pose)
                         }.padding(12)
                             .frame(width:landscape ? min(380,canvasWidth*0.42) : nil,height:landscape ? 220 : 310)
                             .dsMaterial(in:RoundedRectangle(cornerRadius:DS.Radius.toolbar))

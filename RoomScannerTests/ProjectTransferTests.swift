@@ -3,6 +3,22 @@ import UniformTypeIdentifiers
 @testable import RoomScanner
 
 final class ProjectTransferTests:XCTestCase {
+    func testInventoryUsesRelativePathsThroughAnAncestorAlias() throws {
+        let fm = FileManager.default,root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at:root) }
+        let actual = root.appendingPathComponent("actual"),payload = actual.appendingPathComponent("Payload")
+        let file = payload.appendingPathComponent("nested/data.txt")
+        try fm.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true)
+        try Data("stable".utf8).write(to:file)
+        let alias = root.appendingPathComponent("alias")
+        try fm.createSymbolicLink(at:alias,withDestinationURL:actual)
+        let canonical = try ProjectTransferPackage.inventory(payload.resolvingSymlinksInPath())
+        XCTAssertEqual(canonical.map(\.path),["nested/data.txt"])
+        XCTAssertEqual(try ProjectTransferPackage.inventory(alias.appendingPathComponent("Payload")),canonical)
+        let link = payload.appendingPathComponent("linked.txt")
+        try fm.createSymbolicLink(at:link,withDestinationURL:file)
+        XCTAssertThrowsError(try ProjectTransferPackage.inventory(payload))
+    }
     private func fixture(_ root:URL) throws -> (RenovationProject,ProjectIndex,[ProjectLibraryEntry],URL) {
         let scan = SyntheticRooms.rectangularRoom().scan
         let plan = FloorPlanBuilder().build(from:scan,name:"Flur")

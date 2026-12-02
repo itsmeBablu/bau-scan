@@ -31,6 +31,8 @@ struct ScanDetailToolbar: ToolbarContent {
     let design: () -> Void
     let rename: () -> Void
     var radiators: (() -> Void)? = nil
+    var observedRecoveryApplied:Bool? = nil
+    var toggleObservedRecovery:(() -> Void)? = nil
     var body: some ToolbarContent {
         ToolbarItem(placement:.primaryAction) {
             Button(action:export) { Label("detail.export",systemImage:"square.and.arrow.up") }
@@ -43,6 +45,11 @@ struct ScanDetailToolbar: ToolbarContent {
             Menu {
                 Button(action:design) { Label("Open in Design",systemImage:"square.stack.3d.up") }.disabled(!ready)
                 if let radiators { Button(action:radiators) { Label("Radiators",systemImage:"radiator") }.disabled(!ready) }
+                if let applied = observedRecoveryApplied,let toggleObservedRecovery {
+                    Button(action:toggleObservedRecovery) {
+                        Label(AppLanguage.text(applied ? "Use processed result only" : "Include recorded partitions"),systemImage:"square.split.2x1")
+                    }
+                }
                 Button(action:rename) { Label("detail.rename",systemImage:"pencil") }
             } label: { Label("Options",systemImage:"ellipsis.circle") }
         }

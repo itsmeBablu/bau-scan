@@ -176,15 +176,21 @@ enum ProjectTransferPackage {
     }
     static func inventory(_ root:URL) throws -> [File] {
         try SafePackageRead.validate(root,entries:100_000,total:ProjectPayload.maximumBytes)
+        // Foundation may enumerate /var through its /private/var alias. Use one
+        // canonical root for enumeration and relative paths so moving a transfer
+        // cannot change its inventory or recovery fingerprints.
+        let base = root.resolvingSymlinksInPath().standardizedFileURL
         var failure:Error?
-        guard let items = FileManager.default.enumerator(at:root,includingPropertiesForKeys:[.isRegularFileKey,.fileSizeKey],errorHandler:{ _,error in failure = error; return false }) else { throw CocoaError(.fileReadUnknown) }
+        guard let items = FileManager.default.enumerator(at:base,includingPropertiesForKeys:[.isRegularFileKey,.fileSizeKey],errorHandler:{ _,error in failure = error; return false }) else { throw CocoaError(.fileReadUnknown) }
         var files:[File] = []
         for case let file as URL in items {
             try Task.checkCancellation()
             let info = try file.resourceValues(forKeys:[.isRegularFileKey,.fileSizeKey])
             if info.isRegularFile == true {
-                let path = String(file.path.dropFirst(root.path.count+1))
-                _ = try ProjectPayload.checked(path,root:root)
+                let components = file.standardizedFileURL.pathComponents
+                guard components.starts(with:base.pathComponents),components.count > base.pathComponents.count else { throw CocoaError(.fileReadNoPermission) }
+                let path = components.dropFirst(base.pathComponents.count).joined(separator:"/")
+                _ = try ProjectPayload.checked(path,root:base)
                 files.append(.init(path:path,bytes:info.fileSize ?? 0,sha256:try ExportChecksum.sha256(file)))
             }
         }

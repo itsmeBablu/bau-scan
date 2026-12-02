@@ -21,7 +21,7 @@ import Observation
         let pose = (0..<4).flatMap { c in (0..<4).map { Double(m[c][$0]) } }
         let time = frame.timestamp
         let encoded = await Task.detached(priority:.userInitiated) {
-            TechnicalRoomKeyframeCollector.jpeg(frame:frame)
+            TechnicalRoomKeyframeCollector.jpeg(frame:frame,orientForDisplay:true)
         }.value
         guard let encoded,assetBytes+encoded.data.count <= SurveyPhotoStore.maximumBytes else {
             error = "Photo budget reached or image encoding failed. Save this scan."; return

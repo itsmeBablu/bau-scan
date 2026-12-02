@@ -14,28 +14,28 @@ actor PhotoThumbnailCache {
         let file = try SafePackageRead.fileURL(asset.url,root:asset.root)
         let revision = try SavedFileRevision(file)
         guard revision.bytes <= 4*1_048_576 else { throw CocoaError(.fileReadTooLarge) }
-        let key = "file|\(revision.path)|\(String(describing:revision.modified))|\(revision.bytes)|\(revision.fileID)|\(maximumPixelSize)" as NSString
+        let key = "file|\(revision.path)|\(String(describing:revision.modified))|\(revision.bytes)|\(revision.fileID)|\(maximumPixelSize)|\(PhotoImageProcessor.sensorOrientation(cameraPose:asset.photo.pose).rawValue)" as NSString
         try validateSize(maximumPixelSize)
         if let image = cache.object(forKey: key) { return image }
-        return try decode(asset.image().jpegData, maximumPixelSize: maximumPixelSize, key: key)
+        return try decode(asset.image().jpegData, maximumPixelSize: maximumPixelSize, key: key,cameraPose:asset.photo.pose)
     }
 
-    func image(data: Data, maximumPixelSize: Int = 400) throws -> CGImage {
+    func image(data: Data, maximumPixelSize: Int = 400,cameraPose:[Double]? = nil) throws -> CGImage {
         try Task.checkCancellation()
         try validateSize(maximumPixelSize)
         guard !data.isEmpty, data.count <= 20 * 1_048_576 else { throw CocoaError(.fileReadTooLarge) }
         let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        let key = "bytes|\(digest)|\(maximumPixelSize)" as NSString
+        let key = "bytes|\(digest)|\(maximumPixelSize)|\(PhotoImageProcessor.sensorOrientation(cameraPose:cameraPose).rawValue)" as NSString
         if let image = cache.object(forKey: key) { return image }
-        return try decode(data, maximumPixelSize: maximumPixelSize, key: key)
+        return try decode(data, maximumPixelSize: maximumPixelSize, key: key,cameraPose:cameraPose)
     }
 
     private func validateSize(_ size: Int) throws {
         guard (1...2400).contains(size) else { throw CocoaError(.fileReadTooLarge) }
     }
-    private func decode(_ data: Data, maximumPixelSize: Int, key: NSString) throws -> CGImage {
+    private func decode(_ data: Data, maximumPixelSize: Int, key: NSString,cameraPose:[Double]? = nil) throws -> CGImage {
         try Task.checkCancellation()
-        let image = try PhotoImageProcessor.thumbnail(data,maximumPixelSize:maximumPixelSize)
+        let image = try PhotoImageProcessor.thumbnail(data,maximumPixelSize:maximumPixelSize,cameraPose:cameraPose)
         try Task.checkCancellation()
         cache.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
         return image

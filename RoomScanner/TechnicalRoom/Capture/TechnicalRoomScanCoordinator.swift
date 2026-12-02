@@ -304,7 +304,7 @@ final class TechnicalRoomScanCoordinator: NSObject, @preconcurrency ARSessionDel
         takingPhoto = true
         let requestGeneration = generation
         photoTask = Task { @MainActor [weak self] in
-            let copied = await Task.detached(priority: .userInitiated) { TechnicalRoomKeyframeCollector.capture(frame: frame,depth: depth,maximumDimension: 1600) }.value
+            let copied = await Task.detached(priority: .userInitiated) { TechnicalRoomKeyframeCollector.capture(frame: frame,depth: depth,maximumDimension: 1600,orientForDisplay:true) }.value
             guard let self else { return }
             defer { self.takingPhoto = false; self.photoTask = nil }
             guard self.generation == requestGeneration else { return }

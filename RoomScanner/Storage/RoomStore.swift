@@ -345,7 +345,8 @@ final class RoomStore {
             }
             return stored
         }
-        var rebuilt = try HouseBuilder().build(from: structure, name: record.name)
+        let planning = try CaptureObservationRecovery.applying(HouseCaptureObservationStore.read(in:url),to:structure)
+        var rebuilt = try HouseBuilder().build(from: planning, name: record.name)
         rebuilt.id = stored.id
         if record.schemaVersion >= FloorPlan.schemaVersion {
             rebuilt = HouseBuilder.retainingRoomIdentity(rebuilt,from:stored)
