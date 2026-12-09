@@ -160,9 +160,15 @@ struct RenovationNavigation: View {
     private var projects: some View {
         Group {
             if projectLayout == "list" {
-                List {
-                    ForEach(visibleProjects) { projectLink($0,card:false) }
-                    if visibleProjects.isEmpty { projectEmptyState }
+                ScrollView {
+                    LazyVStack(spacing:DS.Spacing.m) {
+                        ForEach(visibleProjects) { project in
+                            projectLink(project,card:false)
+                                .frame(maxWidth:.infinity,alignment:.leading)
+                                .dsLibraryCard()
+                        }
+                        if visibleProjects.isEmpty { projectEmptyState }
+                    }.padding(DS.Spacing.l)
                 }
             } else {
                 ScrollView {
@@ -177,12 +183,21 @@ struct RenovationNavigation: View {
             }
         }.navigationTitle("Projects").searchable(text:$projectQuery,prompt:"Search projects")
             .toolbar { ToolbarItemGroup(placement:.topBarLeading) {
-                Button { creating = true } label: { Label("New project",systemImage:"plus").labelStyle(.iconOnly).font(.body.weight(.light)) }
                 Menu("View options",systemImage:"line.3.horizontal.decrease") {
                     Picker("Layout",selection:$projectLayout) { Label("Grid",systemImage:"square.grid.2x2").tag("grid"); Label("List",systemImage:"list.bullet").tag("list") }
                     Toggle("Newest first",isOn:$sortNewest)
                 }
             } }
+            .safeAreaInset(edge:.bottom,alignment:.trailing) {
+                Button { creating = true } label: {
+                    Label("Add Project",systemImage:"plus")
+                        .font(.body.weight(.light))
+                        .padding(.horizontal,DS.Spacing.l).padding(.vertical,DS.Spacing.m)
+                }
+                .buttonStyle(.plain)
+                .liquidGlass(cornerRadius:28)
+                .padding(.trailing,DS.Spacing.l).padding(.bottom,DS.Spacing.s)
+            }
             .refreshable { await workspace.reload(location:store.location) }
     }
     private var projectEmptyState:some View {
@@ -484,6 +499,7 @@ struct ProjectChatWorkspace: View {
     let projectID: UUID
     @Binding var savedReference: ProjectReference?
     @State private var selectedTab = 0
+    @State private var compactBar = false
     @AppStorage("ui.studioLibrary.layout") private var studioLayout = "grid"
     @State private var sharingProject:RenovationProject?
     @State private var paths = (0..<5).map { _ in NavigationPath() }
@@ -501,6 +517,8 @@ struct ProjectChatWorkspace: View {
             Tab(value:3) { workspacePage(3) } label: { nativeTabLabel("Studio",index:3) }
             Tab(value:4) { workspacePage(4) } label: { nativeTabLabel("Settings",index:4) }
         }
+        .modifier(ProjectTabScrollBehavior())
+        .onChange(of:selectedTab) { _,_ in compactBar = false }
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden()
         .onAppear { workspace.currentProjectID = projectID }
@@ -516,9 +534,9 @@ struct ProjectChatWorkspace: View {
         }
     }
     private func nativeTabLabel(_ title:LocalizedStringKey,index:Int) -> some View {
-        Label { Text(title) } icon: {
-            Image(uiImage:ProjectTabOutline.images[index]).renderingMode(.template)
-        }
+        Image(uiImage:ProjectTabOutline.images[index])
+            .renderingMode(.template)
+            .accessibilityLabel(title)
     }
     @ViewBuilder private func workspacePage(_ index:Int) -> some View {
         switch index {
@@ -529,8 +547,18 @@ struct ProjectChatWorkspace: View {
             projectStack("Studio",index:3) {
                 ScrollView {
                     VStack(alignment:.leading,spacing:DS.Spacing.l) {
-                        Text("Saved Studio designs").font(.headline); cards(entries.filter(\.isDesign))
-                        cards(studioSources,studio:true)
+                        ForEach([false,true],id:\.self) { technical in
+                            let designs = entries.filter { $0.isDesign && ($0.reference.kind == .designTechnical) == technical }
+                            let sources = studioSources.filter { ($0.reference.kind == .technicalRoom) == technical }
+                            if !designs.isEmpty || !sources.isEmpty {
+                                Text(technical ? "Technik" : "House").font(.title2.weight(.semibold))
+                                if !designs.isEmpty {
+                                    Text("Saved Studio designs").font(.headline)
+                                    cards(designs)
+                                }
+                                cards(sources,studio:true)
+                            }
+                        }
                     }.padding(DS.Spacing.l)
                 }
             }
@@ -540,7 +568,14 @@ struct ProjectChatWorkspace: View {
     private func projectStack<Content: View>(_ title: LocalizedStringKey,index:Int, @ViewBuilder content: () -> Content) -> some View {
         NavigationStack(path:$paths[index]) {
             content()
+                .background(ProjectBarAnimator(compact:compactBar,hidden:!paths[index].isEmpty).frame(width:0,height:0))
+                .onScrollGeometryChange(for:CGFloat.self) { $0.contentOffset.y+$0.contentInsets.top } action: { old,new in
+                    guard index == selectedTab,abs(new-old) > 0.5 else { return }
+                    if new < 20 || new < old { compactBar = false }
+                    else if new > old { compactBar = true }
+                }
                 .navigationTitle(title)
+                .animation(.smooth(duration:0.3),value:paths[index].count)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(.visible, for: .navigationBar)
                 .toolbar {
@@ -583,7 +618,10 @@ struct ProjectChatWorkspace: View {
                             } else { Text(organization.levelName(locale:AppLanguage.locale)).font(.caption).foregroundStyle(.secondary) }
                         }
                     }
-                    ProjectEntryRow(entry:entry,openAsDesign:studio,card:studioLayout != "list").dsLibraryButton()
+                    ProjectEntryRow(entry:entry,openAsDesign:studio,card:studioLayout != "list")
+                        .frame(maxWidth:.infinity,alignment:.leading)
+                        .modifier(StudioListCard(enabled:studioLayout == "list"))
+                        .dsLibraryButton()
                 }
             }
         }
@@ -650,3 +688,35 @@ struct RenovationItemDestination: View {
         }
     }
 }
+
+#if os(iOS)
+private struct ProjectTabScrollBehavior:ViewModifier {
+    func body(content:Content) -> some View {
+        if #available(iOS 26,*) { content.tabBarMinimizeBehavior(.never) }
+        else { content }
+    }
+}
+private struct StudioListCard:ViewModifier {
+    let enabled:Bool
+    @ViewBuilder func body(content:Content) -> some View {
+        if enabled { content.dsLibraryCard() } else { content }
+    }
+}
+#endif
+
+#if os(iOS)
+private struct ProjectBarAnimator:UIViewControllerRepresentable {
+    var compact:Bool
+    var hidden:Bool
+    func makeUIViewController(context:Context) -> UIViewController { UIViewController() }
+    func updateUIViewController(_ controller:UIViewController,context:Context) {
+        DispatchQueue.main.async {
+            guard let bar = (controller.tabBarController ?? controller.parent?.tabBarController)?.tabBar else { return }
+            let reduced = UIAccessibility.isReduceMotionEnabled
+            UIView.animate(withDuration:reduced ? 0 : 0.3,delay:0,options:[.beginFromCurrentState,.allowUserInteraction,.curveEaseInOut]) {
+                bar.transform = hidden ? .identity : CGAffineTransform(scaleX:compact ? 0.86 : 1,y:compact ? 0.88 : 1)
+            }
+        }
+    }
+}
+#endif

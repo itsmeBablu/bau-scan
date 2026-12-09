@@ -36,6 +36,7 @@ struct ProjectShareView:View {
                         Text(project.name).font(.headline)
                         ShareLink(item:file) { Label("AirDrop / Share entire project",systemImage:"square.and.arrow.up") }.dsProminentControl()
                         Text("Includes original scans, Studio designs, photos, voice notes and project details.").font(.caption).foregroundStyle(.secondary)
+                        NavigationLink("Export all floors · layouts and reports ZIP") { ProjectLayoutShareView(projectID:project.id,projectName:project.name,root:notesRoot) }
                     }.padding()
                 } else if let error { ContentUnavailableView("Project sharing failed",systemImage:"exclamationmark.triangle",description:Text(error)) }
                 else { DWalkLoadingView(title:"Preparing entire project…") }
@@ -57,6 +58,7 @@ struct ProjectShareView:View {
             if file != nil || error != nil,let scratch { try? FileManager.default.removeItem(at:scratch) }
         }
     }
+
 }
 
 struct ProjectReceiveView:View {

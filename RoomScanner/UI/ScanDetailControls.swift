@@ -3,7 +3,7 @@ import SwiftUI
 extension View {
     @ViewBuilder func scanWorkspaceFocus() -> some View {
         #if os(iOS)
-        self.toolbar(.hidden,for:.tabBar)
+        self.background(AnimatedTabBarFocus().frame(width:0,height:0))
         #else
         self
         #endif
@@ -31,6 +31,7 @@ struct ScanDetailToolbar: ToolbarContent {
     let design: () -> Void
     let rename: () -> Void
     var radiators: (() -> Void)? = nil
+    var adjustPlan:(() -> Void)? = nil
     var observedRecoveryApplied:Bool? = nil
     var toggleObservedRecovery:(() -> Void)? = nil
     var body: some ToolbarContent {
@@ -43,6 +44,7 @@ struct ScanDetailToolbar: ToolbarContent {
         }
         ToolbarItem(placement:.primaryAction) {
             Menu {
+                if let adjustPlan { Button("Adjust Plan",systemImage:"slider.horizontal.3",action:adjustPlan).disabled(!ready) }
                 Button(action:design) { Label("Open in Design",systemImage:"square.stack.3d.up") }.disabled(!ready)
                 if let radiators { Button(action:radiators) { Label("Radiators",systemImage:"radiator") }.disabled(!ready) }
                 if let applied = observedRecoveryApplied,let toggleObservedRecovery {
@@ -65,6 +67,24 @@ struct ScanDetailKeyboardShortcuts: View {
             Button("") { selection = .viewer }.keyboardShortcut("2",modifiers:.command)
             Button("") { selection = .measures }.keyboardShortcut("3",modifiers:.command)
             Button("") { selection = .photos }.keyboardShortcut("4",modifiers:.command)
+        }
+    }
+}
+#endif
+
+#if os(iOS)
+private struct AnimatedTabBarFocus:UIViewControllerRepresentable {
+    func makeUIViewController(context:Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller:Controller,context:Context) {}
+    final class Controller:UIViewController {
+        override func viewWillAppear(_ animated:Bool) {
+            super.viewWillAppear(animated)
+            tabBarController?.tabBar.transform = .identity
+            tabBarController?.setTabBarHidden(true,animated:!UIAccessibility.isReduceMotionEnabled)
+        }
+        override func viewWillDisappear(_ animated:Bool) {
+            super.viewWillDisappear(animated)
+            tabBarController?.setTabBarHidden(false,animated:!UIAccessibility.isReduceMotionEnabled)
         }
     }
 }

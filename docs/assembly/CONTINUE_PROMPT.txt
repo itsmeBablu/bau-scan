@@ -1,0 +1,26 @@
+Continue the existing bau-scan goal in https://github.com/itsmeBablu/bau-scan.
+Pull main safely, preserve local changes, and read applicable AGENTS.md plus:
+- docs/assembly/GOAL_HANDOFF.md
+- docs/assembly/ORIGINAL_GOAL.md
+- docs/assembly/LIVE_CAPTURE_REQUIREMENT.md
+
+The full goal is NOT complete. Preserve continuous Finish-once capture and original
+scan data. Later orange/green scanning requirements supersede the original white
+outline instruction. Continue the entire objective, not only passing current tests.
+
+Start by verifying the handoff worktree/build state. The concrete next task is the
+USD export hierarchy: replace its OBJ->Model I/O grouping bridge with direct named
+SceneKit geometry under stable floor/room/element nodes. Keep the whole-floor
+resolved wall mesh (no duplicate party walls), explicit metre units, source IDs,
+opening cuts and elevations. Independently validate the output. usdchecker material
+errors are currently disclosed and must not be reported as solved without evidence.
+
+Then pursue the remaining capture/assembly, topology, attic/dormer, stairs/export,
+localization and physical acceptance requirements listed in GOAL_HANDOFF.md. Use
+original scan packages when available; screenshots and synthetic fixtures do not
+prove the physical house result. Serialize Xcode jobs to avoid build.db locks.
+
+Keep the goal active until a requirement-by-requirement completion audit passes.
+Report real platform/evidence blockers honestly. Update files/line counts for final
+delivery. Install a signed build on the available iPhone when authorized; never
+uninstall or clear its saved scans. Do not push subsequent work without authorization.

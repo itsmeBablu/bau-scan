@@ -19,7 +19,7 @@ final class RealHouseTests: XCTestCase {
         XCTAssertGreaterThan(before, 0)
         XCTAssertGreaterThan(after, 0)
         let graph = HouseWallGraph(house: house)
-        let expected = ResolvedWallGeometry.solids(house: house, graph: graph).filter { $0.bottom == 0 }.count
+        let expected = ResolvedWallGeometry.solids(house: house, graph: graph, planCut: true).filter { $0.bottom == 0 }.count
         XCTAssertEqual(after, expected)
     }
     /// Noms indépendants de la langue du système : on teste la composition, pas la traduction.

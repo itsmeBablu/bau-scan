@@ -13,12 +13,14 @@ struct DXFExporter {
     enum Layer: String, CaseIterable {
         case walls = "WALLS", doors = "DOORS", windows = "WINDOWS", openings = "OPENINGS"
         case floor = "FLOOR", objects = "OBJECTS", dimensions = "DIMENSIONS", text = "TEXT"
+        case roofWindows = "ROOF_WINDOWS",overhead = "OVERHEAD",stairs = "STAIRS"
         func name(locale: Locale) -> String {
             guard locale.identifier.hasPrefix("de") else { return rawValue }
             switch self {
             case .walls: return "WAENDE"; case .doors: return "TUEREN"; case .windows: return "FENSTER"
             case .openings: return "OEFFNUNGEN"; case .floor: return "BODEN"; case .objects: return "OBJEKTE"
             case .dimensions: return "BEMASSUNG"; case .text: return "TEXT"
+            case .roofWindows:return "DACHFENSTER";case .overhead:return "UEBERKOPF";case .stairs:return "TREPPEN"
             }
         }
         /// ACI color index.
@@ -26,13 +28,21 @@ struct DXFExporter {
             switch self {
             case .walls: 7; case .doors: 3; case .windows: 5; case .openings: 8
             case .floor: 254; case .objects: 8; case .dimensions: 4; case .text: 2
+            case .roofWindows:5;case .overhead:8;case .stairs:7
             }
         }
     }
 
-    func dxf(for house: House) -> String {
+    func dxf(for house: House,architecturalFeatures:[ArchitecturalFeature] = [],roofWindows:[InclinedOpening] = []) -> String {
         var e = Entities(fmt:fmt,locale:locale)
         let graph = HouseWallGraph(house: house)
+        for opening in roofWindows where opening.corners.count == 4 {
+            e.polyline(opening.corners.map { Point2D(x:$0.x,y:-$0.z) },layer:.roofWindows)
+        }
+        for feature in architecturalFeatures {
+            if feature.kind == .overheadBeam { e.polyline(feature.footprint,layer:.overhead) }
+            else if [.stairFlight,.landing,.stairOpening].contains(feature.kind) { e.polyline(feature.footprint,layer:.stairs) }
+        }
         for solid in ResolvedWallGeometry.solids(house: house, graph: graph,planCut:true) where solid.bottom == 0 {
             e.polyline(solid.footprint, layer: .walls)
         }

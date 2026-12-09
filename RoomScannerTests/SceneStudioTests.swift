@@ -1000,7 +1000,10 @@ final class SceneStudioTests: XCTestCase {
         func tabs(_ controller:UIViewController) -> [UITabBarController] {
             (controller as? UITabBarController).map { [$0] } ?? controller.children.flatMap(tabs)
         }
-        XCTAssertEqual(try XCTUnwrap(tabs(hosting).first).tabBar.items?.compactMap(\.title),["Project","House","Technik","Studio","Settings"])
+        let items = try XCTUnwrap(tabs(hosting).first?.tabBar.items)
+        XCTAssertEqual(items.count,5)
+        XCTAssertTrue(items.allSatisfy { $0.image != nil },"Every working area retains its outline icon")
+        XCTAssertTrue(items.allSatisfy { ($0.title ?? "").isEmpty },"The compact bar is icon-only by user preference")
     }
     @MainActor func testPhoneStudioKeepsCanvasFullHeightWithInspectorClosed() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

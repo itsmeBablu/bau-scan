@@ -40,7 +40,7 @@ enum ProjectTransferPackage {
         let projectData = notesRoot.appendingPathComponent("Projects/\(projectID.uuidString)")
         if FileManager.default.fileExists(atPath:projectData.path) {
             // Only project-owned data, never app credentials, settings or unrelated projects.
-            for name in ["ARNotes","Exports"] {
+            for name in ["ARNotes","Exports","layout-revisions.json"] {
                 let source = projectData.appendingPathComponent(name)
                 if FileManager.default.fileExists(atPath:source.path) {
                     try ProjectPayload.copy(source,to:payload.appendingPathComponent("Projects/\(projectID.uuidString)/\(name)"))

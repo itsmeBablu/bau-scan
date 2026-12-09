@@ -28,7 +28,7 @@ enum RevitResolvedHouseMapper {
                 let entity = model.product("IFCWALL",key:key,name:wall.wallType == .interior ? "Interior wall" : "Exterior wall",
                     placement:model.placement(.init(x:0,y:0,z:elevation)),shape:shape,suffix:options.schema == .ifc4 ? ",.NOTDEFINED." : "")
                 entities[wall.id] = entity; model.elements[story.index,default:[]].append(entity)
-                let source = wall.thicknessSource == .measured ? "measured scan gap" : wall.thicknessSource == .entered ? "stored override; acquisition unverified" : "default assumption"
+                let source = wall.thicknessSource == .measured ? "independently registered opposing faces" : wall.thicknessSource == .entered ? "stored override; acquisition unverified" : wall.thicknessSource == .assumed ? "unverified face separation or explicit assumption" : "default assumption"
                 model.properties(entity,key:key,name:"Bau_Geometry",values:[("ThicknessM","IFCLENGTHMEASURE(\(IFCWriter.number(wall.thickness)))"),("ThicknessSource","IFCLABEL(\(IFCWriter.text(source)))"),("AccuracyMm","$"),("DeviceValidationPending","IFCBOOLEAN(.T.)")])
             }
             for room in story.rooms {
@@ -79,6 +79,7 @@ enum RevitResolvedHouseMapper {
                 }
                 let profile = model.polygon(room.floorPolygon.map(room.transform.apply))
                 let space = model.product("IFCSPACE",key:roomKey+"/space",name:room.name,placement:model.placement(.init(x:0,y:0,z:elevation)),shape:model.extrusion(profile,length:room.ceilingHeight.upperBound),suffix:",.ELEMENT.,.INTERNAL.,$")
+                model.properties(space,key:roomKey+"/identity",name:"AcceptedLayoutIdentity",values:[("RoomID","IFCTEXT(\(IFCWriter.text(room.id.uuidString)))")])
                 model.aggregate(parent:storey,children:[space],key:roomKey+"/space")
                 let quantity = model.writer.add("IFCQUANTITYAREA","'NetFloorArea',$,$,\(IFCWriter.number(RoomMeasurements(plan:room).floorArea))"+(options.schema == .ifc4 ? ",$" : ""))
                 let set = model.writer.add("IFCELEMENTQUANTITY","\(IFCWriter.guid(roomKey+"/area")),#\(model.owner),'BaseQuantities',$,$,(#\(quantity))")

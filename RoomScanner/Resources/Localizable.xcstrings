@@ -4353,6 +4353,11 @@
         }
       }
     },
+    "Add Project": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Projekt hinzufügen" } }
+      }
+    },
     "New project": {
       "localizations": {
         "de": {

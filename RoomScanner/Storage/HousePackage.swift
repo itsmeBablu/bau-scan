@@ -89,7 +89,9 @@ struct HousePackage {
     }
 
     static func readHouse(from url: URL) throws -> House {
-        try RoomPackage.coordinatedRead(at: url) { u in try RoomPackage.decoder.decode(House.self, from: SafePackageRead.data(u.appendingPathComponent(F.house),root:u)) }
+        let original = try RoomPackage.coordinatedRead(at: url) { u in try RoomPackage.decoder.decode(House.self, from: SafePackageRead.data(u.appendingPathComponent(F.house),root:u)) }
+        if let accepted = try ProjectLayoutStore.read(root:url,projectID:original.id)?.current.floors.first?.house { return accepted }
+        return original
     }
     static func readRadiators(from url: URL) throws -> HouseRadiatorSurvey? {
         try RoomPackage.coordinatedRead(at: url) { root in

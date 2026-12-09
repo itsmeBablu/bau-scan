@@ -251,7 +251,7 @@ struct StudioEditorView: View {
         .focusedSceneValue(\.studioSession, session)
         #if os(iOS)
         .toolbar(.hidden,for:.navigationBar)
-        .toolbar(.hidden,for:.tabBar)
+        .scanWorkspaceFocus()
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size in landscape = size.width > size.height; canvasWidth = size.width }
         .sheet(isPresented: Binding(get: { showInspector && !landscape },set: { if !landscape { showInspector = $0 } })) {
             NavigationStack {

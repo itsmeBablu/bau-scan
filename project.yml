@@ -135,7 +135,7 @@ targets:
             NSUbiquitousContainerIsDocumentScopePublic: true
             NSUbiquitousContainerName: dWalkScan
             NSUbiquitousContainerSupportedFolderLevels: Any
-        UILaunchScreen: {}
+        UILaunchStoryboardName: LaunchScreen
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
@@ -224,6 +224,7 @@ targets:
         excludes:
           - "**/*.entitlements"
           - "Info*.plist"
+          - "Resources/LaunchScreen.storyboard"
           - "Scan/**"
           - "Viewer/ARPlacementController.swift"
     settings:

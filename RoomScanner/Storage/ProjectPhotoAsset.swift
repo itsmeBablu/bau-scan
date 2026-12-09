@@ -12,7 +12,7 @@ struct ProjectPhotoAsset: Identifiable, Equatable {
     var title: String { roomName+" · "+String(photo.number) }
     static func visible(_ assets: [Self], in house: House, fullHouse: House?) -> [Self] {
         guard let fullHouse, Set(house.stories.map(\.index)) != Set(fullHouse.stories.map(\.index)) else { return assets }
-        let visible = Set(house.allRooms.map(\.id))
+        let visible = Set(house.allRooms.flatMap { [$0.id]+($0.joinedFromRoomIDs ?? [])+($0.joinedCaptureIDs ?? []) })
         let bySource = Dictionary(grouping: fullHouse.allRooms) { $0.sourceCaptureID ?? $0.id }
         return assets.filter { asset in
             guard let id = asset.photo.roomID else { return false }

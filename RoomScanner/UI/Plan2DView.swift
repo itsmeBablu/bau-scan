@@ -4,6 +4,8 @@ import SwiftUI
 /// pinch/scroll zoom, pan drag, double-tap to recenter, 2-point measurement, and photo markers.
 struct Plan2DView: View {
     let house: House
+    var highlightedWallIDs:Set<UUID> = []
+    var resetRequest:Int = 0
     var evidenceHouse: House? = nil
     var packageURL: URL? = nil
     @AppStorage("plan.interiorWallHatch") private var interiorWallHatch = "same"
@@ -136,6 +138,7 @@ struct Plan2DView: View {
             .clipped()
         }
         .accessibilityLabel(Text("plan.accessibility"))
+        .onChange(of:resetRequest) { _,_ in resetView() }
         .task(id: packageURL) {
             notes = []; allPhotos = []; selectedNote = nil; selectedPhoto = nil; noteError = nil
             guard let url = packageURL else { return }
@@ -235,6 +238,7 @@ struct Plan2DView: View {
         guard size.width > 10, size.height > 10 else { return nil }
         _ = decimalPlaces // Invalidate the drawing when display precision changes.
         var r = PlanRenderer()
+        r.options.highlightedWallIDs = highlightedWallIDs
         r.options.unit = projectPreferences?.units.flatMap(MeasurementUnit.init(rawValue:)) ?? (appUnit == .both ? .meters : appUnit)
         r.options.locale = locale
         r.options.textScale = CGFloat(textScale)

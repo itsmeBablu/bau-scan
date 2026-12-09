@@ -34,7 +34,7 @@ struct ProjectStudioCover:View {
                     guard !Task.isCancelled else { return }
                     let view = SCNView(frame:CGRect(x:0,y:0,width:320,height:240))
                     let controller = StudioSceneController(); controller.view = view; controller.darkAppearance = colorScheme == .dark
-                    controller.configure(document,story:document.shell.stories.first?.index ?? 0,cutaway:true,selected:nil,moving:false,reset:0)
+                    controller.configure(document,story:document.shell.stories.first?.index ?? 0,cutaway:false,selected:nil,moving:false,reset:0)
                     let data = try controller.png(size:.init(width:400,height:300))
                     guard !Task.isCancelled else { return }
                     let decoded = try await PhotoThumbnailCache.shared.image(data:data,maximumPixelSize:400)

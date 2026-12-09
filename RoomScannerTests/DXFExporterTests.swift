@@ -84,3 +84,13 @@ final class DXFExporterTests: XCTestCase {
         }
     }
 }
+
+extension DXFExporterTests {
+    func testRoofWindowProjectionUsesDedicatedLayer() {
+        let room = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"Room")
+        let opening = InclinedOpening(id:UUID(),hostFaceID:UUID(),corners:[.init(x:1,y:2,z:1),.init(x:2,y:2,z:1),.init(x:2,y:3,z:2),.init(x:1,y:3,z:2)],confirmed:true)
+        let text = DXFExporter(locale:Locale(identifier:"en_US")).dxf(for:House(room:room),roofWindows:[opening])
+        XCTAssertTrue(text.contains("8\nROOF_WINDOWS\n"))
+        XCTAssertTrue(text.contains("20\n-1"))
+    }
+}

@@ -166,7 +166,7 @@ final class HouseWallGraphTests: XCTestCase {
         let graph = HouseWallGraph(house: house)
         let shared = try XCTUnwrap(graph.walls.first { $0.wallType == .interior })
         XCTAssertEqual(shared.thickness, 0.12, accuracy: 0.00001)
-        XCTAssertEqual(shared.thicknessSource, .measured)
+        XCTAssertEqual(shared.thicknessSource, .assumed)
         XCTAssertEqual(house, original)
         for room in house.allRooms {
             XCTAssertEqual(RoomMeasurements(plan: room), RoomMeasurements(plan: try XCTUnwrap(original.allRooms.first { $0.id == room.id })))

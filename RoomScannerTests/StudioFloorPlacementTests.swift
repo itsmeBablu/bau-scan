@@ -16,7 +16,9 @@ final class StudioFloorPlacementTests: XCTestCase {
         XCTAssertEqual(faced.scanReference,item.scanReference)
         var reverse = document
         reverse.shell.stories[0].rooms[0].walls[0].segment = .init(start:.init(x:4,y:0),end:.init(x:0,y:0))
-        XCTAssertEqual(StudioPlacement.facingRoom(item,in:reverse).yaw,faced.yaw,accuracy:1e-8)
+        let reversedYaw = StudioPlacement.facingRoom(item,in:reverse).yaw
+        XCTAssertEqual(sin(reversedYaw),sin(faced.yaw),accuracy:1e-8)
+        XCTAssertEqual(cos(reversedYaw),cos(faced.yaw),accuracy:1e-8)
         var outside = item; outside.position.x = 8
         XCTAssertEqual(StudioPlacement.facingRoom(outside,in:document),outside)
     }

@@ -41,10 +41,10 @@ final class IFCModel {
         guard !children.isEmpty else { return }
         writer.add("IFCRELAGGREGATES", "\(IFCWriter.guid(projectKey+"/aggregate/"+key)),#\(owner),$,$,#\(parent),\(IFCWriter.refs(children))")
     }
-    func storey(_ index: Int, elevation: Double, method: String) -> Int {
+    func storey(_ index: Int, elevation: Double, method: String,identity:UUID? = nil,name:String? = nil) -> Int {
         if let existing = storeys[index] { return existing }
         let location = placement(P(x:0,y:0,z:elevation))
-        let id = writer.add("IFCBUILDINGSTOREY", "\(IFCWriter.guid(projectKey+"/storey/\(index)")),#\(owner),\(IFCWriter.text("Storey \(index)")),\(IFCWriter.text(method)),$,#\(location),$,$,.ELEMENT.,\(IFCWriter.number(elevation))")
+        let id = writer.add("IFCBUILDINGSTOREY", "\(IFCWriter.guid(identity?.uuidString ?? projectKey+"/storey/\(index)")),#\(owner),\(IFCWriter.text(name ?? "Storey \(index)")),\(IFCWriter.text(method)),$,#\(location),$,$,.ELEMENT.,\(IFCWriter.number(elevation))")
         storeys[index] = id
         elevations[index] = elevation
         return id

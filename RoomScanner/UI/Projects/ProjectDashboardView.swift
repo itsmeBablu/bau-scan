@@ -45,6 +45,7 @@ struct RenovationProjectPage: View {
                             .font(.caption).foregroundStyle(.secondary)
                         DisclosureGroup("Floors & rooms") { roomDetails }
                         Button("Edit floors",systemImage:"building.2.crop.circle") { editingFloors = true }
+                        NavigationLink("Project layouts") { ProjectLayoutEditor(projectID:projectID,projectName:project.name,entries:entries,root:workspace.notesRoot) }
                         if summaries.count < plans.count { Label("Some scan measurements are unavailable", systemImage: "exclamationmark.triangle").font(.caption) }
                     }.dsCard()
                     VStack(alignment: .leading, spacing: DS.Spacing.m) {
@@ -59,12 +60,16 @@ struct RenovationProjectPage: View {
                                         VStack(alignment:.leading,spacing:DS.Spacing.s) {
                                             let organization = workspace.organization(for:entry.reference)
                                             let levels = Array(Set(([organization?.level].compactMap { $0 })+(organization?.storyLevels?.values.map { $0 } ?? []))).sorted()
-                                            if !levels.isEmpty {
-                                                DSFlowLayout(spacing:DS.Spacing.s,lineSpacing:DS.Spacing.xs) {
-                                                    ForEach(levels,id:\.self) { level in DSFloorNumberBadge(level:level) }
-                                                }
-                                            }
                                             ProjectEntryRow(entry:entry,card:true,layoutPreview:true)
+                                                .overlay(alignment:.topLeading) {
+                                                    if !levels.isEmpty {
+                                                        DSFlowLayout(spacing:DS.Spacing.s,lineSpacing:DS.Spacing.xs) {
+                                                            ForEach(levels,id:\.self) { level in DSFloorNumberBadge(level:level) }
+                                                        }
+                                                        .padding(DS.Spacing.s)
+                                                        .allowsHitTesting(false)
+                                                    }
+                                                }
                                         }.frame(width:200)
                                     }
                                 }

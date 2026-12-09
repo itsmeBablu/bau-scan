@@ -56,6 +56,23 @@ final class ScanCoordinator {
     private var trackingStarted = false
     private let checkpointObserver = RoomCheckpointObserver()
     private var latestRoom: CapturedRoom?
+    var architecturalEdges:[(SIMD3<Float>,SIMD3<Float>,UUID)] {
+        guard let room = latestRoom else { return [] }
+        return liveCoverage.meshEdges + (room.walls+room.doors+room.windows+room.openings).flatMap { surface in
+            let x = surface.dimensions.x/2,y = surface.dimensions.y/2
+            let points = [SIMD4<Float>(-x,-y,0,1),SIMD4<Float>(x,-y,0,1),SIMD4<Float>(x,y,0,1),SIMD4<Float>(-x,y,0,1)].map { surface.transform*$0 }.map { SIMD3($0.x,$0.y,$0.z) }
+            return points.indices.map { (points[$0],points[($0+1)%points.count],LiveArchitecturalCoverage.edgeID(surface.identifier,index:$0)) }
+        }
+    }
+    private let liveCoverage = LiveArchitecturalCoverage()
+    private(set) var reviewEvidence:RoomReviewReadiness.Evidence?
+    var reviewStatus:RoomReviewReadiness.Status {
+        if let reviewEvidence { return RoomReviewReadiness.evaluate(reviewEvidence) }
+        // RoomPlan alone does not establish ceiling/slope/window-edge coverage.
+        // Until registered coverage evidence is available, never claim ready.
+        return RoomReviewReadiness.evaluate(.init(trackingStable:arSession.currentFrame.map { if case .normal = $0.camera.trackingState { return true };return false } ?? false,boundaryConsistent:false,architecturalInventoryComplete:false,features:[]))
+    }
+
     private var checkpointPolicy = ScanCheckpointPolicy()
     private var checkpointTask: Task<Void,Never>?
     private var checkpointTicker: Task<Void,Never>?
@@ -84,7 +101,11 @@ final class ScanCoordinator {
         }
         captureView.delegate = delegateProxy
         checkpointObserver.onUpdate = { [weak self] room in Task { @MainActor in
-            guard let self,self.state == .scanning else { return }; self.latestRoom = room; self.flushCheckpoint(.update)
+            guard let self,self.state == .scanning else { return }; self.latestRoom = room
+            if let frame = self.arSession.currentFrame {
+                self.reviewEvidence = self.liveCoverage.update(room:room,frame:frame,size:self.captureView.bounds.size,orientation:self.captureView.window?.windowScene?.interfaceOrientation ?? .portrait)
+            }
+            self.flushCheckpoint(.update)
         } }
     }
 
@@ -147,7 +168,17 @@ final class ScanCoordinator {
         checkpointTicker = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for:.seconds(1))
-                guard !Task.isCancelled else { return }; self?.flushCheckpoint(.update)
+                guard !Task.isCancelled,let self else { return }
+                self.flushCheckpoint(.update)
+                guard self.state == .scanning,let room = self.latestRoom,let frame = self.arSession.currentFrame else { continue }
+                // Copy bounded buffers before leaving the main actor. Never alter
+                // RoomPlan's session configuration or its Finish-once lifecycle.
+                let snapshot = TechnicalRoomMeshCollector.snapshot(frame:frame,alignmentVerified:true,maximumVertices:30_000,includeColors:false,maximumTriangles:60_000)
+                let proposal = await Task.detached(priority:.utility) { ArchitecturalMeshFaces.extract(snapshot,includeOpenings:true) }.value
+                guard self.state == .scanning,!Task.isCancelled else { return }
+                self.liveCoverage.envelope = ArchitecturalEnvelope(faces:proposal.faces)
+                self.liveCoverage.meshInventoryComplete = !snapshot.truncated && proposal.rejectedComponents == 0
+                self.reviewEvidence = self.liveCoverage.update(room:room,frame:frame,size:self.captureView.bounds.size,orientation:self.captureView.window?.windowScene?.interfaceOrientation ?? .portrait)
             }
         }
         cameraWatchdog?.cancel()

@@ -10,7 +10,7 @@ struct HouseWallSettings {
 
 struct ResolvedWall {
     enum WallType { case exterior, interior }
-    enum ThicknessSource { case measured, entered, defaultValue }
+    enum ThicknessSource { case measured, entered, assumed, defaultValue }
     var id: Int
     var segment: Segment2D
     var footprints: [[Point2D]] = []
@@ -62,6 +62,7 @@ struct HouseWallGraph {
         let segment: Segment2D
         let inward: Point2D
         let thickness: Double
+        let provenance: SharedWallMeasurement.Source?
     }
 
     init(house: House, settings: HouseWallSettings = HouseWallSettings()) {
@@ -82,7 +83,7 @@ struct HouseWallGraph {
                 let normal = segment.leftNormal
                 let probe = segment.midpoint + normal * 0.02
                 let inward = Polygon2D.contains(polygon, probe) ? normal : normal * -1
-                sources.append(Source(roomID:room.id,wallID:wall.id,segment:segment,inward:inward,thickness:wall.thickness))
+                sources.append(Source(roomID:room.id,wallID:wall.id,segment:segment,inward:inward,thickness:wall.thickness,provenance:wall.thicknessProvenance))
             }
         }
         var cuts = sources.map { [0.0, $0.segment.length] }
@@ -132,7 +133,24 @@ struct HouseWallGraph {
                 let entered = ([source.thickness]+peers.map { sources[$0].thickness }).filter {
                     $0.isFinite && $0 > 0 && $0 <= 2 && abs($0-FloorPlan.defaultWallThickness) > 0.000001
                 }.max()
-                let thickness = entered ?? (measured ? (gap ?? settings.interiorThickness) : (peer == nil ? settings.exteriorThickness : settings.interiorThickness))
+                var certified:[Source] = []
+                let contributors:[Source] = [source]+peers.map { sources[$0] }
+                for item in contributors {
+                    guard let provenance = item.provenance,provenance != SharedWallMeasurement.Source.unknown,
+                          item.thickness.isFinite,item.thickness > 0,item.thickness <= 2 else { continue }
+                    certified.append(item)
+                }
+                let preferred:Source? = certified.first(where:{ $0.provenance == SharedWallMeasurement.Source.manuallyVerified }) ?? certified.first
+                let fallbackThickness:Double = measured ? (gap ?? settings.interiorThickness) : (peer == nil ? settings.exteriorThickness : settings.interiorThickness)
+                let thickness:Double = preferred?.thickness ?? entered ?? fallbackThickness
+                let thicknessSource:ResolvedWall.ThicknessSource
+                if let provenance = preferred?.provenance {
+                    switch provenance {
+                    case .manuallyVerified: thicknessSource = .entered
+                    case .estimatedFromBothRooms: thicknessSource = .measured
+                    case .assumed,.unknown: thicknessSource = .assumed
+                    }
+                } else { thicknessSource = entered != nil ? .entered : measured ? .assumed : .defaultValue }
                 let offset: Point2D
                 if let peer {
                     offset = source.segment.leftNormal * (Self.dot(peer.segment.midpoint - midpoint, source.segment.leftNormal) / 2)
@@ -146,7 +164,7 @@ struct HouseWallGraph {
                 let other = Set(peers.map { sources[$0].roomID })
                 resolved.append(ResolvedWall(id: resolved.count, segment: segment, thickness: thickness,
                     wallType: peer == nil ? .exterior : .interior,
-                    thicknessSource: entered != nil ? .entered : measured ? .measured : .defaultValue,
+                    thicknessSource: thicknessSource,
                     roomIdsOnSideA: positive ? own : other, roomIdsOnSideB: positive ? other : own,
                     sourceWallIds: Set([source.wallID] + peers.map { sources[$0].wallID })))
             }

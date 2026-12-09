@@ -8,7 +8,7 @@ enum RevitIFCExporter {
         }
     }
     static func export(house: House?, technicalRooms: [RevitTechnicalRoomInput] = [],
-                       options: RevitExportOptions = .init()) throws -> Data {
+                       options: RevitExportOptions = .init(),envelopeFloor:ProjectLayoutRevision.Floor? = nil,acceptedFloors:[ProjectLayoutRevision.Floor] = [],acceptedRevision:Int? = nil) throws -> Data {
         guard options.includeArchitecture || options.includeMEP else { throw Failure.invalid("Select architecture or MEP") }
         guard house != nil || (options.includeMEP && !technicalRooms.isEmpty) else { throw Failure.invalid("No survey selected") }
         // JSONEncoder rejects NaN and infinity before STEP number serialization.
@@ -35,13 +35,44 @@ enum RevitIFCExporter {
         let keys = technicalRooms.map { $0.document.room.id.uuidString }.sorted()
         guard Set(keys).count == keys.count else { throw Failure.invalid("Duplicate technical room") }
         let model = IFCModel(options:options,key:house?.id.uuidString ?? keys.joined(separator:"/"),name:house?.name ?? "Technical room survey")
+        if let acceptedRevision,let house {
+            model.properties(model.project,key:house.id.uuidString+"/revision",name:"AcceptedLayoutIdentity",values:[("ProjectID","IFCTEXT(\(IFCWriter.text(house.id.uuidString)))"),("Revision","IFCINTEGER(\(acceptedRevision))")])
+        }
+        for floor in acceptedFloors {
+            let storey = model.storey(floor.order,elevation:floor.elevation ?? 0,method:floor.elevation == nil ? "Unknown building datum; local floor coordinates" : "Accepted floor elevation",identity:floor.id,name:floor.name)
+            model.properties(storey,key:floor.id.uuidString,name:"AcceptedLayout",values:[("FloorID","IFCTEXT(\(IFCWriter.text(floor.id.uuidString)))")])
+            if floor.elevation == nil { model.warnings.append(floor.name+": building elevation unknown; local floor datum retained.") }
+        }
         if let house { try RevitHouseMapper.map(house,model:model,options:options) }
         if options.includeMEP {
             for input in technicalRooms.sorted(by: { $0.document.room.id.uuidString < $1.document.room.id.uuidString }) {
                 try RevitTechnicalMapper.map(input,house:house,model:model,options:options)
             }
         }
+        if let envelopeFloor { try RevitEnvelopeMapper.map(envelopeFloor,model:model) }
+        for floor in acceptedFloors { try RevitEnvelopeMapper.map(floor,model:model) }
         model.finish()
         return model.writer.data(timestamp:options.timestamp)
     }
+    /// A single project/building contains every selected accepted floor once.
+    /// Export indices are local routing keys; stable storey identity is Floor.id.
+    static func export(projectLayout revision:ProjectLayoutRevision,projectName:String,options:RevitExportOptions = .init()) throws -> Data {
+        try revision.validate()
+        guard !revision.floors.isEmpty else { throw Failure.invalid("No accepted floors selected") }
+        var options = options;options.includeMEP = false
+        var floors:[ProjectLayoutRevision.Floor] = [],stories:[Story] = []
+        let ordered = revision.floors.sorted { $0.order == $1.order ? $0.id.uuidString < $1.id.uuidString : $0.order < $1.order }
+        for (index,original) in ordered.enumerated() {
+            guard original.house.stories.count <= 1 else { throw Failure.invalid("An accepted floor contains multiple storeys") }
+            var floor = original;floor.order = index
+            var rooms = floor.architecturalHouse.allRooms
+            for i in rooms.indices { rooms[i].story = index }
+            stories.append(.init(index:index,rooms:rooms))
+            options.storeyElevations[index] = floor.elevation ?? 0
+            floors.append(floor)
+        }
+        let house = House(id:revision.projectID,name:projectName,stories:stories)
+        return try export(house:house,options:options,acceptedFloors:floors,acceptedRevision:revision.revision)
+    }
+
 }

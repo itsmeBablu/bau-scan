@@ -119,7 +119,12 @@ struct ScanView: View {
                 }
             }.ignoresSafeArea().allowsHitTesting(false)
         }
+        ArchitecturalCaptureOutline(coordinator:coordinator).ignoresSafeArea()
         VStack {
+            Text(coordinator.reviewStatus.text)
+                .font(.headline).foregroundStyle(coordinator.reviewStatus.ready ? .green : .orange)
+                .padding(8).dsMaterial(in:Capsule())
+            if let instruction = coordinator.reviewStatus.instruction { Text(instruction).font(.caption).padding(6).dsMaterial(in:Capsule()) }
             HStack {
                 Button(role: .cancel) { coordinator.cancel(); dismiss() } label: { Text("Close") }
                     .buttonStyle(.bordered)
@@ -223,6 +228,7 @@ struct ScanView: View {
                 package.surveyPhotoAssets = try await photoCapture.assets()
                 let output = store.packageURL(for:package.record),finished = package
                 try await Task.detached(priority:.userInitiated) { try finished.write(to:output) }.value
+                if let evidence = coordinator.reviewEvidence { try await BackgroundWork.run { try CaptureReviewEvidenceStore.write(evidence,in:output) } }
                 let record = package.record; store.reload()
                 try await persistence.registerOrganization(for:.init(kind:.room,itemID:record.id,library:store.isCloud ? "icloud" : "local"),catalogueRoot:workspace?.notesRoot ?? StorageLocation.local().documentsURL)
                 failedSave = nil; await persistence.complete()
@@ -250,6 +256,7 @@ struct ScanView: View {
                 package.surveyPhotoAssets = try await photoCapture.assets()
                 let output = store.packageURL(for:package.record),finished = package
                 try await Task.detached(priority:.userInitiated) { try finished.write(to:output) }.value
+                if let evidence = coordinator.reviewEvidence { try await BackgroundWork.run { try CaptureReviewEvidenceStore.write(evidence,in:output) } }
                 let record = package.record; store.reload()
                 try await persistence.registerOrganization(for:.init(kind:.house,itemID:record.id,library:store.isCloud ? "icloud" : "local"),catalogueRoot:workspace?.notesRoot ?? StorageLocation.local().documentsURL)
                 failedSave = nil; await persistence.complete()

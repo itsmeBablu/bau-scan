@@ -184,7 +184,7 @@ enum ScanNoteRegistration {
     }
 
     static func visible(_ notes: [ARNote], in house: House) -> [ARNote] {
-        let rooms = Set(house.allRooms.map(\.id))
+        let rooms = Set(house.allRooms.flatMap { [$0.id]+($0.joinedFromRoomIDs ?? [])+($0.joinedCaptureIDs ?? []) })
         return notes.filter { $0.displayPosition != nil && $0.roomID.map(rooms.contains) == true }
     }
 }

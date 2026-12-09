@@ -78,7 +78,7 @@ final class RevitIFCExportTests: XCTestCase {
         XCTAssertEqual(count("IFCSLAB",in:text(output)),2)
         XCTAssertEqual(count("IFCSPACE",in:text(output)),2)
         XCTAssertEqual(output,try RevitIFCExporter.export(house:house,options:options))
-        XCTAssertTrue(text(output).contains("measured scan gap"))
+        XCTAssertTrue(text(output).contains("unverified face separation or explicit assumption"))
         let floors = try HouseBuilder().build(from:SyntheticRooms.twoStoryHouse(),name:"Storeys")
         let stacked = try RevitIFCExporter.export(house:floors)
         XCTAssertEqual(count("IFCBUILDINGSTOREY",in:text(stacked)),2)

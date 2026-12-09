@@ -358,8 +358,7 @@ struct DSFloorNumberBadge:View {
             .font(DS.Typography.caption.weight(.semibold)).monospacedDigit()
             .foregroundStyle(DS.ColorToken.accent.color)
             .padding(.horizontal,DS.Spacing.s).padding(.vertical,DS.Spacing.xs)
-            .background(DS.ColorToken.brandSubtle.color,in:Capsule())
-            .overlay(Capsule().strokeBorder(DS.ColorToken.separator.color,lineWidth:DS.Stroke.separator))
+            .modifier(DSMaterialSurface(shape:Capsule()))
             .fixedSize().accessibilityLabel(Text("Floor number")+Text(verbatim:" "+String(level)))
     }
 }

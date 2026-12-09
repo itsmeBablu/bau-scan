@@ -34,6 +34,8 @@ struct Wall: Codable, Equatable, Identifiable {
     var segment: Segment2D
     var height: Double
     var thickness: Double
+    /// Present only on derived geometry with explicit measurement provenance.
+    var thicknessProvenance: SharedWallMeasurement.Source? = nil
     var confidence: Confidence
 
     var start: Point2D { segment.start }
@@ -100,6 +102,9 @@ struct FloorPlan: Codable, Equatable, Identifiable {
     var floorSlabThickness: Double? = nil
     /// Multiple physical rooms may come from one continuous RoomPlan capture.
     var sourceCaptureID: UUID? = nil
+    /// Original room observations retained by a user-confirmed semantic join.
+    var joinedFromRoomIDs:[UUID]? = nil
+    var joinedCaptureIDs:[UUID]? = nil
 
     /// Floor extents must never grow to include loose furniture outside the room.
     var floorBounds: Rect2D {

@@ -15,6 +15,7 @@ struct HouseDetailView: View {
     @State private var selectedInitialStory = false
     @State private var renaming = false
     @State private var exporting = false
+    @State private var adjustingPlan = false
     @State private var showingRadiators = false
     @State private var showingStudio = false
     @State private var showingVoiceNotes = false
@@ -52,11 +53,15 @@ struct HouseDetailView: View {
                               design:{ viewerState.mode = .threeD; showingStudio = true },
                               rename:{ newName = currentRecord.name; renaming = true },
                               radiators:{ viewerState.mode = .threeD; showingRadiators = true },
+                              adjustPlan:{ adjustingPlan = true },
                               observedRecoveryApplied:observedRecovery?.surfaces.isEmpty == false ? observedRecovery?.applied : nil,
                               toggleObservedRecovery:toggleObservedRecovery)
         }
         .sheet(isPresented: $showingVoiceNotes) {
             ScanVoiceNotesSheet(reference: .init(kind: .house,itemID: record.id,library: store.isCloud ? "icloud" : "local"),location: store.location)
+        }
+        .sheet(isPresented:$adjustingPlan) {
+            if let house { AdjustPlanView(house:house,storyIndex:storyIndex,packageURL:store.packageURL(for:currentRecord),onApplied:load) }
         }
         .sheet(isPresented: $exporting) {
             if let house { ExportSheet(subject: ExportSubject(record: currentRecord, house: house, packageURL: store.packageURL(for: currentRecord))).environment(store) }

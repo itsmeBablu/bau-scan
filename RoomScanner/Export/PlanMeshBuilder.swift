@@ -161,3 +161,44 @@ struct PlanMeshBuilder {
         }
     }
 }
+
+extension PlanMeshBuilder {
+    /// Same solid builder, but every exported group carries stable source IDs.
+    /// Shared resolved walls are emitted once and name all contributing faces.
+    func traceable(_ house:House,floorID:UUID,floorName:String) -> TriangleMesh {
+        var mesh = TriangleMesh(),emitted = Set<Int>()
+        let graph = HouseWallGraph(house:house),solids = ResolvedWallGeometry.solids(house:house,graph:graph)
+        let floors = HouseFloorGeometry.pieces(house:house),geometry = WallGeometry()
+        let floorPrefix = "floor_"+floorID.uuidString+"_"+ArchivePath.component(floorName)
+        for room in house.allRooms {
+            let prefix = floorPrefix+"/room_"+room.id.uuidString+"_"+ArchivePath.component(room.name)+"/"
+            for wall in graph.walls where wall.roomIdsOnSideA.contains(room.id) || wall.roomIdsOnSideB.contains(room.id) {
+                guard emitted.insert(wall.id).inserted else { continue }
+                let identity = wall.sourceWallIds.map(\.uuidString).sorted().joined(separator:"+")
+                mesh.group(prefix+"wall_"+identity) { m in
+                    for solid in solids where solid.wallID == wall.id { Self.addSolid(solid,to:&m) }
+                }
+            }
+            if includePanels {
+                for kind in [Opening.Kind.door,.window] {
+                    for opening in room.openings where opening.kind == kind {
+                        guard graph.panelOwner(roomID:room.id,opening:opening,house:house),var box = geometry.panelBox(opening,wall:room.wall(withID:opening.wallID)) else { continue }
+                        box.thickness = graph.hostThickness(roomID:room.id,openingID:opening.id)*0.35
+                        mesh.group(prefix+kind.rawValue+"_"+opening.id.uuidString) { Self.addBox(box,transform:room.transform,to:&$0) }
+                    }
+                }
+            }
+            mesh.group(prefix+"floor_slab") { m in
+                for floor in floors where floor.roomID == room.id {
+                    Self.addSolid(.init(wallID:-1,footprint:floor.polygon,bottom:-(room.floorSlabThickness == nil ? floorThickness : room.displayFloorSlabThickness),top:0),to:&m)
+                }
+            }
+            if includeObjects {
+                for object in room.objects {
+                    mesh.group(prefix+"object_"+object.id.uuidString) { Self.addBox(WallGeometry.objectBox(object),transform:room.transform,to:&$0) }
+                }
+            }
+        }
+        return mesh
+    }
+}

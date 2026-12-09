@@ -21,6 +21,12 @@ struct PlanRenderer {
         var mode: Mode = .page(titleBlock: true)
         var locale: Locale = AppLanguage.locale
         var unit: MeasurementUnit = .meters
+        var fixedScaleDenominator:Double? = nil
+        var sheetMarginPoints:Double? = nil
+        var architecturalFeatures:[ArchitecturalFeature] = []
+        var roofWindows:[InclinedOpening] = []
+        var highlightedWallIDs:Set<UUID> = []
+        var showScaleBar = false
         var showDimensions = true
         var showOpeningDimensions = true
         var showRoomLabels = true
@@ -183,14 +189,15 @@ struct PlanRenderer {
             ctx.fill(CGRect(origin: .zero, size: size))
         }
         // Drawing area: reserves title block at bottom if requested.
-        let titleHeight: CGFloat = options.mode == .page(titleBlock: true) ? min(size.height * 0.16, 96) : 0
-        let inset: CGFloat = options.mode == .fill ? size.width * 0.02 : min(size.width, size.height) * 0.05
+        let baseTitleHeight: CGFloat = options.mode == .page(titleBlock: true) ? min(size.height * 0.16, 96) : 0
+        let titleHeight = baseTitleHeight+(options.showScaleBar && baseTitleHeight > 0 ? 24 : 0)
+        let inset: CGFloat = options.mode == .fill ? size.width * 0.02 : options.sheetMarginPoints.map { CGFloat($0) } ?? min(size.width, size.height) * 0.05
         let area = CGRect(x: inset, y: titleHeight + inset, width: size.width - 2 * inset, height: size.height - titleHeight - 2 * inset)
 
         var bounds = Rect2D.empty
         for r in rooms { bounds = r.bounds.isEmpty ? bounds : merge(bounds, transformed(r.bounds, r.transform)) }
         guard !bounds.isEmpty else {
-            if titleHeight > 0 { drawTitleBlock(house, rooms: rooms, scaleDenominator: nil, in: ctx, size: size, height: titleHeight) }
+            if titleHeight > 0 { drawTitleBlock(house, rooms: rooms, scaleDenominator: nil, in: ctx, size: size, height: baseTitleHeight) }
             return
         }
 
@@ -199,7 +206,7 @@ struct PlanRenderer {
         var scaleDenominator: Double? = nil
         switch options.mode {
         case .page:
-            let n = Self.standardScale(fitting: bounds.insetBy(margin - Self.dimensionMargin), into: area.size)
+            let n = options.fixedScaleDenominator.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? Self.standardScale(fitting: bounds.insetBy(margin - Self.dimensionMargin), into: area.size)
             ppm = Self.pointsPerMeter / n; scaleDenominator = n
         case .fill:
             ppm = min(Double(area.width) / (bounds.width + 2 * margin), Double(area.height) / (bounds.height + 2 * margin))
@@ -216,7 +223,29 @@ struct PlanRenderer {
         drawResolvedWalls(house, graph: graph, mapper: mapper, in: ctx)
         for room in rooms { drawRoom(room, mapper: mapper, graph:graph,hiddenDoors:hiddenDoors[room.id] ?? [],in:ctx) }
         drawRoomLabels(rooms,mapper:mapper,in:ctx)
-        if titleHeight > 0 { drawTitleBlock(house, rooms: rooms, scaleDenominator: scaleDenominator, in: ctx, size: size, height: titleHeight) }
+        drawArchitecturalDetails(mapper:mapper,in:ctx)
+        if options.showScaleBar,let scaleDenominator,baseTitleHeight > 0 {
+            drawScaleBar(scaleDenominator:scaleDenominator,at:CGPoint(x:inset,y:baseTitleHeight+7),maximumPoints:min(160,area.width),in:ctx)
+        }
+        if titleHeight > 0 { drawTitleBlock(house, rooms: rooms, scaleDenominator: scaleDenominator, in: ctx, size: size, height: baseTitleHeight) }
+    }
+
+    private func drawArchitecturalDetails(mapper:Mapper,in context:CGContext) {
+        context.saveGState();defer { context.restoreGState() }
+        context.setLineWidth(0.7)
+        func outline(_ points:[Point2D]) {
+            guard let first = points.first,points.count >= 3 else { return }
+            context.beginPath();context.move(to:mapper.point(first))
+            for point in points.dropFirst() { context.addLine(to:mapper.point(point)) }
+            context.closePath();context.strokePath()
+        }
+        context.setStrokeColor(CGColor(red:0.1,green:0.4,blue:0.8,alpha:1))
+        for opening in options.roofWindows { outline(opening.corners.map { .init(x:$0.x,y:-$0.z) }) }
+        context.setStrokeColor(CGColor(gray:0.35,alpha:1))
+        for feature in options.architecturalFeatures {
+            if feature.kind == .overheadBeam { context.setLineDash(phase:0,lengths:[4,3]);outline(feature.footprint) }
+            else if [.stairFlight,.landing,.stairOpening].contains(feature.kind) { context.setLineDash(phase:0,lengths:[]);outline(feature.footprint) }
+        }
     }
 
     /// Floor texture for the viewer: rooms are drawn such that
@@ -322,6 +351,19 @@ struct PlanRenderer {
                 }
                 ctx.restoreGState()
             }
+        }
+        for solid in solids {
+            guard let wall = graph.walls.first(where:{ $0.id == solid.wallID }),
+                  !wall.sourceWallIds.isDisjoint(with:options.highlightedWallIDs) else { continue }
+            ctx.saveGState()
+            path(solid.footprint,mapper:mapper,in:ctx)
+            ctx.setFillColor(CGColor(red:1,green:0.48,blue:0,alpha:0.65))
+            ctx.fillPath()
+            path(solid.footprint,mapper:mapper,in:ctx)
+            ctx.setStrokeColor(CGColor(red:1,green:0.48,blue:0,alpha:1))
+            ctx.setLineWidth(2)
+            ctx.strokePath()
+            ctx.restoreGState()
         }
         if options.wallHatch != .solid || options.interiorWallHatch != nil || options.exteriorWallHatch != nil {
             // Stroke only outside the union of wall footprints. Shared fragments
@@ -597,9 +639,39 @@ struct PlanRenderer {
         drawText(label, at: mapper.point(textPos), angle: readable(seg.angle), fontSize: fontSize, color: options.dimensionColor, in: ctx)
     }
 
+    struct ScaleBar {
+        var metres:Double
+        var displayLength:Double
+        var suffix:String
+        var points:Double
+    }
+    static func scaleBar(denominator:Double,maximumPoints:Double,unit:MeasurementUnit) -> ScaleBar? {
+        guard denominator.isFinite,denominator > 0,maximumPoints.isFinite,maximumPoints > 0 else { return nil }
+        let imperial = unit == .feet || unit == .feetAndInches
+        let metresPerUnit = unit == .inches ? 0.0254 : imperial ? 0.3048 : 1
+        let maximum = maximumPoints*denominator/pointsPerMeter/metresPerUnit
+        guard maximum.isFinite,maximum > 0 else { return nil }
+        let magnitude = pow(10,floor(log10(maximum)))
+        let value = ([1.0,2,5].map { $0*magnitude }.last(where:{ $0 <= maximum }) ?? magnitude/2)
+        let metres = value*metresPerUnit
+        return .init(metres:metres,displayLength:value,suffix:unit == .inches ? "in" : imperial ? "ft" : "m",points:metres*pointsPerMeter/denominator)
+    }
+    private func drawScaleBar(scaleDenominator:Double,at origin:CGPoint,maximumPoints:CGFloat,in ctx:CGContext) {
+        guard let bar = Self.scaleBar(denominator:scaleDenominator,maximumPoints:Double(maximumPoints),unit:options.unit) else { return }
+        ctx.saveGState();defer { ctx.restoreGState() }
+        ctx.setLineDash(phase:0,lengths:[]);ctx.setLineWidth(0.7)
+        ctx.setStrokeColor(options.textColor);ctx.setFillColor(options.textColor)
+        let rect = CGRect(x:origin.x,y:origin.y,width:bar.points,height:4)
+        ctx.stroke(rect);ctx.fill(CGRect(x:rect.minX,y:rect.minY,width:rect.width/2,height:rect.height))
+        let formatter = NumberFormatter();formatter.locale = options.locale;formatter.maximumFractionDigits = 3
+        let label = (formatter.string(from:NSNumber(value:bar.displayLength)) ?? String(bar.displayLength))+" "+bar.suffix
+        drawText("0",at:CGPoint(x:origin.x,y:origin.y+11),angle:0,fontSize:7,color:options.textColor,align:.left,in:ctx)
+        drawText(label,at:CGPoint(x:origin.x+rect.width,y:origin.y+11),angle:0,fontSize:7,color:options.textColor,in:ctx)
+    }
+
     private func drawTitleBlock(_ house: House, rooms: [FloorPlan], scaleDenominator: Double?, in ctx: CGContext, size: CGSize, height: CGFloat) {
         let inset = min(size.width, size.height) * 0.05
-        let rect = CGRect(x: inset, y: inset * 0.6, width: size.width - 2 * inset, height: height - inset * 0.2)
+        let rect = CGRect(x: inset, y: inset * 0.6, width: size.width - 2 * inset, height: max(1,height - inset * 1.2))
         ctx.setStrokeColor(CGColor(gray: 0.6, alpha: 1)); ctx.setLineWidth(0.8); ctx.setLineDash(phase: 0, lengths: [])
         ctx.stroke(rect)
         let loc = options.locale

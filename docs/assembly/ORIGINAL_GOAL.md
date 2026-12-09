@@ -1,0 +1,74 @@
+# Original supplied goal — retained for continuation
+
+Read GOAL_HANDOFF.md and LIVE_CAPTURE_REQUIREMENT.md first. Later user amendments supersede conflicting text below, especially the original white-outline instruction and per-room Finish wording.
+
+Goal for Codex — Rebuild whole-house layout assembly and project exports in bau-scan
+Work in itsmeBablu/bau-scan. Implement a native, local workflow that turns individually scanned rooms into a coherent, editable, multi-floor architectural project. The primary device is an iPhone 14 Pro. Use the existing Swift app, project storage, RoomPlan capture, Technik mesh, 2D plan viewer, and export infrastructure. Keep the existing white live-scan outlines.
+
+The user workflow must be: Scan a room → finish and save it → see where it fits on the floor → continue with the next room → open Floor plan → bottom-right … → Adjust Plan → review and apply corrections → share the entire project from the Project tab.
+1. Start with the actual house-scan failures
+Inspect the current code path from capture through room placement, floor assignment, wall resolution, plan rendering, naming, and export. Trace which geometry each screen and exporter actually reads. Reuse working components and identify where good individual rooms first become distorted or incorrectly combined.
+
+Use the attached screenshots as regression references. Images 5, 6, and 7 are the floor references identified by the user. Other views show the area around the stairs combined with neighboring rooms. The screenshots also show repeated “Whole home” titles, crowded dimensions at junctions, and room labels that are difficult to associate with their boundaries. The user reports that beams become small rooms or angled walls, wall thickness is unreliable, and exported folders retain a generic name after renaming.
+
+Treat the screenshots as visual evidence. Determine the real room count, wall positions, beam classifications, and floor assignments from saved scan packages or field references. If the original packages are unavailable during development, build clearly identified test fixtures and report which cases still need replay against the actual house.
+2. Settle each room after capture, then assemble the floor
+- On Finish Room, persist its local geometry, original transform, floor elevation, openings, available mesh, photos, and stable identifiers. Run local cleanup and show the settled room in its proposed floor position. Make the room available again after closing and reopening the app.
+- Preserve the dimensions of a good room while adjusting its position and rotation within the floor. Use a shared capture coordinate system when available. For separately saved scans, establish alignment from matching evidence such as doorway jambs, wall returns, and overlapping corners.
+- Solve neighboring room placements together. A single parallel wall pair leaves the room free to slide along the wall. Use a doorway or another independent feature to resolve that ambiguity. If two placements are plausible, show both rooms in plan and let the user tap the matching doorway or corresponding corners.
+- Support today’s existing scans, including several “Whole home” captures inside one project. Let the user assign a capture to a named floor and choose the best observation when two scans cover the same room. Preserve source scans, names, photos, and manual measurements through reprocessing.
+- Give floors stable IDs, names, order, and elevations. Link stairs between storeys while retaining each landing on its own level. A continuous walk up the stairs must not merge the upper and lower plans.
+3. Add Adjust Plan to the existing bottom-right plan options
+The action should open directly on the displayed floor. Show an Original / Adjusted preview at the same zoom and orientation. Highlight individual changes and explain them in plain language, such as “Two observations of the same wall,” “Doorway aligned,” or “Possible overhead beam.”
+
+The adjustment must operate on the geometry used for measurements and exports. Implement these repairs:
+1. Match duplicate wall observations. Trim or extend supported endpoints to their intersections. Resolve corners and T-junctions, including junctions where a short wall meets the middle of a longer wall.
+2. Keep real angled walls, offsets, niches, and short returns. Use observed support and uncertainty to decide whether segments can join. A small room can be a real WC or cupboard.
+3. Rebuild room boundaries from wall faces and openings. Use a doorway threshold to separate two room areas while leaving the doorway open in the drawing. Preserve genuine open-plan spaces. Place each name and area inside its own room.
+4. Retain the host wall, position, width, and swing of each door through trimming. Reattach windows to the corrected host. Check that shared openings line up from both rooms.
+5. Offer Apply, Undo, and targeted corrections for ambiguous cases: match doorways, split or join rooms, mark a beam, identify a stair opening, and lock a measured dimension. Running Adjust Plan twice on the same evidence must give the same result.
+4. Distinguish beams, stairs, landings, and rooms
+Use the vertical extent of each candidate surface, its height above the local floor, observations at multiple heights, and its relationship to the floor and ceiling. Where available, combine RoomPlan evidence with the registered Technik mesh.
+- Overhead beam: When the scan shows continuous space beneath a beam, keep its outline available as an overhead detail and exclude it from room partitioning. A beam crossing a room must not generate an angled partition or an extra room.
+- Stair flight and landing: Represent the flight, walkable landing, stairwell opening, and adjacent enclosed room separately. Preserve real walls around the stair. Count the landing once and exclude an open stairwell void from that storey’s net floor area.
+- Ambiguous projection: A short rectangle on a 2D plan could be a beam, shaft, column, or partition. If an older scan lacks height evidence, flag the specific feature for review. Give the user a one-tap reclassification and immediately show its effect on the room outlines and areas.
+5. Estimate shared-wall thickness from independent observations
+For each candidate shared wall, identify two overlapping finished wall faces from neighboring rooms. Check their orientation, opposing sides, common height range, and placement quality. Estimate their perpendicular separation at several positions along the overlapping section. Exclude door openings, furniture, and isolated outliers.
+
+Store the thickness, its source, the contributing room and wall IDs, and the spread of the accepted observations. Keep both room-side faces when constructing the shared wall so that changing its display or thickness does not silently change a good room’s clear dimensions.
+
+Show a meaningful source beside the value: Estimated from both rooms, Manually verified, Assumed, or Unknown. A wall observed from one side, a pair positioned using a preset thickness, or two poorly registered rooms cannot establish a physical thickness. Let the user enter and lock a field measurement taken across a doorway reveal. Surface conflicts for review before changing any locked measurement.
+6. Reconstruct attic geometry and roof windows automatically
+Use the same room workflow for an attic. Detect inclined interior ceiling surfaces from saved Technik geometry where available. Align separate Architektur and Technik captures using identifiable common features and check the alignment before combining them.
+- Fit connected wall, floor, flat-ceiling, and sloped-ceiling surfaces. Exclude furniture and equipment from the room envelope. Preserve gable walls, knee walls, ridges, dormers, and changes of slope.
+- Build editable polygon faces with shared corners and clean boundary lines. A gable wall can have five vertices. Show the real architectural edges in 3D while retaining the original mesh as evidence.
+- Report interior slope angle relative to horizontal and interior wall-to-slope angle separately. Derive knee-wall height, ridge height, individual face areas, and enclosed room volume where the captured boundaries support them. An interior scan establishes the visible interior slope; exterior roof construction needs separate evidence.
+- Detect roof windows on their inclined host face. Measure width and height in that plane, preserve the opening and any observed reveal, and show its projected location in the 2D plan. Allow the user to confirm the opening corners when glass or incomplete coverage makes detection uncertain.
+- Mark inferred surfaces explicitly. If a substantial ceiling section is missing, identify it in the viewer and withhold a definitive volume or pitch for that section. Existing wall-height-only scans should still benefit from 2D cleanup.
+7. Export the entire project from the existing Project share action
+Add Project → Share / AirDrop → Export Project Layouts. Default to all floors, with selected-floor export available. Every format must use the same applied project revision, floor order, room IDs, units, and coordinate system.
+Deliverable	Required output
+PDF	One combined vector drawing set, one named sheet per floor, plus optional individual PDFs. Provide a reusable sheet preset with paper size, scale, margins, project/floor title, elevation, scale bar, room names and areas, and readable dimension chains. Preview sheets before export and flag a selected scale that would clip the plan.
+DWG and DXF	Genuine editable CAD linework at real model-space scale. Include layers for walls, doors, windows, roof windows, stairs, overhead elements, dimensions, and room labels. Verify the DWG writer’s platform support and distribution terms. Validate a generated DWG in an independent reader. Expose DWG as available only where a genuine writer works, and retain a clearly labeled DXF option.
+USDC + JSON	Export a binary USD scene and matching structured JSON. Preserve floor hierarchy, coordinate axes, units, element IDs, polygon boundaries, openings, slopes, and measurement sources so an element can be traced between files.
+OBJ	Export the corrected project geometry with named storey and element groups. Make the architectural model the default; offer the source scan mesh separately where available.
+IFC	Export the project, building, storeys, spaces, walls, slabs, stairs, supported attic surfaces, windows, and openings with stable IDs and correct relationships. Verify storey elevations and roof-window placement in an independent IFC viewer.
+Project ZIP	Package selected drawings and models with a manifest listing floor names, files, units, revision, and unresolved measurements. Share through the existing iOS share sheet and AirDrop.
+Fix naming at the source. Keep stable internal IDs and resolve current display names when exporting. If a project is named Haus Müller and the floor is renamed Dachgeschoss, the ZIP, folder, sheet title, manifest, and relevant filenames should use those names, for example Haus Müller/Layouts/03_Dachgeschoss.pdf. Test renaming after a previous export, reopening the project, duplicate floor names, German characters, and filename collisions.
+8. Prove the result with end-to-end acceptance tests
+Test case	Passing result
+Two good rooms scanned separately	Matching the doorway seats both rooms on the same floor. Their verified clear dimensions survive adjustment. Both sides reference one shared wall and opening.
+Wall-thickness control	Two independently aligned faces 24 cm apart yield a value near 24 cm within a declared test tolerance. Repeat with one face missing and with preset-based alignment; the source label must reflect the weaker evidence.
+Beam beside a genuine small room	The overhead beam creates zero extra rooms. The adjacent enclosed WC or cupboard survives cleanup.
+Room beside stairs on two levels	The neighboring room, landing, and stair opening remain distinguishable. Both floors export at their own elevations, and the void contributes zero net floor area.
+Attic with a roof window	Use a known gable fixture with a 4 m span, 5 m length, 1 m knee walls, and 3 m ridge. The expected interior slope is 45° and the enclosed volume is 40 m³. A flush roof window retains its in-plane dimensions. Repeat with a missing roof face and verify the uncertainty behavior.
+Existing project and repeated adjustment	An older scan opens, adjusts, saves, and reopens. A second adjustment introduces no duplicate rooms, wall movement, lost photos, or changed locked dimensions. Undo restores the prior revision.
+Renamed multi-floor export	Every selected floor appears once and in order. Open the PDF, DWG, USDC, JSON, OBJ, and IFC in suitable readers. Compare a known wall length, opening position, and storey elevation across outputs. Inspect the PDF at print size for clipping and overlapping labels.
+Delivery order: First ship room settling, floor assembly, stair/beam handling, and Adjust Plan on saved scans. Then complete thickness estimation and attic reconstruction. Route project exports through the accepted geometry revision and verify each writer. For each stage, provide runnable code, regression tests, before/after plans, and the shortest in-app verification path. Report fixture results separately from measurements checked on a physical iPhone 14 Pro. The final demonstration should start with a saved house project and end with a correctly named, shareable set of drawings and models for every floor.
+
+for attic what are we doing
+For the attic, the goal is to scan each room normally and let bau-scan detect the sloped ceiling automatically. You won’t need to select an “attic” mode or enter a roof angle.
+1. Capture the room. Use the Architektur scan for the floor plan, walls, and doors. Use the Technik scan for the sloped surfaces. Capture where each slope meets the low wall, where the slopes meet at the ridge, and all four edges of each roof window.
+2. Tap Adjust Plan. The proposed engine aligns the scans and builds clean, editable faces for the floor, walls, and ceiling. A gable wall keeps its pointed top. Roof windows sit in their sloped face. Furniture is excluded, and an overhead beam can remain visible as a detail without splitting the room.
+3. Read the measurements. Show each ceiling slope in degrees from horizontal, the angle where it meets the wall, knee-wall and ridge heights, sloped surface areas, and roof-window width and height measured along the slope. Calculate room volume when the scan supports a closed room boundary.
+For today’s saved scans: If you captured the slopes in Technik mode, the proposed engine could process them after capture. If you saved only an Architektur plan with one height per wall, the roof pitch is unknown. Automatic attic reconstruction is part of the development goal.

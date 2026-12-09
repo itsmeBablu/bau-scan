@@ -337,6 +337,7 @@ final class RoomStore {
     func house(for record: HouseRecord) throws -> House {
         let url = packageURL(for: record)
         let stored = try HousePackage.readHouse(from: url)
+        if try ProjectLayoutStore.read(root:url,projectID:stored.id) != nil { return stored }
         guard let structure = try HousePackage.readStructure(from:url) else {
             if record.schemaVersion < FloorPlan.schemaVersion {
                 let updated = HouseRecord(house:stored,createdAt:record.createdAt)
