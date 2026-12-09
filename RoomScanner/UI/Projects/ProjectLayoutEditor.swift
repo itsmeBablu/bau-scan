@@ -21,13 +21,20 @@ struct ProjectLayoutEditor:View {
                     VStack(alignment:.leading) {
                         TextField("Floor name",text:$floor.name)
                         Text("Net floor area: \(floor.areas.netFloorArea,format:.number.precision(.fractionLength(2))) m²").font(.caption)
-                        if !floor.areas.boundaryComplete { Text("Floor boundary needs review").font(.caption).foregroundStyle(.secondary) }
+                        if !floor.areas.boundaryComplete { Text("Floor boundary needs review · area is provisional").font(.caption).foregroundStyle(DS.ColorToken.warning.color) }
+                        if let separation = floor.floorSeparation,!separation.unassignedElementIDs.isEmpty {
+                            Text("\(separation.unassignedElementIDs.count) elements could not be assigned to a floor. Original capture retained.").font(.caption).foregroundStyle(DS.ColorToken.warning.color)
+                        }
+                        NavigationLink("Review boundary support") { PlanBoundaryReviewView(house:floor.architecturalHouse) }
+                        NavigationLink("Element checks") { ElementCheckReviewView(floor:$floor,context:.init(root:root,projectID:projectID)) }
                         Stepper("Order: \(floor.order)",value:$floor.order,in:-20...200)
                         TextField("Elevation in metres (unknown if empty)",value:$floor.elevation,format:.number)
                         Button("Open floor plan") { selected = floor.id }
                         NavigationLink("Adjust Plan") { ProjectFloorAdjustmentView(floor:$floor) }
                         NavigationLink("Choose overlapping observations") { RoomObservationSelectionView(floor:$floor) }
                         NavigationLink("Wall measurements") { WallMeasurementEditor(floor:$floor) }
+                        NavigationLink("Shared openings") { SharedOpeningReviewView(floor:$floor) }
+                        NavigationLink("Joint source placement") { JointRoomPlacementView(floor:$floor) }
                         NavigationLink("Review beams and stairs") { ArchitecturalFeatureEditor(floor:$floor) }
                         NavigationLink("Stairwell openings") { StairOpeningEditor(floor:$floor) }
                         if floor.envelope != nil {
@@ -63,9 +70,28 @@ struct ProjectLayoutEditor:View {
                 if journal?.history.isEmpty == false { Button("Undo last layout change") { undo() } }
             }
         }.navigationTitle("Project layouts")
-            .task { do { journal = try ProjectLayoutStore.read(root:root,projectID:projectID);floors = journal?.current.floors ?? [];stairLinks = journal?.current.stairLinks ?? [] } catch { self.error = error.localizedDescription } }
+            .task { do {
+                journal = try ProjectLayoutStore.read(root:root,projectID:projectID)
+                floors = journal?.current.floors ?? [];stairLinks = journal?.current.stairLinks ?? []
+                let available = Set(sources.map(\.reference))
+                // Unaccepted proposals are visible on reopen; accepted revisions
+                // never change until the existing explicit Accept action.
+                floors += try ProjectLayoutDraftStore.read(root:root,projectID:projectID).filter { draft in
+                    !floors.contains(where:{ accepted in accepted.id == draft.id || (!Set(accepted.sources).isDisjoint(with:draft.sources) && Set(accepted.house.stories.map(\.index)) == Set(draft.house.stories.map(\.index))) }) && draft.sources.allSatisfy { available.contains($0) }
+                }
+            } catch { self.error = error.localizedDescription } }
             .sheet(isPresented:Binding(get:{ selected != nil },set:{ if !$0 { selected = nil } })) {
-                if let floor = floors.first(where:{ $0.id == selected }) { NavigationStack { Plan2DView(house:floor.architecturalHouse).navigationTitle(floor.name) } }
+                if let floor = floors.first(where:{ $0.id == selected }) {
+                    let align = (UserDefaults.standard.object(forKey:"plan.align."+floor.id.uuidString) as? Double).flatMap { $0.isFinite ? $0 : nil } ?? 0
+                    let alignedHouse = abs(align) > 1e-6 ? RoomFeatureAlignment.rotatedPreview(floor.architecturalHouse,radians:align) : floor.architecturalHouse
+                    let transform = Transform2D(translation:.zero,rotation:align)
+                    let alignedFeatures = abs(align) > 1e-6 ? (floor.architecturalFeatures ?? []).map { var f = $0;f.footprint = f.footprint.map(transform.apply);return f } : (floor.architecturalFeatures ?? [])
+                    let alignedWindows = abs(align) > 1e-6 ? (floor.inclinedOpenings ?? []).map { var w = $0;w.corners = w.corners.map { let p = transform.apply(.init(x:$0.x,y:-$0.z));return .init(x:p.x,y:$0.y,z:-p.y) };return w } : (floor.inclinedOpenings ?? [])
+                    NavigationStack {
+                        Plan2DView(house:alignedHouse,architecturalFeatures:alignedFeatures,roofWindows:alignedWindows,layoutRotationRadians:align,northKey:floor.id.uuidString)
+                            .navigationTitle(floor.name)
+                    }
+                }
             }
             .sheet(item:$alignment) { request in
                 if let floor = floors.first(where:{ $0.id == request.floorID }) {

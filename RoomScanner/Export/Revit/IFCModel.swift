@@ -92,8 +92,12 @@ final class IFCModel {
         return writer.add("IFCPRODUCTDEFINITIONSHAPE", "$,$,(#\(shape))")
     }
     func extrusions(_ profiles: [Int],length: Double) -> Int {
-        let solids = profiles.map { profile in
-            writer.add("IFCEXTRUDEDAREASOLID","#\(profile),#\(world),#\(direction(P(x:0,y:0,z:1))),\(IFCWriter.number(length))")
+        extrusions(profiles.map { (profile:$0,bottom:0.0,length:length) })
+    }
+    func extrusions(_ pieces:[(profile:Int,bottom:Double,length:Double)]) -> Int {
+        let solids = pieces.map { piece in
+            let position = piece.bottom == 0 ? world : writer.add("IFCAXIS2PLACEMENT3D","#\(point(P(x:0,y:0,z:piece.bottom))),$,$")
+            return writer.add("IFCEXTRUDEDAREASOLID","#\(piece.profile),#\(position),#\(direction(P(x:0,y:0,z:1))),\(IFCWriter.number(piece.length))")
         }
         let shape = writer.add("IFCSHAPEREPRESENTATION","#\(context),'Body','SweptSolid',\(IFCWriter.refs(solids))")
         return writer.add("IFCPRODUCTDEFINITIONSHAPE","$,$,(#\(shape))")

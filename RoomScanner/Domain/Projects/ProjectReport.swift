@@ -6,6 +6,9 @@ struct ProjectReport {
         var house: House?
         var detailLines: [String]
         var pins: [ProjectPin] = []
+        var architecturalFeatures:[ArchitecturalFeature] = []
+        var roofWindows:[InclinedOpening] = []
+        var drawingNotice:String? = nil
     }
     struct Photo {
         var number: Int

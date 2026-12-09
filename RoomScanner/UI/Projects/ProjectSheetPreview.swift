@@ -26,7 +26,7 @@ struct ProjectSheetPreview:View {
             }
             Section("Floor") {
                 Picker("Sheet",selection:$selected) { ForEach(Array(floors.enumerated()),id:\.offset) { i,floor in Text(floor.name).tag(i) } }
-                if floors.indices.contains(selected),preset.clips(floors[selected].architecturalHouse) { Text("Selected scale clips this floor. Choose a smaller scale or larger paper.").foregroundStyle(.red) }
+                if floors.indices.contains(selected),preset.clips(floors[selected].architecturalHouse) { Text("Selected scale clips this floor. Choose a smaller scale or larger paper.").foregroundStyle(DS.ColorToken.error.color) }
                 if let image { Image(decorative:image,scale:1).resizable().scaledToFit() }
                 if let error { Text(error).font(.caption) }
             }

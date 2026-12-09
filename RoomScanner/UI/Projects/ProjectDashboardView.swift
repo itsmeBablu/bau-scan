@@ -46,6 +46,7 @@ struct RenovationProjectPage: View {
                         DisclosureGroup("Floors & rooms") { roomDetails }
                         Button("Edit floors",systemImage:"building.2.crop.circle") { editingFloors = true }
                         NavigationLink("Project layouts") { ProjectLayoutEditor(projectID:projectID,projectName:project.name,entries:entries,root:workspace.notesRoot) }
+                        NavigationLink("Export formats & photos") { ProjectLayoutShareView(projectID:projectID,projectName:project.name,root:workspace.notesRoot,entries:entries,project:project,index:workspace.index) }
                         if summaries.count < plans.count { Label("Some scan measurements are unavailable", systemImage: "exclamationmark.triangle").font(.caption) }
                     }.dsCard()
                     VStack(alignment: .leading, spacing: DS.Spacing.m) {

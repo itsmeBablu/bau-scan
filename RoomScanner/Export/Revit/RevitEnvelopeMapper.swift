@@ -24,8 +24,9 @@ enum RevitEnvelopeMapper {
                 let key = opening.id.uuidString
                 let void = model.product("IFCOPENINGELEMENT",key:key+"/void",name:"Roof-window opening",placement:location(),shape:openingShape,suffix:model.writer.schema == .ifc4 ? ",.OPENING." : "")
                 model.writer.add("IFCRELVOIDSELEMENT","\(IFCWriter.guid(key+"/host")),#\(model.owner),$,$,#\(product),#\(void)")
-                let extra = model.writer.schema == .ifc4 ? ",.SKYLIGHT.,.SINGLE_PANEL.,$" : ""
-                let window = model.product("IFCWINDOW",key:key,name:"Roof window",placement:location(),shape:surfaceShape([opening.corners],model:model),suffix:",\(IFCWriter.number(measurement.height)),\(IFCWriter.number(measurement.width))"+extra)
+                let vertical = face.kind == .wall
+                let extra = model.writer.schema == .ifc4 ? (vertical ? ",.WINDOW.,.SINGLE_PANEL.,$" : ",.SKYLIGHT.,.SINGLE_PANEL.,$") : ""
+                let window = model.product("IFCWINDOW",key:key,name:vertical ? "Observed dormer/wall window" : "Roof window",placement:location(),shape:surfaceShape([opening.corners],model:model),suffix:",\(IFCWriter.number(measurement.height)),\(IFCWriter.number(measurement.width))"+extra)
                 model.writer.add("IFCRELFILLSELEMENT","\(IFCWriter.guid(key+"/fill")),#\(model.owner),$,$,#\(void),#\(window)")
                 model.elements[floor.order,default:[]].append(window)
                 model.properties(window,key:key+"/identity",name:"CaptureEvidence",values:[("OpeningID","IFCTEXT(\(IFCWriter.text(key)))"),("HostFaceID","IFCTEXT(\(IFCWriter.text(face.id.uuidString)))"),("RevealDepthVerified","IFCBOOLEAN(.F.)")])
@@ -33,7 +34,7 @@ enum RevitEnvelopeMapper {
 
         }
     }
-    private static func surfaceShape(_ polygons:[[TechnicalPoint3]],model:IFCModel) -> Int {
+    static func surfaceShape(_ polygons:[[TechnicalPoint3]],model:IFCModel) -> Int {
         let faces = polygons.map { polygon -> Int in
             let points = polygon.map { model.point(IFCModel.ifc($0)) }
             let loop = model.writer.add("IFCPOLYLOOP",IFCWriter.refs(points))

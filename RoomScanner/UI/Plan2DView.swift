@@ -6,8 +6,13 @@ struct Plan2DView: View {
     let house: House
     var highlightedWallIDs:Set<UUID> = []
     var resetRequest:Int = 0
+    var architecturalFeatures:[ArchitecturalFeature] = []
+    var roofWindows:[InclinedOpening] = []
+    var avoidRoomLabelCollisions = false
     var evidenceHouse: House? = nil
     var packageURL: URL? = nil
+    var layoutRotationRadians: Double = 0
+    var northKey: String? = nil
     @AppStorage("plan.interiorWallHatch") private var interiorWallHatch = "same"
     @AppStorage("plan.exteriorWallHatch") private var exteriorWallHatch = "same"
     @AppStorage("plan.hatchScale") private var hatchScale = 1.0
@@ -41,7 +46,16 @@ struct Plan2DView: View {
     @State private var allPhotos: [ProjectPhotoAsset] = []
     private var photos: [ProjectPhotoAsset] { ProjectPhotoAsset.visible(allPhotos, in: house, fullHouse: evidenceHouse) }
     @AppStorage("evidence.2d.photos") private var showPhotos = false
+    @AppStorage("planShowNorthCompass") private var showNorthCompass = true
+    @State private var northDegrees: Double = 0
+    @State private var showingCompass = false
     @State private var selectedPhoto: ProjectPhotoAsset?
+
+    private var resolvedNorthKey: String { "plan.north." + (northKey ?? house.id.uuidString) }
+    private var displayedCompassDegrees: Double {
+        let layoutDeg = layoutRotationRadians * 180 / .pi
+        return ((northDegrees - layoutDeg).truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
+    }
 
     @Environment(\.colorScheme) private var colorScheme
     private var drawingInk:CGColor { CGColor(gray:colorScheme == .dark ? 0.94 : 0.08,alpha:1) }
@@ -64,10 +78,11 @@ struct Plan2DView: View {
 
                 // Photo markers on 2D plan
                 if showPhotos && !photos.isEmpty {
+                    let rot = Transform2D(translation:.zero,rotation:layoutRotationRadians)
                     ForEach(photos) { photo in
-                        let pos = viewPoint(from: Point2D(x: photo.photo.viewingPose[12], y: -photo.photo.viewingPose[14]), size: size)
+                        let pos = viewPoint(from: rot.apply(Point2D(x: photo.photo.viewingPose[12], y: -photo.photo.viewingPose[14])), size: size)
                         if let angle = AnnotationPresentation.planDirection(photo.photo.viewingPose) {
-                            photoDirection(at:pos,angle:angle).stroke(DS.ColorToken.onBrand.color.opacity(0.45),lineWidth:DS.Stroke.separator)
+                            photoDirection(at:pos,angle:angle - layoutRotationRadians).stroke(DS.ColorToken.onBrand.color.opacity(0.45),lineWidth:DS.Stroke.separator)
                                 .allowsHitTesting(false)
                         }
                         Button { selectedPhoto = photo } label: {
@@ -80,9 +95,10 @@ struct Plan2DView: View {
                 }
 
                 if showNotes || showPins {
+                    let rot = Transform2D(translation:.zero,rotation:layoutRotationRadians)
                     ForEach(ScanNoteRegistration.visible(notes, in: house).suffix(256).filter { $0.audioFileName == nil ? showPins : showNotes }) { note in
                         if let point = note.viewingPosition {
-                            let anchor = viewPoint(from:.init(x:point.x,y:-point.z),size:size)
+                            let anchor = viewPoint(from:rot.apply(.init(x:point.x,y:-point.z)),size:size)
                             let label = CGPoint(x:anchor.x,y:anchor.y-(note.anchorPinID == nil ? 0 : 34))
                             if note.anchorPinID != nil { Path { path in path.move(to:anchor); path.addLine(to:label) }.stroke(DS.ColorToken.info.color,lineWidth:DS.Stroke.emphasis).allowsHitTesting(false) }
                             Button { selectedNote = note } label: {
@@ -139,6 +155,45 @@ struct Plan2DView: View {
         }
         .accessibilityLabel(Text("plan.accessibility"))
         .onChange(of:resetRequest) { _,_ in resetView() }
+        .onAppear { northDegrees = UserDefaults.standard.object(forKey: resolvedNorthKey) as? Double ?? 0 }
+        .onChange(of: resolvedNorthKey) { _, key in northDegrees = UserDefaults.standard.object(forKey: key) as? Double ?? 0 }
+        .overlay(alignment:.topTrailing) {
+            if showNorthCompass {
+                PlanNorthCompassButton(degrees:displayedCompassDegrees) { showingCompass = true }
+                    .padding(DS.Spacing.m)
+            }
+        }
+        .popover(isPresented:$showingCompass) {
+            NavigationStack {
+                Form {
+                    Section("North direction") {
+                        LabeledContent("North bearing",value:"\(Int(displayedCompassDegrees.rounded()))°")
+                        Slider(value:Binding(
+                            get:{ northDegrees },
+                            set:{ val in
+                                northDegrees = ((val.truncatingRemainder(dividingBy:360))+360).truncatingRemainder(dividingBy:360)
+                                UserDefaults.standard.set(northDegrees,forKey:resolvedNorthKey)
+                            }
+                        ),in:0...359,step:1)
+                        HStack {
+                            ForEach([("N",0.0),("E",90.0),("S",180.0),("W",270.0)],id:\.0) { label,deg in
+                                Button(label) {
+                                    let target = ((deg + layoutRotationRadians * 180 / .pi).truncatingRemainder(dividingBy:360)+360).truncatingRemainder(dividingBy:360)
+                                    northDegrees = target
+                                    UserDefaults.standard.set(target,forKey:resolvedNorthKey)
+                                }.buttonStyle(.bordered)
+                            }
+                        }
+                        Button("Set top as North") {
+                            let target = ((layoutRotationRadians * 180 / .pi).truncatingRemainder(dividingBy:360)+360).truncatingRemainder(dividingBy:360)
+                            northDegrees = target
+                            UserDefaults.standard.set(target,forKey:resolvedNorthKey)
+                        }
+                    }
+                }.navigationTitle("North direction")
+                    .toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done") { showingCompass = false } } }
+            }.frame(minWidth:280,minHeight:260).presentationDetents([.medium])
+        }
         .task(id: packageURL) {
             notes = []; allPhotos = []; selectedNote = nil; selectedPhoto = nil; noteError = nil
             guard let url = packageURL else { return }
@@ -202,12 +257,13 @@ struct Plan2DView: View {
                         Toggle("Voice notes",isOn:$showNotes)
                         Toggle("Pins",isOn:$showPins)
                         Toggle("Drafting grid", isOn: $showGrid)
+                        Toggle("North compass", isOn: $showNorthCompass)
                     }
                     Section {
                         Button("Reset view") { resetView(); showingOptions = false }
                         Button("Restore defaults") {
                             textScale = 1; showDimensions = true; showLabels = true
-                            showObjects = true; showPhotos = false; showNotes = false; showPins = false; showGrid = true
+                            showObjects = true; showPhotos = false; showNotes = false; showPins = false; showGrid = true; showNorthCompass = true
                         }
                     }
                 }
@@ -239,6 +295,9 @@ struct Plan2DView: View {
         _ = decimalPlaces // Invalidate the drawing when display precision changes.
         var r = PlanRenderer()
         r.options.highlightedWallIDs = highlightedWallIDs
+        r.options.architecturalFeatures = architecturalFeatures
+        r.options.roofWindows = roofWindows
+        r.options.avoidRoomLabelCollisions = avoidRoomLabelCollisions
         r.options.unit = projectPreferences?.units.flatMap(MeasurementUnit.init(rawValue:)) ?? (appUnit == .both ? .meters : appUnit)
         r.options.locale = locale
         r.options.textScale = CGFloat(textScale)
@@ -446,5 +505,26 @@ private struct HatchSwatch:View {
         }.clipped().foregroundStyle(.primary)
             .background(DS.ColorToken.card.color)
             .accessibilityHidden(true)
+    }
+}
+
+private struct PlanNorthCompassButton:View {
+    let degrees:Double
+    let action:()->Void
+    var body:some View {
+        Button(action:action) {
+            VStack(spacing:1) {
+                Text("N").font(.caption2.bold()).foregroundStyle(DS.ColorToken.error.color)
+                Image(systemName:"location.north.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(DS.ColorToken.accent.color)
+                    .rotationEffect(.degrees(degrees))
+            }
+            .frame(width:DS.Size.minimumTouchTarget,height:DS.Size.minimumTouchTarget)
+            .dsMaterial(in:Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("North direction")
+        .accessibilityValue("\(Int(degrees.rounded()))°")
     }
 }

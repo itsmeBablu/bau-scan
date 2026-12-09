@@ -5,6 +5,7 @@ import SwiftUI
 struct RoomDetailView: View {
     @Environment(RoomStore.self) private var store
     let record: RoomRecord
+    var displayName: String? = nil
     @State private var plan: FloorPlan?
     @State private var loadError: String?
     @State private var actionError: String?
@@ -13,6 +14,7 @@ struct RoomDetailView: View {
         switch UserDefaults.standard.string(forKey: "RoomScannerInitialTab") { case "viewer": .viewer; case "measures": .measures; default: .plan }
     }()
     @State private var renaming = false
+    @State private var renamedTitle: String?
     @State private var exporting = false
     @State private var showingStudio = false
     @State private var showingVoiceNotes = false
@@ -27,6 +29,14 @@ struct RoomDetailView: View {
     typealias Tab = ScanDetailTab
 
     private var currentRecord: RoomRecord { store.records.first { $0.id == record.id } ?? record }
+    private var effectiveTitle: String { renamedTitle ?? displayName ?? currentRecord.name }
+    private func namedExportSubject(for plan: FloorPlan) -> ExportSubject {
+        var namedPlan = plan
+        namedPlan.name = effectiveTitle
+        var subject = ExportSubject(record: currentRecord, plan: namedPlan, packageURL: store.packageURL(for: currentRecord))
+        subject.name = effectiveTitle
+        return subject
+    }
 
     var body: some View {
         Group {
@@ -39,7 +49,7 @@ struct RoomDetailView: View {
             }
         }
         .safeAreaInset(edge:.top) { if currentRecord.incomplete == true { Text("Partial scan · not fully scanned").font(.caption).padding(8).frame(maxWidth:.infinity).dsMaterial() } }
-        .navigationTitle(currentRecord.name)
+        .navigationTitle(effectiveTitle)
         .scanWorkspaceFocus()
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -47,13 +57,13 @@ struct RoomDetailView: View {
         .toolbar {
             ScanDetailToolbar(ready:plan != nil,export:{ exporting = true },
                               design:{ viewerState.mode = .threeD; showingStudio = true },
-                              rename:{ newName = currentRecord.name; renaming = true })
+                              rename:{ newName = effectiveTitle; renaming = true })
         }
         .sheet(isPresented: $showingVoiceNotes) {
             ScanVoiceNotesSheet(reference: .init(kind: .room,itemID: record.id,library: store.isCloud ? "icloud" : "local"),location: store.location)
         }
         .sheet(isPresented: $exporting) {
-            if let plan { ExportSheet(record: currentRecord, plan: plan, packageURL: store.packageURL(for: currentRecord)).environment(store) }
+            if let plan { ExportSheet(subject: namedExportSubject(for: plan)).environment(store) }
         }
         .studioPresentation(isPresented: $showingStudio) {
             if let plan {
@@ -79,12 +89,13 @@ struct RoomDetailView: View {
             .padding(.vertical, 8)
             switch tab {
             case .plan:
+                let aligned = RoomFeatureAlignment.rotatedPreview(House(room: plan), radians: UserDefaults.standard.double(forKey: "plan.align." + plan.id.uuidString))
                 #if os(macOS)
-                Plan2DView(house: House(room: plan), packageURL: store.packageURL(for: currentRecord))
-                    .onDrag { DragExportProvider.provider(subject: ExportSubject(record: currentRecord, plan: plan, packageURL: store.packageURL(for: currentRecord)), format: .pdf) }
+                Plan2DView(house: aligned, packageURL: store.packageURL(for: currentRecord), layoutRotationRadians: UserDefaults.standard.double(forKey: "plan.align." + plan.id.uuidString), northKey: plan.id.uuidString)
+                    .onDrag { DragExportProvider.provider(subject: namedExportSubject(for: plan), format: .pdf) }
                     .help("mac.dragHint")
                 #else
-                Plan2DView(house: House(room: plan), packageURL: store.packageURL(for: currentRecord))
+                Plan2DView(house: aligned, packageURL: store.packageURL(for: currentRecord), layoutRotationRadians: UserDefaults.standard.double(forKey: "plan.align." + plan.id.uuidString), northKey: plan.id.uuidString)
                 #endif
             case .viewer:
                 VStack(spacing: 0) {
@@ -115,6 +126,8 @@ struct RoomDetailView: View {
     private func rename() {
         do {
             try store.rename(.room(currentRecord), to: newName)
+            let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { renamedTitle = trimmed }
             load()
         } catch {
             actionError = error.localizedDescription

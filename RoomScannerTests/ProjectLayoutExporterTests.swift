@@ -202,3 +202,122 @@ extension ProjectLayoutExporterTests {
         XCTAssertEqual(count,PlanMeshBuilder().build(house).triangles.count)
     }
 }
+
+extension ProjectLayoutExporterTests {
+    func testGroupByFormatFolderUsesCleanFloorNamesAndSeparateFormatDirectories() throws {
+        #if os(macOS)
+        let room0 = FloorPlanBuilder().build(from: SyntheticRooms.rectangularRoom().scan, name: "Living")
+        let room1 = FloorPlanBuilder().build(from: SyntheticRooms.rectangularRoom().scan, name: "Bedroom")
+        let floor0 = ProjectLayoutRevision.Floor(id: UUID(), name: "Ground Floor", order: 0, elevation: 0, house: House(room: room0), sources: [])
+        let floor1 = ProjectLayoutRevision.Floor(id: UUID(), name: "First Floor", order: 1, elevation: 3, house: House(room: room1), sources: [])
+        let revision = ProjectLayoutRevision(projectID: UUID(), revision: 1, floors: [floor0, floor1], unresolved: [])
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let zip = root.appendingPathComponent("Villa-PDF-DXF.zip")
+        try ProjectLayoutExporter.writeCustom(
+            revision,
+            projectName: "Villa",
+            locale: Locale(identifier: "en"),
+            unit: .meters,
+            floorFolders: false,
+            groupByFormatFolder: true,
+            items: [.pdf, .dxf, .png, .svg],
+            includeCombinedRootUSDAndIFC: true,
+            to: zip
+        )
+
+        let out = root.appendingPathComponent("unpacked")
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        process.arguments = ["-q", zip.path, "-d", out.path]
+        try process.run(); process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, 0)
+
+        let bundle = out.appendingPathComponent("Villa")
+        for expected in [
+            "PDF/Ground Floor.pdf", "PDF/First Floor.pdf", "PDF/Villa-Drawings.pdf",
+            "DXF/Ground Floor.dxf", "DXF/First Floor.dxf",
+            "PNG/Ground Floor.png", "PNG/First Floor.png",
+            "SVG/Ground Floor.svg", "SVG/First Floor.svg"
+        ] {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: bundle.appendingPathComponent(expected).path), expected)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: bundle.appendingPathComponent("Floors").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: bundle.appendingPathComponent("OBJ").path))
+        #endif
+    }
+
+    func testPhotosOnlyCustomExportWritesOrganisedRoomFoldersWithoutFloorLayouts() throws {
+        #if os(macOS)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let location = StorageLocation(kind: .local, documentsURL: root); try location.prepare()
+        let scan = SyntheticRooms.rectangularRoom().scan
+        let room = FloorPlanBuilder().build(from: scan, name: "Living Room")
+        var package = RoomPackage(record: RoomRecord(plan: room), plan: room, scan: scan)
+        let record = SurveyPhoto(id: UUID(), roomID: room.id, number: 1, pose: [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1], timestamp: 1)
+        package.surveyPhotos = [record]
+        package.surveyPhotoAssets = [record.id: Data([0xff, 0xd8, 0xff, 0xd9])]
+        let pkgURL = location.packageURL(for: room.id)
+        try package.write(to: pkgURL)
+
+        let ref = ProjectReference(kind: .room, itemID: room.id, library: "local")
+        let project = RenovationProject(name: "Flat", references: [ref])
+        let entry = ProjectLibraryEntry(reference: ref, title: room.name, date: Date(), area: 12, roomCount: 1, root: root, url: pkgURL)
+        let org = [ref.id: ScanOrganization(level: 0, buildingName: "House A", kind: .room)]
+        let zip = root.appendingPathComponent("Flat-Photos.zip")
+
+        try ProjectLayoutExporter.writeCustom(
+            nil,
+            projectName: "Flat",
+            locale: Locale(identifier: "en"),
+            unit: .meters,
+            groupByFormatFolder: true,
+            items: [.photos],
+            photoBundle: .init(project: project, entries: [entry], organization: org),
+            to: zip
+        )
+
+        let out = root.appendingPathComponent("unpacked-photos")
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        process.arguments = ["-q", zip.path, "-d", out.path]
+        try process.run(); process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, 0)
+
+        let levelFolder = StoryNaming.localizedName(for: 0, locale: Locale(identifier: "en"))
+        let photoPath = "Flat/Photos/House A/\(ArchivePath.component(levelFolder))/Living Room/Living Room.1.jpg"
+        XCTAssertTrue(FileManager.default.fileExists(atPath: out.appendingPathComponent(photoPath).path), photoPath)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: out.appendingPathComponent("Flat/accepted-layout.json").path))
+        #endif
+    }
+
+    func testFallbackRevisionStripsGenericWholeHomeNamesInFavorOfFloorName() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let location = StorageLocation(kind: .local, documentsURL: root); try location.prepare()
+        let structure = SyntheticRooms.twoRoomApartment()
+        let package = try HousePackage.assemble(structure: structure, name: "Whole home 8", capturedStructureData: Data(), usdzData: nil)
+        let pkgURL = location.housePackageURL(for: package.record.id)
+        try package.write(to: pkgURL)
+
+        let ref = ProjectReference(kind: .house, itemID: package.record.id, library: "local")
+        let project = RenovationProject(name: "Pascal 01", references: [ref])
+        let entry = ProjectLibraryEntry(reference: ref, title: "Whole home 8", date: Date(), area: 24, roomCount: 2, root: root, url: pkgURL)
+
+        let locale = Locale(identifier: "en")
+        let orgDefault = [ref.id: ScanOrganization(level: 1, kind: .house)]
+        let rev1 = try ProjectLayoutExporter.fallbackRevisionFromSavedScans(project: project, entries: [entry], organization: orgDefault, locale: locale)
+        XCTAssertEqual(rev1.floors.first?.name, StoryNaming.localizedName(for: 1, locale: locale))
+
+        let orgBasementNumbered = [ref.id: ScanOrganization(level: -1, number: 1, kind: .house)]
+        let revBasement = try ProjectLayoutExporter.fallbackRevisionFromSavedScans(project: project, entries: [entry], organization: orgBasementNumbered, locale: locale)
+        XCTAssertEqual(revBasement.floors.first?.name, ScanOrganization(level: -1, number: 1, kind: .house).displayName(locale: locale))
+
+        let orgCustom = [ref.id: ScanOrganization(level: 1, kind: .house, layoutName: "Attic Studio")]
+        let rev2 = try ProjectLayoutExporter.fallbackRevisionFromSavedScans(project: project, entries: [entry], organization: orgCustom, locale: locale)
+        XCTAssertEqual(rev2.floors.first?.name, "Attic Studio")
+    }
+}

@@ -38,7 +38,7 @@ struct ProjectScanExportSheet:View {
                     } else {
                         subject = ExportSubject(record:try RoomPackage.readRecord(from:entry.url),plan:try RoomPackage.readPlan(from:entry.url),packageURL:entry.url)
                     }
-                    subject.name = entry.title; return (subject,nil)
+                    subject.name = entry.title; subject.house.name = entry.title; return (subject,nil)
                 }
                 guard !Task.isCancelled else { return }; subject = result.0; technical = result.1
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }

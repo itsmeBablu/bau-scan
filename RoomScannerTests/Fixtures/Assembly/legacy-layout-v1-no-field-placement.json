@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "projectID": "00000000-0000-0000-0000-000000000001",
+  "revision": 1,
+  "floors": [
+    {
+      "id": "00000000-0000-0000-0000-000000000002",
+      "name": "Ground",
+      "order": 0,
+      "elevation": 0,
+      "house": {
+        "id": "00000000-0000-0000-0000-000000000004",
+        "name": "Synthetic House",
+        "stories": [
+          {
+            "index": 0,
+            "rooms": [
+              {
+                "id": "00000000-0000-0000-0000-000000000003",
+                "name": "Synthetic Room",
+                "label": "unidentified",
+                "story": 0,
+                "transform": {
+                  "translation": {
+                    "x": 0,
+                    "y": 0
+                  },
+                  "rotation": 0
+                },
+                "walls": [
+                  {
+                    "id": "00000000-0000-0000-0000-000000000010",
+                    "segment": {
+                      "start": {
+                        "x": 0,
+                        "y": 0
+                      },
+                      "end": {
+                        "x": 4,
+                        "y": 0
+                      }
+                    },
+                    "height": 2.5,
+                    "thickness": 0.1,
+                    "confidence": "high"
+                  },
+                  {
+                    "id": "00000000-0000-0000-0000-000000000011",
+                    "segment": {
+                      "start": {
+                        "x": 4,
+                        "y": 0
+                      },
+                      "end": {
+                        "x": 4,
+                        "y": 3
+                      }
+                    },
+                    "height": 2.5,
+                    "thickness": 0.1,
+                    "confidence": "high"
+                  },
+                  {
+                    "id": "00000000-0000-0000-0000-000000000012",
+                    "segment": {
+                      "start": {
+                        "x": 4,
+                        "y": 3
+                      },
+                      "end": {
+                        "x": 0,
+                        "y": 3
+                      }
+                    },
+                    "height": 2.5,
+                    "thickness": 0.1,
+                    "confidence": "high"
+                  },
+                  {
+                    "id": "00000000-0000-0000-0000-000000000013",
+                    "segment": {
+                      "start": {
+                        "x": 0,
+                        "y": 3
+                      },
+                      "end": {
+                        "x": 0,
+                        "y": 0
+                      }
+                    },
+                    "height": 2.5,
+                    "thickness": 0.1,
+                    "confidence": "high"
+                  }
+                ],
+                "openings": [],
+                "objects": [],
+                "floorPolygon": [
+                  {
+                    "x": 0,
+                    "y": 0
+                  },
+                  {
+                    "x": 4,
+                    "y": 0
+                  },
+                  {
+                    "x": 4,
+                    "y": 3
+                  },
+                  {
+                    "x": 0,
+                    "y": 3
+                  }
+                ],
+                "ceilingHeight": [
+                  2.5,
+                  2.5
+                ],
+                "floorOutlineSource": "wallBoundary"
+              }
+            ]
+          }
+        ]
+      },
+      "sources": []
+    }
+  ],
+  "unresolved": []
+}

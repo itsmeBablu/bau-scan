@@ -1,5 +1,37 @@
 # bau-scan active goal handoff — 9 December 2026
 
+Cross-device checkpoint: read `docs/assembly/CONTINUE_ON_OTHER_DEVICE.md` first.
+User requested all current work, including their latest UI changes, pushed to main.
+
+## Current Windows continuation checkpoint
+
+Latest user amendment: Phase 9 is replaced by **Element checks and re-measure**.
+Read `PHASE_9_ELEMENT_CHECKS_PROPOSAL.md`. Order: post-room review, bounded live
+hints, then Inspect only after device testing. User approved 9.1 implementation.
+Saved-snapshot checks, post-final-save review and project-layout measurement links
+are now implemented locally, UNBUILT/UNRUN. See status section 24. User subsequently
+approved separate review storage/mapping: snapshot-based notes/status, conservative
+exact matching and recovery are implemented. Read ELEMENT_REVIEW_STORAGE_V1.md.
+Review companion project-transfer staging/localization is also implemented,
+unbuilt/unrun; see status section 25 for tests and recipient/device acceptance.
+9.1 action set remains partial. Live hints and Inspect have not started.
+
+Latest brief comparison: `V3_COMPARISON_AND_ADOPTION.md` adds the user's v3
+quality improvements while retaining this entire goal and Finish-once workflow.
+Read its conflict/approval notes before starting a parallel scan-accuracy task.
+
+Read `IMPLEMENTATION_STATUS_2026-12-09.md` before relying on the older next-task
+list below. Branch `codex/assembly-completion-20261209` adds direct USD hierarchy,
+custom public RoomCaptureSession camera presentation, durable capture drafts,
+joint rigid room/source placement, constrained field-length/opening corrections,
+observed plane/seam/dormer support, stair surfaces/voids/semantic IFC, optional
+source meshes and transfer localization. These changes are **not built on Mac**.
+Original native scan formats are unchanged. One Finish is retained, but the new
+camera/finalization integration requires a full device regression. The complete
+goal remains active and unfinished, with individual gates in the status document.
+User authorized a main push for this checkpoint. Check Git remote state to verify
+publication; no phone installation has been performed for these changes.
+
 ## Status and source of truth
 
 **The full goal is NOT complete. Continue implementation; do not mark it achieved

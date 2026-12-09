@@ -4,6 +4,15 @@
 
 _Mirror: `ARCHITECTURE.md` (French). Edit both in the same change._
 
+9 December local assembly continuation: app-owned ARView presentation now hosts
+the same coordinator-owned ARSession with RoomCaptureSession/RoomBuilder, keeping
+one Finish and StructureBuilder assembly. Capture lifecycle integration is device
+validation pending. Derived capture drafts, joint placement/opening records and
+corrections live outside unchanged native scan packages. Project exports use
+direct named USD geometry, confirmed stair void cuts and optional source evidence.
+See `docs/assembly/IMPLEMENTATION_STATUS_2026-12-09.md` for exact scope and unrun
+Apple/reader checks; the full goal is not complete.
+
 2 December local refinements: PlanWindowSymbol and explicit `planCut` wall solids
 separate 2D windows from hatches while 3D keeps its original sill/lintel solids.
 Technik coverage/depth-agreement helpers are Foundation-only, transient guidance;
@@ -511,3 +520,17 @@ updates and uses the existing new-file rollback path for pre-index failure.
 `ArtifactPublicationBoundaryTests` injects faults without changing production
 defaults. Existing files and schema versions are preserved; cross-file snapshot
 atomicity and rollback under additional cleanup failures are not guaranteed.
+# Assembly measurement terminology (9 December 2026)
+
+- Net room dimensions and area refer to the visible inner finished surfaces.
+  Thickness edits must not change those clear dimensions or original polygons.
+- Wall thickness describes the total between the two identified finished faces;
+  plaster/render/insulation inclusion is unknown unless separately established.
+  Observed face spacing without verified independent placement remains assumed.
+- Registration RMS/max residuals describe agreement of selected correspondences,
+  expressed in cm in diagnostics. They are not physical measurement accuracy.
+  Two points or collinear matches cannot reliably expose inconsistency.
+- Field-entered reference lengths produce a signed/relative comparison, never
+  automatic scale correction. Accuracy remains unknown until independently tested.
+- The v3 brief's 5–7 cm house-noise figures and proposed area targets are supplied
+  hypotheses, not validated device bounds. No field reference table was provided.

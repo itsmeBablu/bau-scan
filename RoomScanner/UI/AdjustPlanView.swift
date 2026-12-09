@@ -23,7 +23,7 @@ struct AdjustPlanView:View {
             GeometryReader { geometry in
                 VStack(spacing:8) {
                     Picker("Preview",selection:$adjusted) { Text("Original").tag(false);Text("Adjusted").tag(true) }.pickerStyle(.segmented).padding(.horizontal)
-                    AdjustablePlanPreview(house:adjusted ? adjustedDisplay : displayedHouse,highlightedWallIDs:adjusted ? Set(proposal.changes.map(\.wallID)) : [])
+                    AdjustablePlanPreview(house:adjusted ? adjustedDisplay : displayedHouse,highlightedWallIDs:adjusted ? Set(proposal.changes.map(\.wallID)) : [],persistenceKey:house.id.uuidString)
                         .frame(height:max(180,geometry.size.height*0.62)).layoutPriority(1)
                     ScrollView {
                         VStack(alignment:.leading,spacing:12) {
@@ -76,22 +76,73 @@ struct AdjustPlanView:View {
     }
 }
 
-/// View-only rotation. Apply writes the accepted geometry, never this display transform.
+/// Layout-wide view alignment + North compass persistence; geometry dimensions stay intact.
 struct AdjustablePlanPreview:View {
     let house:House
     var highlightedWallIDs:Set<UUID> = []
+    var architecturalFeatures:[ArchitecturalFeature] = []
+    var roofWindows:[InclinedOpening] = []
+    var persistenceKey:String? = nil
     @State private var angle = 0.0
     @State private var resetRequest = 0
+    @State private var loaded = false
+    private var degrees:Int {
+        let deg = (angle*180 / .pi).rounded()
+        let wrapped = ((Int(deg)+180)%360+360)%360 - 180
+        return wrapped == -180 ? 180 : wrapped
+    }
     var body:some View {
-        VStack(spacing:4) {
-            Plan2DView(house:RoomFeatureAlignment.rotatedPreview(house,radians:angle),highlightedWallIDs:highlightedWallIDs,resetRequest:resetRequest)
+        VStack(spacing:DS.Spacing.xs) {
+            Plan2DView(house:RoomFeatureAlignment.rotatedPreview(house,radians:angle),highlightedWallIDs:highlightedWallIDs,resetRequest:resetRequest,architecturalFeatures:rotatedFeatures,roofWindows:rotatedWindows,avoidRoomLabelCollisions:true,layoutRotationRadians:angle,northKey:persistenceKey)
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
-            HStack {
-                Button { angle -= .pi/12 } label: { Label("Rotate left",systemImage:"rotate.left") }
-                Text("\(Int((angle*180 / .pi).rounded()))°").monospacedDigit().font(.caption)
-                Button { angle += .pi/12 } label: { Label("Rotate right",systemImage:"rotate.right") }
-                Button { angle = 0;resetRequest += 1 } label: { Label("Reset view",systemImage:"arrow.counterclockwise") }
-            }.labelStyle(.iconOnly).buttonStyle(.bordered).padding(.horizontal)
+            ViewThatFits(in:.horizontal) {
+                rotationControls
+                ScrollView(.horizontal) { rotationControls }.scrollIndicators(.hidden)
+            }.padding(.horizontal)
+        }
+        .onAppear {
+            guard !loaded else { return }
+            loaded = true
+            if let persistenceKey,let saved = UserDefaults.standard.object(forKey:"plan.align."+persistenceKey) as? Double,saved.isFinite {
+                angle = saved
+            }
+        }
+        .onChange(of:angle) { _,value in
+            if let persistenceKey { UserDefaults.standard.set(value,forKey:"plan.align."+persistenceKey) }
+        }
+    }
+    private var rotationControls:some View {
+        HStack(spacing:DS.Spacing.s) {
+            Button {
+                withAnimation(.snappy) { angle = RoomFeatureAlignment.orthogonalSnapAngle(house); resetRequest += 1 }
+            } label: { Label("Align walls",systemImage:"square.grid.2x2") }
+            .buttonStyle(.bordered)
+            Button { angle -= .pi/12 } label: { Label("Rotate left",systemImage:"rotate.left") }
+                .labelStyle(.iconOnly).buttonStyle(.bordered)
+            Button { angle -= .pi/180 } label: { Text("-1°").font(.caption).monospacedDigit() }
+                .buttonStyle(.bordered)
+            Text("\(degrees)°").monospacedDigit().font(.caption.weight(.semibold)).frame(minWidth:36)
+            Button { angle += .pi/180 } label: { Text("+1°").font(.caption).monospacedDigit() }
+                .buttonStyle(.bordered)
+            Button { angle += .pi/12 } label: { Label("Rotate right",systemImage:"rotate.right") }
+                .labelStyle(.iconOnly).buttonStyle(.bordered)
+            Button { withAnimation(.snappy) { angle = 0; resetRequest += 1 } } label: { Label("Reset view",systemImage:"arrow.counterclockwise") }
+                .labelStyle(.iconOnly).buttonStyle(.bordered)
+        }
+    }
+    private var rotatedFeatures:[ArchitecturalFeature] {
+        let transform = Transform2D(translation:.zero,rotation:angle)
+        return architecturalFeatures.map { feature in var value = feature;value.footprint = feature.footprint.map(transform.apply);return value }
+    }
+    private var rotatedWindows:[InclinedOpening] {
+        let transform = Transform2D(translation:.zero,rotation:angle)
+        return roofWindows.map { opening in
+            var value = opening
+            value.corners = opening.corners.map { point in
+                let p = transform.apply(.init(x:point.x,y:-point.z))
+                return .init(x:p.x,y:point.y,z:-p.y)
+            }
+            return value
         }
     }
 }

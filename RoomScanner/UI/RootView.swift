@@ -76,6 +76,9 @@ private struct CaptureHomeView: View {
     let onTechnicalSaved: (UUID) -> Void
     @Environment(RoomStore.self) private var store
     @State private var mode: ScanMode?
+    @State private var requestedMode: ScanMode?
+    @State private var scanName = ""
+    @State private var confirmedName = ""
     @State private var savedItem: LibraryItem?
     @State private var savedTechnical: UUID?
     var body: some View {
@@ -103,19 +106,33 @@ private struct CaptureHomeView: View {
                 }
             }.listStyle(.insetGrouped).navigationTitle("Capture")
         }
+        .alert("Name layout before scanning", isPresented: Binding(get: { requestedMode != nil }, set: { if !$0 { requestedMode = nil } })) {
+            TextField("e.g. Ground Floor, Living Room", text: $scanName)
+            Button("Start") {
+                let clean = scanName.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !clean.isEmpty, let chosen = requestedMode else { return }
+                confirmedName = clean
+                requestedMode = nil
+                scanName = ""
+                mode = chosen
+            }
+            .disabled(scanName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("Cancel", role: .cancel) { requestedMode = nil; scanName = "" }
+        } message: { Text("Used for PDF, OBJ and USDZ floor names.") }
         .fullScreenCover(item: $mode,onDismiss: {
             if let savedItem { self.savedItem = nil; onSaved(savedItem) }
             if let savedTechnical { self.savedTechnical = nil; onTechnicalSaved(savedTechnical) }
         }) { mode in
+            let persistence = CapturePersistence(kind: mode == .technicalRoom ? .technical : mode == .house ? .house : .room, projectID: nil, customName: confirmedName)
             if mode == .technicalRoom {
-                TechnicalRoomScanView(onSaved: { savedTechnical = $0 })
+                TechnicalRoomScanView(preparedPersistence: persistence, onSaved: { savedTechnical = $0 })
             } else {
-                ScanView(mode: mode,onSaved: { savedItem = $0 }).environment(store)
+                ScanView(mode: mode, preparedPersistence: persistence, onSaved: { savedItem = $0 }).environment(store)
             }
         }
     }
     private func choice(_ value: ScanMode,title: String,subtitle: String,icon: String) -> some View {
-        Button { mode = value } label: {
+        Button { scanName = ""; requestedMode = value } label: {
             HStack(spacing: 16) {
                 Image(systemName: icon).font(.title2).foregroundStyle(.tint).frame(width: 44,height: 48)
                 VStack(alignment: .leading,spacing: 4) {

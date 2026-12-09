@@ -23,9 +23,22 @@ struct ArchitecturalFeature:Codable,Equatable,Identifiable {
 }
 
 enum ArchitecturalFloorArea {
+    static func net(room:FloorPlan,features:[ArchitecturalFeature]) -> Double {
+        guard features.contains(where:{$0.kind == .stairOpening && $0.source == .manuallyConfirmed}) else { return Polygon2D.area(room.floorPolygon) }
+        return net(boundary:room.floorPolygon.map(room.transform.apply),features:features)
+    }
+    static func net(house:House,features:[ArchitecturalFeature]) -> Double {
+        guard features.contains(where:{$0.kind == .stairOpening && $0.source == .manuallyConfirmed}) else { return HouseMeasurements(house:house).floorArea }
+        // Feature coordinates belong to a floor. Project sheets pass one floor;
+        // do not apply an unassigned void to every level of an ordinary house.
+        guard house.stories.count == 1 else { return HouseMeasurements(house:house).floorArea }
+        return ProjectLayoutRevision.Floor(id:house.id,name:house.name,order:house.stories[0].index,elevation:nil,house:house,sources:[],architecturalFeatures:features).areas.netFloorArea
+    }
     /// Subtract only confirmed openings intersecting this floor; landings remain.
     static func net(boundary:[Point2D],features:[ArchitecturalFeature]) -> Double {
-        let voids = features.filter { $0.kind == .stairOpening && $0.source != .inferred }.map(\.footprint)
+        let voids = features.filter { $0.kind == .stairOpening && $0.source == .manuallyConfirmed }.flatMap { feature in
+            Polygon2D.triangulate(feature.footprint).map { [feature.footprint[$0.0],feature.footprint[$0.1],feature.footprint[$0.2]] }
+        }
         let triangles = Polygon2D.triangulate(boundary).map { [boundary[$0.0],boundary[$0.1],boundary[$0.2]] }
         var removed = 0.0
         for triangle in triangles {

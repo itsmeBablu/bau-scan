@@ -44,6 +44,21 @@ enum RoomFeatureAlignment {
         } }
         return result
     }
+    /// Shortest rotation (radians, in [-pi/4, pi/4]) aligning dominant orthogonal walls to X/Y axes.
+    static func orthogonalSnapAngle(_ house:House) -> Double {
+        var cosSum = 0.0,sinSum = 0.0
+        for room in house.allRooms {
+            for wall in room.walls {
+                let len = wall.length
+                guard len.isFinite,len > 0.05 else { continue }
+                let theta = wall.segment.angle + room.transform.rotation
+                cosSum += len*cos(4*theta)
+                sinSum += len*sin(4*theta)
+            }
+        }
+        guard hypot(cosSum,sinSum) > 1e-6 else { return 0 }
+        return -atan2(sinSum,cosSum)/4
+    }
 
 }
 

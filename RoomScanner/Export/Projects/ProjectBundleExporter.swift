@@ -36,7 +36,7 @@ enum ProjectBundleExporter {
             guard let entry = entries.first(where:{ $0.reference == reference }) else {
                 manifest.records.append(.init(sourceID:reference.id,path:"",status:"unavailable",detail:AppLanguage.text("Item unavailable",locale:locale))); continue
             }
-            let title = index.displayNames?[entry.id] ?? entry.title
+            let title = index.displayNames?[entry.id] ?? index.scanOrganization?[reference.id]?.layoutName ?? index.scanOrganization?[reference.id]?.displayName(locale:locale) ?? entry.title
             let sourceName = ArchivePath.unique(ArchivePath.component(title)+"-"+reference.kind.rawValue+"-"+reference.itemID.uuidString.prefix(8)+"-"+reference.library,used:&usedSourceNames)
             let base = (entry.isDesign ? "Designs/" : "Scans/")+sourceName
             if entry.isDesign {

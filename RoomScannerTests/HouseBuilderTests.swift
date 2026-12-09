@@ -103,6 +103,23 @@ final class HouseBuilderTests: XCTestCase {
         let dxf = try DXFExporterTestsSupport.pairs(DXFExporter().dxf(for: house))
         XCTAssertEqual(dxf.filter { $0 == (0, "ARC") }.count, 2, "une porte par pièce")
     }
+
+    func testOrthogonalSnapAngleAndRotatedDoorPlanRenderCleanly() throws {
+        let base = try HouseBuilder().build(from: SyntheticRooms.twoRoomApartment(), name: "Floor")
+        let rotated = RoomFeatureAlignment.rotatedPreview(base, radians: 0.5)
+        let snap = RoomFeatureAlignment.orthogonalSnapAngle(rotated)
+        let residual = snap + 0.5
+        XCTAssertTrue(abs(sin(residual)) < 0.02 || abs(cos(residual)) < 0.02, "orthogonal snap should restore axis alignment")
+
+        let aligned = RoomFeatureAlignment.rotatedPreview(rotated, radians: snap)
+        var renderer = PlanRenderer()
+        renderer.options.showNorthCompass = true
+        renderer.options.northAngleRadians = snap
+        XCTAssertGreaterThan(renderer.pdfData(aligned).count, 1000)
+        let png = try XCTUnwrap(renderer.image(aligned, pageSize: CGSize(width: 842, height: 595), pixelScale: 1))
+        XCTAssertEqual(png.width, 842)
+        XCTAssertEqual(png.height, 595)
+    }
 }
 
 enum DXFExporterTestsSupport {

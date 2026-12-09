@@ -7,15 +7,17 @@ import Observation
     let kind: ScanSession.Kind
     let projectID: UUID?
     let organization: ScanOrganization?
+    let customName: String?
     let store: ScanSessionStore?
     private(set) var savedAt: Date?
     private(set) var failure: String?
     private(set) var snapshotBytes = 0
     private(set) var snapshotMilliseconds = 0.0
     private(set) var completedRooms = 0
-    init(id:UUID = UUID(),kind:ScanSession.Kind,projectID:UUID?,root:URL? = nil,organization:ScanOrganization? = nil) {
+    init(id:UUID = UUID(),kind:ScanSession.Kind,projectID:UUID?,root:URL? = nil,organization:ScanOrganization? = nil,customName:String? = nil) {
         self.id = id; self.kind = kind; self.projectID = projectID
         self.organization = organization
+        self.customName = customName ?? organization?.layoutName
         do { if let root { store = ScanSessionStore(root:root) } else { store = try ScanSessionStore.local() } }
         catch { store = nil; failure = error.localizedDescription }
     }

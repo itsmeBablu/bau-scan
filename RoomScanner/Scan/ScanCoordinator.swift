@@ -4,10 +4,12 @@ import Observation
 import ARKit
 import RoomPlan
 import AVFoundation
+import RealityKit
 
 /// Continuous House capture uses the November 23 RoomPlan session path.
 /// Checkpoints, notes and recovery observe that world; they never replace the
-/// final RoomCaptureView result with a live snapshot.
+/// final RoomBuilder result with a live snapshot. Custom presentation only;
+/// RoomPlan still owns capture and processes the complete one-Finish result.
 @Observable
 @MainActor
 final class ScanCoordinator {
@@ -49,6 +51,7 @@ final class ScanCoordinator {
     let mode: ScanMode
     static let radiatorPreferenceKey = "houseScan.detectRadiators"
     let detectsRadiators: Bool
+    let capturePolicy:ArchitecturalCapturePolicy
     /// Rooms captured in house mode (shared world coordinate space).
     var persistence: CapturePersistence?
     private var pendingRoom: PersistedRoom?
@@ -66,8 +69,12 @@ final class ScanCoordinator {
     }
     private let liveCoverage = LiveArchitecturalCoverage()
     private(set) var reviewEvidence:RoomReviewReadiness.Evidence?
+    private(set) var coachingKey:String?
     var reviewStatus:RoomReviewReadiness.Status {
-        if let reviewEvidence { return RoomReviewReadiness.evaluate(reviewEvidence) }
+        if var reviewEvidence {
+            if coachingKey != nil { reviewEvidence.trackingStable = false }
+            return RoomReviewReadiness.evaluate(reviewEvidence)
+        }
         // RoomPlan alone does not establish ceiling/slope/window-edge coverage.
         // Until registered coverage evidence is available, never claim ready.
         return RoomReviewReadiness.evaluate(.init(trackingStable:arSession.currentFrame.map { if case .normal = $0.camera.trackingState { return true };return false } ?? false,boundaryConsistent:false,architecturalInventoryComplete:false,features:[]))
@@ -80,30 +87,51 @@ final class ScanCoordinator {
     private(set) var thermalState = ProcessInfo.processInfo.thermalState.rawValue
     private(set) var residentBytes: UInt64 = 0
     let arSession: ARSession
-    let captureView: RoomCaptureView
-    /// `RoomCaptureViewDelegate` requires `NSCoding`: carried by dedicated helper object.
-    private let delegateProxy = CaptureViewDelegateProxy()
+    let captureSession: RoomCaptureSession
+    private var resultTask:Task<Void,Never>?
+    @ObservationIgnored private var resultGeneration = UUID()
+    @ObservationIgnored private var pendingFinalData:CapturedRoomData?
+    /// Camera only; never configures/reruns RoomPlan's shared ARSession.
+    @ObservationIgnored private(set) lazy var captureViewport:ARView = {
+        let view = ARView(frame:.zero,cameraMode:.ar,automaticallyConfigureSession:false)
+        view.session = arSession
+        return view
+    }()
 
     static var isSupported: Bool { RoomCaptureSession.isSupported }
 
     var prepareVoiceRecording = true
     private let audioOwner = UUID()
 
-    init(mode: ScanMode = .room, arSession: ARSession = ARSession()) {
+    init(mode: ScanMode = .room, arSession: ARSession = ARSession(),capturePolicy:ArchitecturalCapturePolicy = .init()) {
         self.mode = mode
+        self.capturePolicy = capturePolicy
         detectsRadiators = mode == .house &&
             (UserDefaults.standard.object(forKey: Self.radiatorPreferenceKey) as? Bool ?? true)
         // Preserve the explicit session ownership used by the stable pre-change capture flow.
         self.arSession = arSession
-        self.captureView = RoomCaptureView(frame: .zero, arSession: arSession)
-        delegateProxy.onResult = { [weak self] room, error in
-            Task { @MainActor in self?.receive(room: room, error: error) }
+        self.captureSession = RoomCaptureSession(arSession:arSession)
+        checkpointObserver.onEnd = { [weak self] data,error in
+            Task { @MainActor in self?.processFinalData(data,error:error) }
         }
-        captureView.delegate = delegateProxy
+        checkpointObserver.onInstruction = { [weak self] instruction in
+            Task { @MainActor in
+                guard let self,self.active,self.state == .scanning else { return }
+                switch instruction {
+                case .normal:self.coachingKey = nil
+                case .moveCloseToWall:self.coachingKey = "Move closer to the wall"
+                case .moveAwayFromWall:self.coachingKey = "Move further from the wall"
+                case .slowDown:self.coachingKey = "Move the device more slowly"
+                case .turnOnLight:self.coachingKey = "Increase the room lighting"
+                case .lowTexture:self.coachingKey = "Aim at a corner or another distinctive room feature"
+                @unknown default:self.coachingKey = "Continue scanning visible architectural edges"
+                }
+            }
+        }
         checkpointObserver.onUpdate = { [weak self] room in Task { @MainActor in
             guard let self,self.state == .scanning else { return }; self.latestRoom = room
             if let frame = self.arSession.currentFrame {
-                self.reviewEvidence = self.liveCoverage.update(room:room,frame:frame,size:self.captureView.bounds.size,orientation:self.captureView.window?.windowScene?.interfaceOrientation ?? .portrait)
+                self.reviewEvidence = self.liveCoverage.update(room:room,frame:frame,size:self.captureViewport.bounds.size,orientation:self.captureViewport.window?.windowScene?.interfaceOrientation ?? .portrait)
             }
             self.flushCheckpoint(.update)
         } }
@@ -146,24 +174,18 @@ final class ScanCoordinator {
     private func run() {
         cameraDiagnostic = nil
         guard active else { return }
-        if mode == .house && !trackingStarted {
+        if !trackingStarted {
             trackingStarted = true
             // Configure the shared session before RoomPlan starts. Never rerun it
             // from the passive radiator observer while RoomPlan is capturing.
-            let tracking = ARWorldTrackingConfiguration()
-            for semantic: ARConfiguration.FrameSemantics in [.sceneDepth,.smoothedSceneDepth] where ARWorldTrackingConfiguration.supportsFrameSemantics(semantic) {
-                tracking.frameSemantics.insert(semantic)
-            }
-            arSession.run(tracking)
+            arSession.run(initialTrackingConfiguration())
         }
         var config = RoomCaptureSession.Configuration()
         config.isCoachingEnabled = true
         state = .scanning
-        if captureView.captureSession.delegate !== checkpointObserver {
-            checkpointObserver.forward = captureView.captureSession.delegate
-            captureView.captureSession.delegate = checkpointObserver
-        }
-        captureView.captureSession.run(configuration: config)
+        resultGeneration = UUID()
+        captureSession.delegate = checkpointObserver
+        captureSession.run(configuration: config)
         checkpointTicker?.cancel()
         checkpointTicker = Task { @MainActor [weak self] in
             while !Task.isCancelled {
@@ -177,8 +199,8 @@ final class ScanCoordinator {
                 let proposal = await Task.detached(priority:.utility) { ArchitecturalMeshFaces.extract(snapshot,includeOpenings:true) }.value
                 guard self.state == .scanning,!Task.isCancelled else { return }
                 self.liveCoverage.envelope = ArchitecturalEnvelope(faces:proposal.faces)
-                self.liveCoverage.meshInventoryComplete = !snapshot.truncated && proposal.rejectedComponents == 0
-                self.reviewEvidence = self.liveCoverage.update(room:room,frame:frame,size:self.captureView.bounds.size,orientation:self.captureView.window?.windowScene?.interfaceOrientation ?? .portrait)
+                self.liveCoverage.meshInventoryComplete = !proposal.faces.isEmpty && !snapshot.truncated && proposal.rejectedComponents == 0
+                self.reviewEvidence = self.liveCoverage.update(room:room,frame:frame,size:self.captureViewport.bounds.size,orientation:self.captureViewport.window?.windowScene?.interfaceOrientation ?? .portrait)
             }
         }
         cameraWatchdog?.cancel()
@@ -190,7 +212,20 @@ final class ScanCoordinator {
         }
     }
 
-    /// User completes room: RoomPlan post-processes and calls `didPresent`.
+    /// Builds configuration without starting a session. The immutable policy
+    /// was captured on creation; changing Settings cannot rerun live tracking.
+    func initialTrackingConfiguration() -> ARWorldTrackingConfiguration {
+        let configuration = ARWorldTrackingConfiguration()
+        for semantic:ARConfiguration.FrameSemantics in [.sceneDepth,.smoothedSceneDepth] where ARWorldTrackingConfiguration.supportsFrameSemantics(semantic) {
+            configuration.frameSemantics.insert(semantic)
+        }
+        if capturePolicy.classifiedMeshEnabled(supported:ARWorldTrackingConfiguration.supportsSceneReconstruction(.meshWithClassification)) {
+            configuration.sceneReconstruction = .meshWithClassification
+        }
+        return configuration
+    }
+
+    /// One Finish stops RoomPlan; RoomBuilder processes the final raw result.
     /// In house mode, `ARSession` remains active for next room.
     func finish() {
         guard state == .scanning || state == .roomSaved else { return }
@@ -198,7 +233,7 @@ final class ScanCoordinator {
         if state == .roomSaved { state = .processing; finishHouse(); return }
         latestRoom = nil
         state = .processing
-        if mode == .house { captureView.captureSession.stop(pauseARSession: false) } else { captureView.captureSession.stop() }
+        if mode == .house { captureSession.stop(pauseARSession: false) } else { captureSession.stop() }
     }
 
     var tapGeometry: ScanInput? { latestRoom.map { CapturedRoomAdapter.scanInput(from: $0) } }
@@ -253,7 +288,7 @@ final class ScanCoordinator {
         guard mode == .house,state == .scanning else { return }
         latestRoom = nil
         finishingHouse = false; state = .processing
-        captureView.captureSession.stop(pauseARSession:false)
+        captureSession.stop(pauseARSession:false)
     }
     private func saveWorldMapCandidate() {
         guard let persistence else { return }
@@ -268,36 +303,53 @@ final class ScanCoordinator {
         }
     }
     func nextRoom() { guard active,state == .roomSaved else { return }; run() }
+    var canRetryFinish:Bool {
+        guard active,resultTask == nil,case .failed = state else { return false }
+        return pendingFinalData != nil || pendingRoom != nil || mode == .house
+    }
     func retryFinish() {
-        guard active,let persistence else { return }
+        guard canRetryFinish,let persistence else { return }
         state = .processing; finishingHouse = true
-        Task { [weak self] in
+        if let pendingFinalData,resultTask == nil { processFinalData(pendingFinalData,error:nil);return }
+        let generation = resultGeneration
+        resultTask = Task { [weak self] in
             do {
                 if let pending = self?.pendingRoom {
-                    try await persistence.room(pending); self?.pendingRoom = nil
-                    if self?.mode == .room {
-                        self?.state = .finished(.init(scan:pending.scan,capturedRoomData:pending.raw,usdzData:nil,usdzMeshData:nil)); return
+                    try await persistence.room(pending)
+                    guard let self,self.active,self.resultGeneration == generation,!Task.isCancelled else { return }
+                    self.pendingRoom = nil;self.pendingFinalData = nil
+                    if self.mode == .room {
+                        self.resultTask = nil
+                        self.state = .finished(.init(scan:pending.scan,capturedRoomData:pending.raw,usdzData:nil,usdzMeshData:nil)); return
                     }
                 }
-                self?.finishHouse()
-            } catch { self?.state = .failed(.storageFailed(error.localizedDescription)) }
+                guard let self,self.active,self.resultGeneration == generation,!Task.isCancelled else { return }
+                self.resultTask = nil;self.finishHouse()
+            } catch {
+                guard let self,self.active,self.resultGeneration == generation,!Task.isCancelled else { return }
+                self.resultTask = nil;self.state = .failed(.storageFailed(error.localizedDescription))
+            }
         }
     }
 
     private func finishHouse(finalRoom: CapturedRoom? = nil) {
         guard mode == .house,state == .processing,let persistence else { return }
         state = .merging
-        // Match the stable continuous flow: final RoomCaptureView processing has
+        // Match the stable continuous flow: final RoomBuilder processing has
         // finished, so release capture before StructureBuilder performs assembly.
-        captureView.captureSession.stop()
-        Task { [weak self] in
+        captureSession.stop()
+        let generation = resultGeneration
+        resultTask = Task { [weak self] in
+            defer { if self?.resultGeneration == generation { self?.resultTask = nil } }
             do {
                 await persistence.state(.finalizing)
                 let snapshots = try await persistence.rooms()
+                guard self?.active == true,self?.resultGeneration == generation,!Task.isCancelled else { return }
                 let saved = snapshots.filter { !$0.partial && $0.scan.id != finalRoom?.identifier }
                 var rooms = try await Task.detached(priority:.userInitiated) {
                     try saved.map { try JSONDecoder().decode(CapturedRoom.self,from:$0.raw) }
                 }.value
+                guard self?.active == true,self?.resultGeneration == generation,!Task.isCancelled else { return }
                 // The normal one-Finish path hands Apple's final processed room
                 // directly to StructureBuilder, as on November 23. Disk decoding
                 // is reserved for previously completed rooms and explicit retry.
@@ -308,10 +360,13 @@ final class ScanCoordinator {
                 let observationRecovery = await Task.detached(priority:.userInitiated) {
                     CaptureObservationRecovery.recover(input,snapshots:snapshots.filter(\.partial).map(\.scan)).1
                 }.value
+                guard self?.active == true,self?.resultGeneration == generation,!Task.isCancelled else { return }
                 self?.receive(structure:structure,observationRecovery:observationRecovery)
             } catch {
+                guard self?.active == true,self?.resultGeneration == generation,!Task.isCancelled else { return }
                 await persistence.state(.failed)
-                if self?.active == true { self?.state = .failed(.scanFailed(Self.describe(error))) }
+                guard self?.active == true,self?.resultGeneration == generation,!Task.isCancelled else { return }
+                self?.state = .failed(.scanFailed(Self.describe(error)))
             }
         }
     }
@@ -320,7 +375,8 @@ final class ScanCoordinator {
         flushCheckpoint(.pause)
         Task { await checkpointTask?.value; await persistence?.state(.paused) }
         active = false
-        captureView.captureSession.stop()
+        resultGeneration = UUID();resultTask?.cancel();resultTask = nil
+        captureSession.stop()
         state = .failed(.scanCancelled)
     }
 
@@ -329,23 +385,64 @@ final class ScanCoordinator {
         cameraWatchdog?.cancel(); cameraWatchdog = nil
         active = false
         if state == .scanning {
-            captureView.captureSession.stop()
+            captureSession.stop()
             state = .idle
         }
         // House capture keeps tracking alive between rooms; always release the camera on dismissal.
         arSession.pause()
+        resultGeneration = UUID();resultTask?.cancel();resultTask = nil
         CaptureAudioSession.release(audioOwner)
     }
 
     // MARK: - RoomPlan Result
+
+    private func processFinalData(_ data:CapturedRoomData,error:(any Error)?) {
+        guard active,state == .processing || state == .scanning else { return }
+        if state == .scanning || error != nil {
+            guard resultTask == nil else { return }
+            pendingFinalData = data
+            state = .failed(.scanFailed(error.map(Self.describe) ?? "Room capture ended unexpectedly. The draft is retained; use Retry finishing."))
+            let generation = resultGeneration,key = "roomplan-final-"+resultGeneration.uuidString
+            resultTask = Task { [weak self] in
+                defer { if self?.resultGeneration == generation { self?.resultTask = nil } }
+                do { try await self?.persistence?.write(data,key:key) }
+                catch {
+                    guard self?.active == true,self?.resultGeneration == generation,!Task.isCancelled else { return }
+                    self?.persistence?.recordFailure(error)
+                }
+            }
+            return
+        }
+        guard state == .processing,resultTask == nil else { return }
+        pendingFinalData = data
+        let generation = resultGeneration
+        resultTask = Task { @MainActor [weak self] in
+            do {
+                guard let persistence = self?.persistence else { throw CocoaError(.fileWriteUnknown) }
+                // Preserve Apple's opaque raw session result before postprocess.
+                // This is a draft artifact, not a native scan-format change.
+                try await persistence.write(data,key:"roomplan-final-"+generation.uuidString)
+                guard self?.active == true,self?.resultGeneration == generation,!Task.isCancelled else { return }
+                let room = try await RoomBuilder(options:[.beautifyObjects]).capturedRoom(from:data)
+                guard let self,self.active,self.resultGeneration == generation,!Task.isCancelled else { return }
+                self.resultTask = nil;self.receive(room:room,error:nil)
+            } catch {
+                guard let self,self.active,self.resultGeneration == generation,!Task.isCancelled else { return }
+                self.resultTask = nil;self.receive(room:nil,error:error)
+            }
+        }
+    }
 
     private func receive(room: CapturedRoom?, error: (any Error)?) {
         guard active else { return }
         if let error {
             UserDefaults.standard.set((error as NSError).domain,forKey:"scan.lastFailureDomain")
             UserDefaults.standard.set((error as NSError).code,forKey:"scan.lastFailureCode")
-            Task { [weak self] in
+            let generation = resultGeneration
+            resultTask = Task { [weak self] in
+                defer { if self?.resultGeneration == generation { self?.resultTask = nil } }
                 await self?.flushAndPause(.interruption)
+                guard self?.active == true,self?.resultGeneration == generation,!Task.isCancelled else { return }
                 self?.state = .failed(.scanFailed(Self.describe(error)))
             }
             return
@@ -354,7 +451,8 @@ final class ScanCoordinator {
         guard let room else { state = .failed(.scanFailed("no result")); return }
         if mode == .house {
             guard let persistence else { state = .failed(.storageFailed("Missing scan session")); return }
-            Task { [weak self] in
+            let generation = resultGeneration
+            resultTask = Task { [weak self] in
                 await self?.checkpointTask?.value
                 do {
                     let value = try await Task.detached(priority:.utility) {
@@ -362,29 +460,43 @@ final class ScanCoordinator {
                         return try PersistedRoom(scan:scan,raw:CapturedRoomAdapter.encode(room),partial:false,
                             thumbnail:PlanRenderer.thumbnailPNG(for:FloorPlanBuilder().build(from:scan,name:"")))
                     }.value
+                    guard self?.active == true,self?.resultGeneration == generation,!Task.isCancelled else { return }
                     self?.pendingRoom = value
                     try await persistence.room(value)
-                    self?.pendingRoom = nil
-                    self?.saveWorldMapCandidate()
-                    guard let self,self.active else { return }
+                    guard let self,self.active,self.resultGeneration == generation,!Task.isCancelled else { return }
+                    self.pendingRoom = nil
+                    self.pendingFinalData = nil
+                    self.saveWorldMapCandidate()
+                    self.resultTask = nil
                     self.latestRoom = nil
                     if self.finishingHouse { self.finishHouse(finalRoom:room) } else { self.state = .roomSaved }
-                } catch { self?.state = .failed(.storageFailed(error.localizedDescription)) }
+                } catch {
+                    guard let self,self.active,self.resultGeneration == generation,!Task.isCancelled else { return }
+                    self.resultTask = nil;self.state = .failed(.storageFailed(error.localizedDescription))
+                }
             }
             return
         }
-        Task { [weak self] in
+        let generation = resultGeneration
+        resultTask = Task { [weak self] in
+            defer { if self?.resultGeneration == generation { self?.resultTask = nil } }
             await self?.checkpointTask?.value
             do {
                 let result = try await Task.detached(priority:.utility) {
                     let data = try CapturedRoomAdapter.encode(room),scan = CapturedRoomAdapter.scanInput(from:room)
                     return ScanResult(scan:scan,capturedRoomData:data,usdzData:nil,usdzMeshData:nil)
                 }.value
+                guard self?.active == true,self?.resultGeneration == generation,!Task.isCancelled else { return }
                 self?.pendingRoom = .init(scan:result.scan,raw:result.capturedRoomData,partial:false)
                 if let value = self?.pendingRoom { try await self?.persistence?.room(value) }
+                guard self?.active == true,self?.resultGeneration == generation,!Task.isCancelled else { return }
                 self?.pendingRoom = nil
+                self?.pendingFinalData = nil
                 self?.state = .finished(result)
-            } catch { self?.state = .failed(.storageFailed(error.localizedDescription)) }
+            } catch {
+                guard self?.active == true,self?.resultGeneration == generation,!Task.isCancelled else { return }
+                self?.state = .failed(.storageFailed(error.localizedDescription))
+            }
         }
     }
 
@@ -425,22 +537,4 @@ final class ScanCoordinator {
     }
 }
 
-/// `RoomCaptureView` delegate. Protocol requires `NSCoding` (view is
-/// archivable): stub implementation, object is never archived.
-final class CaptureViewDelegateProxy: NSObject, RoomCaptureViewDelegate {
-    var onResult: ((CapturedRoom?, (any Error)?) -> Void)?
-
-    override init() { super.init() }
-    required init?(coder: NSCoder) { nil }
-    func encode(with coder: NSCoder) {}
-
-    func captureView(shouldPresent roomDataForProcessing: CapturedRoomData, error: (any Error)?) -> Bool {
-        if let error { onResult?(nil, error); return false }
-        return true
-    }
-
-    func captureView(didPresent processedResult: CapturedRoom, error: (any Error)?) {
-        onResult?(processedResult, error)
-    }
-}
 #endif

@@ -12,6 +12,9 @@ struct RoomListView: View {
     }
     @Environment(RoomStore.self) private var store
     @State private var scanMode: ScanMode?
+    @State private var requestedScanMode: ScanMode?
+    @State private var pendingScanName = ""
+    @State private var confirmedScanName = ""
     @State private var studioDocument: SceneEditDocument?
     @State private var showTechnicalLibrary = false
     @State private var savedTechnicalID: UUID?
@@ -98,10 +101,10 @@ struct RoomListView: View {
                 #if os(iOS)
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
-                        Button { scanMode = .room } label: { Label("list.scanRoom", systemImage: "square.split.bottomrightquarter") }
-                        Button { scanMode = .house } label: { Label("list.scanHouse", systemImage: "house") }
+                        Button { pendingScanName = ""; requestedScanMode = .room } label: { Label("list.scanRoom", systemImage: "square.split.bottomrightquarter") }
+                        Button { pendingScanName = ""; requestedScanMode = .house } label: { Label("list.scanHouse", systemImage: "house") }
                         if includeTechnicalRooms {
-                            Button { scanMode = .technicalRoom } label: { Label("Scan Technik Room", systemImage: "wrench.and.screwdriver") }
+                            Button { pendingScanName = ""; requestedScanMode = .technicalRoom } label: { Label("Scan Technik Room", systemImage: "wrench.and.screwdriver") }
                         }
                     } label: { Label("New scan", systemImage: "plus") }
                     .disabled(!scanSupported)
@@ -109,14 +112,28 @@ struct RoomListView: View {
                 #endif
             }
             #if os(iOS)
+            .alert("Name layout before scanning", isPresented: Binding(get: { requestedScanMode != nil }, set: { if !$0 { requestedScanMode = nil } })) {
+                TextField("e.g. Ground Floor, Living Room", text: $pendingScanName)
+                Button("Start") {
+                    let clean = pendingScanName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !clean.isEmpty, let chosen = requestedScanMode else { return }
+                    confirmedScanName = clean
+                    requestedScanName = nil
+                    pendingScanName = ""
+                    scanMode = chosen
+                }
+                .disabled(pendingScanName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("Cancel", role: .cancel) { requestedScanMode = nil; pendingScanName = "" }
+            } message: { Text("Used for PDF, OBJ and USDZ floor names.") }
             .fullScreenCover(item: $scanMode, onDismiss: {
                 reloadTechnicalRooms()
                 if savedTechnicalID != nil { showTechnicalLibrary = true }
             }) { mode in
+                let persistence = CapturePersistence(kind: mode == .technicalRoom ? .technical : mode == .house ? .house : .room, projectID: nil, customName: confirmedScanName)
                 if mode == .technicalRoom {
-                    TechnicalRoomScanView(onSaved: { savedTechnicalID = $0 })
+                    TechnicalRoomScanView(preparedPersistence: persistence, onSaved: { savedTechnicalID = $0 })
                 } else {
-                    ScanView(mode: mode, onSaved: { path = [$0] }).environment(store)
+                    ScanView(mode: mode, preparedPersistence: persistence, onSaved: { path = [$0] }).environment(store)
                 }
             }
             #endif

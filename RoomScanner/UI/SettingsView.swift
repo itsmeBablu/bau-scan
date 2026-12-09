@@ -32,6 +32,7 @@ struct SettingsView: View {
     @AppStorage(ScanPerformance.preferenceKey) private var scanPerformance = ScanPerformance.balanced.rawValue
     #if os(iOS) && canImport(RoomPlan)
     @AppStorage(ScanCoordinator.radiatorPreferenceKey) private var detectRadiators = true
+    @AppStorage(ArchitecturalCapturePolicy.meshPreferenceKey) private var experimentalArchitecturalMesh = false
     #endif
     #if os(macOS)
     @Environment(UpdaterController.self) private var updater
@@ -174,6 +175,8 @@ struct SettingsView: View {
         #if os(iOS) && canImport(RoomPlan)
             Section {
                 Toggle("Automatically detect radiators (Heizkörper)", isOn: $detectRadiators)
+                Toggle("Experimental architectural mesh",isOn:$experimentalArchitecturalMesh)
+                Text("Applies to the next room or House scan on supported devices. May affect heat, memory and capture stability. Device validation pending. Missing mesh keeps architectural coverage unverified; Finish remains available.").font(.caption).foregroundStyle(.secondary)
             } header: {
                 Text("House scanning")
             } footer: {

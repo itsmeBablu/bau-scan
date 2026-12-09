@@ -13,7 +13,7 @@ enum ProjectLayoutStore {
             .appendingPathComponent(projectID.uuidString,isDirectory:true)
             .appendingPathComponent("layout-revisions.json")
     }
-    private static func validatePath(_ file:URL,root:URL) throws {
+    static func validatePath(_ file:URL,root:URL) throws {
         let base = root.resolvingSymlinksInPath().standardizedFileURL
         var path = file.standardizedFileURL
         while path.pathComponents.count > root.standardizedFileURL.pathComponents.count {
@@ -48,7 +48,12 @@ enum ProjectLayoutStore {
     static func read(root:URL,projectID:UUID) throws -> Journal? {
         let file = url(root:root,projectID:projectID)
         try validatePath(file,root:root)
-        guard FileManager.default.fileExists(atPath:file.path) else { return nil }
+        let backup = PackageReplacement.backup(for:file)
+        try validatePath(backup,root:root)
+        guard FileManager.default.fileExists(atPath:file.path) || FileManager.default.fileExists(atPath:backup.path) else { return nil }
+        if FileManager.default.fileExists(atPath:backup.path) {
+            try RoomPackage.coordinatedWrite(at:file,options:.forMerging) { try PackageReplacement.recover($0) }
+        }
         return try RoomPackage.coordinatedRead(at:file) { try decode($0,projectID:projectID) }
     }
     @discardableResult
@@ -86,12 +91,17 @@ enum ProjectLayoutStore {
         try FileManager.default.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true)
         var result:Journal?
         try RoomPackage.coordinatedWrite(at:file,options:.forMerging) { target in
+            try validatePath(PackageReplacement.backup(for:target),root:root)
+            try PackageReplacement.recover(target)
             try validatePath(target,root:root)
             let next = try change(decode(target,projectID:projectID))
             let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
             let data = try encoder.encode(next)
             guard data.count <= 64*1_048_576 else { throw Failure.invalid }
-            try data.write(to:target,options:.atomic); result = next
+            let stage = target.deletingLastPathComponent().appendingPathComponent(".layout-writing-"+UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at:stage) }
+            try data.write(to:stage,options:.atomic)
+            try PackageReplacement.commit(stage,to:target);result = next
         }
         guard let result else { throw Failure.invalid }; return result
     }

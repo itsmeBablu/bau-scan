@@ -36,7 +36,7 @@ struct DXFExporter {
     func dxf(for house: House,architecturalFeatures:[ArchitecturalFeature] = [],roofWindows:[InclinedOpening] = []) -> String {
         var e = Entities(fmt:fmt,locale:locale)
         let graph = HouseWallGraph(house: house)
-        for opening in roofWindows where opening.corners.count == 4 {
+        for opening in roofWindows where opening.confirmed && opening.corners.count == 4 {
             e.polyline(opening.corners.map { Point2D(x:$0.x,y:-$0.z) },layer:.roofWindows)
         }
         for feature in architecturalFeatures {
@@ -109,7 +109,7 @@ struct DXFExporter {
             // Room name and m² area
             let center = Polygon2D.interiorPoint(room.floorPolygon, fallback: room.bounds.center)
             let name = room.name.isEmpty ? RoomNaming.defaultBaseName(room.label) : room.name
-            let area = Polygon2D.area(room.floorPolygon)
+            let area = ArchitecturalFloorArea.net(room:room,features:architecturalFeatures)
             let areaStr = MeasurementFormat.squareMeters(area, locale: locale)
             e.text(name, at: t.apply(Point2D(x: center.x, y: center.y + 0.10)), angle: readable(t.rotation), height: textHeight, layer: .text)
             e.text(areaStr, at: t.apply(Point2D(x: center.x, y: center.y - 0.10)), angle: readable(t.rotation), height: textHeight * 0.8, layer: .text)

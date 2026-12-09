@@ -38,6 +38,14 @@ struct ProjectDeliverablesView: View {
 
     var body: some View {
         List {
+            Section("All floors · formats & photos") {
+                if let project = workspace.project(projectID) {
+                    let localizedEntries = workspace.entries.map { workspace.localizedEntry($0,locale:locale) }
+                    NavigationLink("Select formats (PDF, USDZ, OBJ, JSON + room photos)") {
+                        ProjectLayoutShareView(projectID:projectID,projectName:project.name,root:root,entries:localizedEntries,project:project,index:workspace.index)
+                    }
+                }
+            }
             Section("Create a report") {
                 Picker("Output", selection: $output) { ForEach(ProjectExportKind.allCases) { Text(LocalizedStringKey($0.rawValue)).tag($0) } }.disabled(busy)
                 if output == .complete { Toggle("Include project details in ZIP", isOn: $includeDetails).disabled(busy) }
@@ -52,8 +60,8 @@ struct ProjectDeliverablesView: View {
                 Text("Reports include available source scans. Missing items are listed, never silently omitted.").font(.caption)
             }
             Section("Individual scans") {
-                ForEach(workspace.project(projectID)?.references.compactMap(workspace.entry).filter { !$0.isDesign } ?? []) { entry in
-                    Button { scanFormat = nil; technicalFormat = .usdz; scanIFC = false; scanExport = entry } label: { Label(workspace.title(entry,locale:locale),systemImage:"square.and.arrow.up") }
+                ForEach(sourceEntries) { entry in
+                    Button { scanFormat = nil; technicalFormat = .usdz; scanIFC = false; scanExport = entry } label: { Label(entry.title,systemImage:"square.and.arrow.up") }
                 }
             }
             ForEach(ProjectArtifactCategory.allCases.filter { $0 != .all }) { category in
@@ -117,7 +125,7 @@ struct ProjectDeliverablesView: View {
         if category == .cad {
             cadFormatActions
         } else if category == .plans || category == .models {
-            ForEach(workspace.project(projectID)?.references.compactMap(workspace.entry).filter { !$0.isDesign } ?? []) { entry in
+            ForEach(sourceEntries) { entry in
                 if entry.reference.kind != .technicalRoom || category != .plans {
                     Menu {
                         if entry.reference.kind == .technicalRoom {
@@ -149,7 +157,9 @@ struct ProjectDeliverablesView: View {
     }
 
     private var sourceEntries:[ProjectLibraryEntry] {
-        workspace.project(projectID)?.references.compactMap(workspace.entry).filter { !$0.isDesign } ?? []
+        (workspace.project(projectID)?.references.compactMap(workspace.entry).filter { !$0.isDesign } ?? []).map {
+            workspace.localizedEntry($0,locale:locale)
+        }
     }
     @ViewBuilder private var cadFormatActions:some View {
         if !sourceEntries.isEmpty {

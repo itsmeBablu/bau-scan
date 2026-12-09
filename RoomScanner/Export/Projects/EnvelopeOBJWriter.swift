@@ -16,7 +16,7 @@ enum EnvelopeOBJWriter {
                 offset += polygon.count
             }
         }
-        for opening in openings {
+        for opening in openings where opening.confirmed {
             guard let host = envelope.faces.first(where:{ $0.id == opening.hostFaceID }) else { throw CocoaError(.fileReadCorruptFile) }
             _ = try opening.measure(host:host)
             lines.append("g roof_window_"+opening.id.uuidString)

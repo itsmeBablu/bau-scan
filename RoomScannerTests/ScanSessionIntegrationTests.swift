@@ -3,6 +3,39 @@ import XCTest
 
 final class ScanSessionIntegrationTests:XCTestCase {
     private func root() -> URL { FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString) }
+    func testSingleRoomRecoveryCannotSelectArbitraryRoomFromSeveralIdentities() async throws {
+        let root = root(),documents = self.root()
+        defer { try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:documents) }
+        let store = ScanSessionStore(root:root),session = try await store.create(kind:.room,projectID:nil)
+        for _ in 0..<2 {
+            let scan = SyntheticRooms.rectangularRoom().scan
+            let value = PersistedRoom(scan:scan,raw:Data(),partial:true)
+            try await store.writeLatest(session.id,key:"room-"+scan.id.uuidString,data:JSONEncoder().encode(value))
+        }
+        do { _ = try await ScanSessionRecovery().promote(session,store:store,documents:documents);XCTFail("Ambiguous identities must not be silently selected") } catch { }
+        let remaining = try await store.latestValues(session.id,prefix:"room-")
+        XCTAssertEqual(remaining.count,2)
+        let state = try await store.read(session.id);XCTAssertEqual(state.state,.failed)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:StorageLocation(kind:.local,documentsURL:documents).packageURL(for:session.id).path))
+    }
+    func testDuplicateRoomIdentitiesFailRecoveryWithoutTrappingOrRemovingDrafts() async throws {
+        let root = root(),documents = self.root()
+        defer { try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:documents) }
+        let store = ScanSessionStore(root:root),session = try await store.create(kind:.house,projectID:nil)
+        let snapshot = PersistedRoom(scan:SyntheticRooms.rectangularRoom().scan,raw:Data(),partial:true)
+        let bytes = try JSONEncoder().encode(snapshot)
+        for key in ["room-first","room-duplicate"] { try await store.writeLatest(session.id,key:key,data:bytes) }
+        do {
+            _ = try await ScanSessionRecovery().promote(session,store:store,documents:documents)
+            XCTFail("Duplicate room identities must fail validation before dictionary construction")
+        } catch { XCTAssertEqual((error as NSError).code,CocoaError.fileReadCorruptFile.rawValue) }
+        let remaining = try await store.latestValues(session.id,prefix:"room-")
+        XCTAssertEqual(remaining.count,2)
+        XCTAssertTrue(remaining.allSatisfy { $0.data == bytes })
+        let state = try await store.read(session.id)
+        XCTAssertEqual(state.state,.failed)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:StorageLocation(kind:.local,documentsURL:documents).housePackageURL(for:session.id).path))
+    }
     func testVoiceEvidenceRecoversEvenWithoutRoomGeometry() async throws {
         let root = root(),documents = self.root()
         defer { try? FileManager.default.removeItem(at:root); try? FileManager.default.removeItem(at:documents) }

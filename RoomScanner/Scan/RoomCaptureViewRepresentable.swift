@@ -2,7 +2,8 @@
 import SwiftUI
 import RoomPlan
 
-/// Hosts UIKit `RoomCaptureView` inside SwiftUI.
+/// Hosts the app-owned camera only. Architectural outlines belong to Canvas;
+/// no framework RoomCaptureView is created behind the orange/green overlay.
 struct RoomCaptureViewRepresentable: UIViewControllerRepresentable {
     let coordinator: ScanCoordinator
 
@@ -31,7 +32,7 @@ final class CaptureHostController: UIViewController {
     override func loadView() {
         let container = UIView()
         container.backgroundColor = .black
-        let camera = scanner.captureView
+        let camera = scanner.captureViewport
         camera.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(camera)
         NSLayoutConstraint.activate([

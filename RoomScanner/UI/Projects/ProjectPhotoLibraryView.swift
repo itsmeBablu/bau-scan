@@ -1,13 +1,21 @@
 import SwiftUI
 import ImageIO
+import UniformTypeIdentifiers
 
 struct ProjectPhotoThumbnail: View {
     let asset:ProjectPhotoAsset
+    var contentMode: ContentMode = .fit
     @State private var image:CGImage?
     @State private var failed = false
     var body:some View {
         ZStack {
-            if let image { Image(decorative:image,scale:1).resizable().scaledToFit() }
+            if let image {
+                if contentMode == .fill {
+                    Image(decorative:image,scale:1).resizable().scaledToFill()
+                } else {
+                    Image(decorative:image,scale:1).resizable().scaledToFit()
+                }
+            }
             else if failed { Image(systemName:"photo.badge.exclamationmark") }
             else { ProgressView() }
         }.clipped().task(id:asset.id+asset.root.path) {
@@ -34,7 +42,9 @@ struct ProjectPhotosView: View {
     @State private var selection = Set<String>()
     @State private var exporting = false
     @State private var exportURL:URL?
+    @State private var savingExport = false
     @State private var exportError:String?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var exportRequest = UUID()
     @State private var exportTask:Task<Void,Never>?
     private struct NameKey:Hashable { let name:String? }
@@ -133,27 +143,38 @@ struct ProjectPhotosView: View {
                     if selection.count > 1000 { Text("Select at most 1,000 photos per ZIP.").font(.caption).foregroundStyle(.secondary) }
                 }
                 if exporting { ProgressView("Exporting photos…") }
-                if let exportURL { ShareLink(item:exportURL) { Label("Share selected photos ZIP",systemImage:"square.and.arrow.up") } }
+                if let exportURL {
+                    HStack {
+                        ShareLink(item:exportURL) { Label("Share selected photos ZIP",systemImage:"square.and.arrow.up") }
+                            .dsProminentControl()
+                        Button { savingExport = true } label: { Label("Save",systemImage:"arrow.down.circle") }
+                            .buttonStyle(.bordered)
+                    }
+                }
                 if filtered.isEmpty && !loading { ContentUnavailableView("No project photos yet",systemImage:"photo.on.rectangle") }
                 if !selecting {
                     PhotoAlbumBrowser(assets:filtered,summaries:workspace.scanSummaries,organization:workspace.index.scanOrganization ?? [:],floorNames:workspace.project(projectID)?.details?.floorNames ?? [:])
                 } else {
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:140))],spacing:DS.Spacing.l) {
+                LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:DS.Spacing.xs),count:dynamicTypeSize.isAccessibilitySize ? 2 : 3),spacing:DS.Spacing.xs) {
                     ForEach(filtered) { asset in
                         Button {
                             if selecting {
                                 if selection.contains(asset.id) { selection.remove(asset.id) } else { selection.insert(asset.id) }
                             } else { selected = asset }
                         } label: {
-                            VStack(alignment:.leading,spacing:DS.Spacing.s) {
-                                ProjectPhotoThumbnail(asset:asset).frame(height:DS.Size.thumbnail).clipShape(RoundedRectangle(cornerRadius:DS.Radius.thumbnail))
-                                Text(asset.title).font(.subheadline).lineLimit(2)
-                            }
+                            Rectangle()
+                                .fill(DS.ColorToken.surfaceGrouped.color)
+                                .aspectRatio(1,contentMode:.fit)
+                                .overlay {
+                                    ProjectPhotoThumbnail(asset:asset,contentMode:.fill)
+                                }
+                                .clipped()
+                                .clipShape(RoundedRectangle(cornerRadius:DS.Radius.compact,style:.continuous))
                         }.buttonStyle(.plain).disabled(exporting)
                             .overlay(alignment:.topTrailing) {
                                 if selecting {
                                     Image(systemName:selection.contains(asset.id) ? "checkmark.circle.fill" : "circle")
-                                        .padding(DS.Spacing.s).dsMaterial(in:Circle()).padding(DS.Spacing.xs).allowsHitTesting(false)
+                                        .padding(DS.Spacing.xs).dsMaterial(in:Circle()).padding(DS.Spacing.xs).allowsHitTesting(false)
                                 }
                             }
                             .accessibilityAddTraits(selection.contains(asset.id) ? .isSelected : [])
@@ -191,6 +212,9 @@ struct ProjectPhotosView: View {
             .onChange(of:selection) { _,_ in exportURL = nil }
             .onChange(of:workspace.catalogueRevision) { _,_ in cancelExport() }
             .onDisappear { cancelExport() }
+            .fileExporter(isPresented:$savingExport,items:exportURL.map { [$0] } ?? [],contentTypes:[.zip]) { result in
+                if case .failure(let failure) = result { exportError = failure.localizedDescription }
+            }
             .alert("Photo export",isPresented:Binding(get:{ exportError != nil },set:{ if !$0 { exportError = nil } })) {
                 Button("OK") { exportError = nil }
             } message: { Text(exportError ?? "") }
@@ -225,49 +249,112 @@ struct ProjectPhotoGallery: View {
     var flyTo: ((ProjectPhotoAsset) -> Void)? = nil
     var compactPresentation = false
     @State private var selected = ""
-    @State private var fullScreen = false
+    @State private var chromeVisible = true
+    @State private var savingPhoto = false
+    @State private var saveError:String?
     @Environment(\.dismiss) private var dismiss
     private var index:Int { assets.firstIndex { $0.id == selected } ?? 0 }
     private var current:ProjectPhotoAsset? { assets.indices.contains(index) ? assets[index] : nil }
     var body:some View {
         NavigationStack {
-            TabView(selection:$selected) {
-                ForEach(Array(assets.enumerated()),id:\.element.id) { offset,asset in
-                    Group {
-                        if abs(offset-index) <= 1 { ProjectPhotoPage(asset:asset) }
-                        else { Color.clear }
-                    }.tag(asset.id)
+            ZStack {
+                (chromeVisible ? DS.ColorToken.surface.color : DS.ColorToken.onBrand.color)
+                    .ignoresSafeArea()
+                TabView(selection:$selected) {
+                    ForEach(Array(assets.enumerated()),id:\.element.id) { offset,asset in
+                        Group {
+                            if abs(offset-index) <= 1 {
+                                ProjectPhotoPage(asset:asset) {
+                                    withAnimation(.easeInOut(duration:DS.Motion.transition)) { chromeVisible.toggle() }
+                                }
+                            }
+                            else { Color.clear }
+                        }.tag(asset.id)
+                    }
+                }
+                #if os(iOS)
+                .tabViewStyle(.page(indexDisplayMode:.never))
+                #endif
+                .ignoresSafeArea(edges:chromeVisible ? [] : .all)
+            }
+            .safeAreaInset(edge:.bottom) {
+                if chromeVisible {
+                    bottomChrome
+                        .transition(.move(edge:.bottom).combined(with:.opacity))
                 }
             }
-            #if os(iOS)
-            .tabViewStyle(.page(indexDisplayMode:.never))
-            #endif
-            .safeAreaInset(edge:.bottom) {
-                HStack {
-                    Button("Previous",systemImage:"chevron.left") { if index > 0 { selected = assets[index-1].id } }.disabled(index <= 0)
-                    Spacer()
-                    Text("\(assets.isEmpty ? 0 : index+1) / \(assets.count)").font(.caption).monospacedDigit()
-                    Spacer()
-                    Button("Next",systemImage:"chevron.right") { if index+1 < assets.count { selected = assets[index+1].id } }.disabled(index+1 >= assets.count)
-                }.padding().dsMaterial()
-            }
             .navigationTitle(current?.title ?? AppLanguage.text("Photos"))
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(chromeVisible ? .visible : .hidden,for:.navigationBar)
+            #endif
             .toolbar {
                 ToolbarItem(placement:.confirmationAction) { Button("Done") { dismiss() } }
                 ToolbarItemGroup {
-                    if let current { ShareLink(item:current.url) { Label("Share",systemImage:"square.and.arrow.up") } }
-                    Button("Full screen",systemImage:"arrow.up.left.and.arrow.down.right") { fullScreen = true }
+                    if let current {
+                        ShareLink(item:current.url) { Label("Share",systemImage:"square.and.arrow.up") }
+                        Button("Save to Files",systemImage:"arrow.down.circle") { savingPhoto = true }
+                    }
                     if let flyTo,let current { Button("Go to camera",systemImage:"viewfinder") { flyTo(current); dismiss() } }
                 }
             }
+            .fileExporter(isPresented:$savingPhoto,items:current.map { [$0.url] } ?? [],contentTypes:[.jpeg]) { result in
+                if case .failure(let failure) = result { saveError = failure.localizedDescription }
+            }
+            .alert("Photo export",isPresented:Binding(get:{ saveError != nil },set:{ if !$0 { saveError = nil } })) {
+                Button("OK") { saveError = nil }
+            } message: { Text(saveError ?? "") }
         }.onAppear { selected = initial }
-            .studioPresentation(isPresented:$fullScreen) {
-                NavigationStack {
-                    if let current { ProjectPhotoPage(asset:current).navigationTitle(current.title)
-                        .toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done") { fullScreen = false } } } }
+        .modifier(EvidenceGalleryPresentation(compact:compactPresentation))
+    }
+
+    private var bottomChrome:some View {
+        VStack(spacing:DS.Spacing.s) {
+            if assets.count > 1 {
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal) {
+                        LazyHStack(spacing:DS.Spacing.xs) {
+                            ForEach(assets) { asset in
+                                let active = asset.id == (current?.id ?? "")
+                                Button {
+                                    selected = asset.id
+                                } label: {
+                                    ProjectPhotoThumbnail(asset:asset,contentMode:.fill)
+                                        .frame(width:active ? 48 : 34,height:48)
+                                        .clipped()
+                                        .clipShape(RoundedRectangle(cornerRadius:DS.Radius.compact,style:.continuous))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius:DS.Radius.compact,style:.continuous)
+                                                .stroke(DS.ColorToken.brand.color,lineWidth:active ? DS.Spacing.xs/2 : 0)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                                .id(asset.id)
+                            }
+                        }
+                        .padding(.horizontal,DS.Spacing.l)
+                    }
+                    .scrollIndicators(.hidden)
+                    .frame(height:52)
+                    .onAppear { proxy.scrollTo(selected.isEmpty ? initial : selected,anchor:.center) }
+                    .onChange(of:selected) { _,next in
+                        withAnimation(.easeInOut(duration:DS.Motion.transition)) {
+                            proxy.scrollTo(next,anchor:.center)
+                        }
+                    }
                 }
             }
-        .modifier(EvidenceGalleryPresentation(compact:compactPresentation))
+            HStack {
+                Text("\(assets.isEmpty ? 0 : index+1) / \(assets.count)").font(.caption.weight(.medium)).monospacedDigit()
+                Spacer()
+                if let current {
+                    Text(current.roomName).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal,DS.Spacing.l)
+        }
+        .padding(.vertical,DS.Spacing.s)
+        .dsMaterial()
     }
 }
 
@@ -286,11 +373,12 @@ private struct EvidenceGalleryPresentation: ViewModifier {
 
 private struct ProjectPhotoPage: View {
     let asset:ProjectPhotoAsset
+    var onSingleTap: (() -> Void)? = nil
     @State private var bytes:Data?
     @State private var error:String?
     var body:some View {
         Group {
-            if let bytes { SurveyPhotoCanvas(data:bytes,cameraPose:asset.photo.pose).padding(12) }
+            if let bytes { SurveyPhotoCanvas(data:bytes,cameraPose:asset.photo.pose,onSingleTap:onSingleTap) }
             else if let error { ContentUnavailableView("Photo unavailable",systemImage:"photo.badge.exclamationmark",description:Text(error)) }
             else { ProgressView("Loading photo…") }
         }.task(id:asset.id) {

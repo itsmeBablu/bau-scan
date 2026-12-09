@@ -7,6 +7,7 @@ struct EnvelopeReviewView:View {
     @State private var envelope:ArchitecturalEnvelope?
     @State private var rejected = 0
     @State private var error:String?
+    @State private var windows:[ArchitecturalEnvelope.Face] = []
     var body:some View {
         List {
             if let envelope {
@@ -28,6 +29,14 @@ struct EnvelopeReviewView:View {
                         }
                     }
                 }
+                Section("Observed dormer topology") {
+                    let proposals = DormerTopology.proposals(envelope:envelope,windows:windows)
+                    Text("Dormer proposals require an observed window, two cheeks, a cap and supported main-slope junctions. Missing surfaces are not filled.").font(.caption)
+                    ForEach(proposals) { proposal in
+                        Text(String(proposal.frontFaceID.uuidString.prefix(8))+" · "+String(proposal.observedWindowID.uuidString.prefix(8)))
+                    }
+                    if proposals.isEmpty { Text("No unambiguous supported dormer topology found.").font(.caption).foregroundStyle(.secondary) }
+                }
                 Section("Architectural faces") {
                     ForEach(envelope.faces) { face in
                         VStack(alignment:.leading) {
@@ -46,10 +55,11 @@ struct EnvelopeReviewView:View {
                     let result = try await BackgroundWork.run {
                         let package = try TechnicalRoomPackage.read(from:entry.url)
                         guard let snapshot = TechnicalSavedMeshGeometry.latest(in:package.journal.meshes) else { throw TechnicalSavedMeshGeometry.MeshError.empty }
-                        return ArchitecturalMeshFaces.extract(snapshot)
+                        return ArchitecturalMeshFaces.extract(snapshot,includeOpenings:true)
                     }
                     guard !Task.isCancelled else { return }
-                    envelope = ArchitecturalEnvelope(faces:result.faces);rejected = result.rejectedComponents
+                    windows = result.faces.filter { $0.kind == .window }
+                    envelope = ArchitecturalEnvelope(faces:result.faces.filter { $0.kind != .window && $0.kind != .door });rejected = result.rejectedComponents
                 } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
             }
     }

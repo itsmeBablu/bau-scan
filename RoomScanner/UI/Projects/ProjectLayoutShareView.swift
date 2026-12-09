@@ -1,77 +1,478 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
-struct ProjectLayoutShareView:View {
-    let projectID:UUID
-    let projectName:String
-    let root:URL
-    @State private var exportSelection = ProjectLayoutExporter.Selection.everything
-    @State private var revision:ProjectLayoutRevision?
-    @State private var selected = Set<UUID>()
-    @State private var file:URL?
-    @State private var error:String?
+struct ProjectLayoutShareView: View {
+    let projectID: UUID
+    let projectName: String
+    let root: URL
+    var entries: [ProjectLibraryEntry] = []
+    var project: RenovationProject? = nil
+    var index: ProjectIndex? = nil
+
+    var body: some View {
+        ProjectExportSheetContent(
+            projectID: projectID,
+            projectName: projectName,
+            root: root,
+            entries: entries,
+            project: project,
+            index: index
+        ) {
+            EmptyView()
+        }
+        .navigationTitle("Export")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+    }
+}
+
+struct ProjectExportSheetContent<TopContent: View>: View {
+    let projectID: UUID
+    let projectName: String
+    let root: URL
+    var entries: [ProjectLibraryEntry] = []
+    var project: RenovationProject? = nil
+    var index: ProjectIndex? = nil
+    @ViewBuilder var topContent: () -> TopContent
+
+    @State private var selectedItems: Set<ProjectLayoutExporter.ExportItem> = [.pdf]
+    @State private var revision: ProjectLayoutRevision?
+    @State private var usingAcceptedRevision = true
+    @State private var loadedProject: RenovationProject?
+    @State private var loadedIndex: ProjectIndex?
+    @State private var selectedFloors = Set<UUID>()
+    @State private var photoCount = 0
+    @State private var file: URL?
+    @State private var fileSizeBytes: Int64?
+    @State private var error: String?
     @State private var busy = false
-    @State private var scratch:URL?
+    @State private var scratch: URL?
+    @State private var includeSourceMeshes = false
+    @State private var savingZIP = false
+    @State private var requestID = UUID()
+
     @Environment(\.locale) private var locale
+    @Environment(\.projectPreferences) private var preferences
     @AppStorage("project.sheet.width") private var sheetWidth = 842.0
     @AppStorage("project.sheet.height") private var sheetHeight = 595.0
     @AppStorage("project.sheet.scale") private var sheetScale = 0.0
     @AppStorage("project.sheet.margin") private var sheetMargin = 30.0
-    @Environment(\.projectPreferences) private var preferences
-    @AppStorage("measurementUnit") private var appUnit:MeasurementUnit = .meters
-    var body:some View {
-        Form {
-            if let revision {
-                Section("Export format") {
-                    Picker("Include",selection:$exportSelection) { ForEach(ProjectLayoutExporter.Selection.allCases) { choice in Text(choice.rawValue).tag(choice) } }
-                        .disabled(busy)
-                        .onChange(of:exportSelection) { _,_ in file = nil }
+    @AppStorage("measurementUnit") private var appUnit: MeasurementUnit = .meters
+
+    private var needsFloors: Bool {
+        selectedItems.contains(where: \.isFloorContent)
+    }
+
+    private var hasModelSelection: Bool {
+        selectedItems.contains(.usdz) || selectedItems.contains(.obj)
+    }
+
+    private var canExport: Bool {
+        guard !busy, !selectedItems.isEmpty else { return false }
+        if needsFloors, (revision == nil || selectedFloors.isEmpty) { return false }
+        if selectedItems.contains(.photos), loadedProject == nil { return false }
+        return true
+    }
+
+    private var exportFilenameSuffix: String {
+        if selectedItems == [.photos] { return "-Photos.zip" }
+        let ordered = ProjectLayoutExporter.ExportItem.allCases.filter { selectedItems.contains($0) && $0.isFloorContent }
+        if ordered.count == 1, let single = ordered.first {
+            return "-" + single.folderName + ".zip"
+        }
+        if ordered.count == 2 {
+            return "-" + ordered[0].folderName + "-" + ordered[1].folderName + ".zip"
+        }
+        return "-Export.zip"
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                topContent()
+                presetSection
+                ForEach(ProjectLayoutExporter.ExportItem.Group.allCases) { group in
+                    formatGroupSection(group)
                 }
-                Section("Floors to export") {
-                    ForEach(revision.floors.sorted { $0.order < $1.order }) { floor in
-                        Toggle(floor.name,isOn:Binding(get:{ selected.contains(floor.id) },set:{ value in
-                            if value { selected.insert(floor.id) } else { selected.remove(floor.id) };file = nil
-                        })).disabled(busy)
+                if needsFloors, let revision {
+                    floorsSection(revision)
+                }
+            }
+            .formStyle(.grouped)
+            .disabled(busy)
+
+            Divider()
+            footer
+        }
+        .task(id: projectID.uuidString + root.path) {
+            await loadProjectState()
+        }
+        .onDisappear {
+            if !busy, let scratch {
+                try? FileManager.default.removeItem(at: scratch)
+            }
+        }
+        .fileExporter(isPresented: $savingZIP, items: file.map { [$0] } ?? [], contentTypes: [.zip]) { result in
+            if case .failure(let failure) = result {
+                error = failure.localizedDescription
+            }
+        }
+    }
+
+    private var presetSection: some View {
+        Section("Quick presets") {
+            ScrollView(.horizontal) {
+                HStack(spacing: DS.Spacing.s) {
+                    ForEach(ProjectLayoutExporter.QuickPreset.allCases) { preset in
+                        let active = selectedItems == preset.items
+                        Button {
+                            selectedItems = preset.items
+                            invalidatePreparedFile()
+                        } label: {
+                            Text(LocalizedStringKey(preset.rawValue))
+                                .font(.subheadline.weight(active ? .semibold : .medium))
+                                .padding(.horizontal, DS.Spacing.m)
+                                .padding(.vertical, DS.Spacing.s)
+                                .foregroundStyle(active ? DS.ColorToken.brandInk.color : .primary)
+                                .background(
+                                    DS.ColorToken.brand.color.opacity(active ? 0.22 : 0),
+                                    in: RoundedRectangle(cornerRadius: DS.Radius.toolbar, style: .continuous)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .liquidGlass(cornerRadius: DS.Radius.toolbar)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: DS.Radius.toolbar, style: .continuous)
+                                .stroke(DS.ColorToken.brand.color.opacity(active ? 1 : 0), lineWidth: DS.Stroke.emphasis)
+                        )
+                        .disabled(busy || (preset == .photos && photoCount == 0) || (preset != .photos && revision == nil))
                     }
                 }
+                .padding(.vertical, DS.Spacing.s)
+                .padding(.horizontal, DS.Spacing.xs)
+            }
+            .scrollIndicators(.hidden)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(DS.ColorToken.surfaceGrouped.color)
+        }
+    }
+
+    @ViewBuilder
+    private func formatGroupSection(_ group: ProjectLayoutExporter.ExportItem.Group) -> some View {
+        let items = ProjectLayoutExporter.ExportItem.allCases.filter { $0.group == group }
+        if !items.isEmpty {
+            if group == .quick {
                 Section {
-                    NavigationLink("Preview drawing sheets") { ProjectSheetPreview(revision:revision,projectName:projectName) }
-                    Button("Prepare all selected floors · ZIP") { Task { await prepare() } }.disabled(busy || selected.isEmpty)
-                    if busy { ProgressView() }
-                    if let file { ShareLink(item:file) { Label("AirDrop / Share layouts",systemImage:"square.and.arrow.up") } }
-                    Text("Each floor folder includes PDF, report, DXF, OBJ, IFC, USDZ and structured JSON from the same accepted revision. DWG is unavailable on this device. Models use metres and Y-up coordinates.").font(.caption)
+                    ForEach(items) { item in
+                        formatRow(item)
+                    }
+                }
+            } else {
+                Section(LocalizedStringKey(group.titleKey)) {
+                    ForEach(items) { item in
+                        formatRow(item)
+                    }
+                    if group == .threeD, hasModelSelection, revision != nil {
+                        Toggle("Include original source meshes", isOn: $includeSourceMeshes)
+                            .onChange(of: includeSourceMeshes) { _, _ in invalidatePreparedFile() }
+                    }
                 }
             }
-            if let error { Text(error).font(.caption) }
-        }.navigationTitle("Export Project Layouts")
-            .task {
-                do {
-                    revision = try ProjectLayoutStore.read(root:root,projectID:projectID)?.current
-                    selected = Set(revision?.floors.map(\.id) ?? [])
-                    if revision == nil { error = "Accept a project layout before exporting." }
-                } catch { self.error = error.localizedDescription }
-            }
-            .onDisappear { if !busy,let scratch { try? FileManager.default.removeItem(at:scratch) } }
+        }
     }
-    private func prepare() async {
-        guard var snapshot = revision else { return }
-        snapshot.floors.removeAll { !selected.contains($0.id) }
-        snapshot.stairLinks?.removeAll { !selected.contains($0.lowerFloorID) || !selected.contains($0.upperFloorID) }
-        busy = true;error = nil;file = nil
-        defer { busy = false }
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
-        scratch = folder
-        do {
-            let target = folder.appendingPathComponent(ArchivePath.component(projectName)+"-Layouts.zip")
-            let locale = locale
-            let unit = ProjectPreferenceResolution.unit(preferences,appDefault:appUnit)
-            let preset = ProjectSheetPreset(widthPoints:sheetWidth,heightPoints:sheetHeight,scaleDenominator:sheetScale == 0 ? nil : sheetScale,marginPoints:sheetMargin)
-            let exportSelection = exportSelection
-            try await BackgroundWork.run {
-                try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
-                let reports = exportSelection.report ? try SavedProjectReports.snapshot(root:root,projectID:projectID) : []
-                try ProjectLayoutExporter.write(snapshot,projectName:projectName,locale:locale,unit:unit,preset:preset,floorFolders:true,selection:exportSelection,savedReports:reports,to:target)
+
+    private func formatRow(_ item: ProjectLayoutExporter.ExportItem) -> some View {
+        let checked = selectedItems.contains(item)
+        let disabled = busy || (item.isFloorContent && revision == nil) || (item == .photos && photoCount == 0)
+        return Button {
+            if checked { selectedItems.remove(item) } else { selectedItems.insert(item) }
+            invalidatePreparedFile()
+        } label: {
+            HStack(spacing: DS.Spacing.m) {
+                Image(systemName: item.systemImage)
+                    .frame(width: DS.IconSize.libraryAction)
+                    .foregroundStyle(.tint)
+                VStack(alignment: .leading, spacing: DS.Spacing.xs) {
+                    Text(LocalizedStringKey(item.rawValue))
+                        .foregroundStyle(disabled ? .secondary : .primary)
+                    itemSubtitle(for: item)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if checked {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(.tint)
+                        .fontWeight(.semibold)
+                }
             }
-            guard !Task.isCancelled else { try? FileManager.default.removeItem(at:folder);return };file = target
-        } catch { try? FileManager.default.removeItem(at:folder);self.error = error.localizedDescription }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+    }
+
+    @ViewBuilder
+    private func itemSubtitle(for item: ProjectLayoutExporter.ExportItem) -> some View {
+        switch item {
+        case .ifc:
+            Text("OpenBIM IFC files per floor + full building.")
+        case .photos:
+            if photoCount > 0 {
+                Text("\(photoCount) photos in separate floor and room folders.")
+            } else {
+                Text("No saved photos in this project yet.")
+            }
+        case .pdf:
+            Text("Dimensioned drawings per floor in PDF folder, plus multi-page set.")
+        case .png:
+            Text("High-resolution (~300 dpi) plan image per floor.")
+        case .svg:
+            Text("Vector in millimetres with layers per floor: Illustrator, Figma, Inkscape.")
+        case .dxf:
+            Text("DXF R12 in metres with layers per floor: AutoCAD, LibreCAD, SketchUp.")
+        case .usdz:
+            Text("3D USDZ model per floor + combined project scene.")
+        case .obj:
+            Text("OBJ 3D mesh named by floor with materials.")
+        case .json:
+            Text("Structured room, opening and metric layout data.")
+        case .reports:
+            Text("Saved measurement and verification PDF reports.")
+        }
+    }
+
+    private func floorsSection(_ revision: ProjectLayoutRevision) -> some View {
+        let sorted = revision.floors.sorted { $0.order == $1.order ? $0.name < $1.name : $0.order < $1.order }
+        return Section("Floors") {
+            if !usingAcceptedRevision {
+                Label("Named from each floor scan. Accept a Project Layout to customize floor order.", systemImage: "info.circle")
+                    .font(.caption)
+                    .foregroundStyle(DS.ColorToken.warning.color)
+            }
+            HStack {
+                Button("Select all") {
+                    selectedFloors = Set(sorted.map(\.id))
+                    invalidatePreparedFile()
+                }
+                .disabled(busy || selectedFloors.count == sorted.count)
+                Spacer()
+                Button("Clear") {
+                    selectedFloors.removeAll()
+                    invalidatePreparedFile()
+                }
+                .disabled(busy || selectedFloors.isEmpty)
+            }
+            .font(.caption)
+            ForEach(sorted) { floor in
+                Toggle(
+                    floor.name,
+                    isOn: Binding(
+                        get: { selectedFloors.contains(floor.id) },
+                        set: { value in
+                            if value { selectedFloors.insert(floor.id) } else { selectedFloors.remove(floor.id) }
+                            invalidatePreparedFile()
+                        }
+                    )
+                )
+            }
+            if usingAcceptedRevision {
+                NavigationLink("Preview drawing sheets") {
+                    ProjectSheetPreview(revision: revision, projectName: projectName)
+                }
+            }
+        }
+    }
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: DS.Spacing.s) {
+            HStack {
+                if busy {
+                    ProgressView().controlSize(.small)
+                    Text("Generating ZIP…").foregroundStyle(.secondary)
+                } else if let file {
+                    Image(systemName: "doc.zipper").foregroundStyle(.secondary)
+                    Text(file.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    if let fileSizeBytes {
+                        Text(ByteCountFormatter.string(fromByteCount: fileSizeBytes, countStyle: .file))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("Each selected format exports in its own folder inside one ZIP.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .font(.callout)
+
+            if let error {
+                Text(error)
+                    .foregroundStyle(DS.ColorToken.error.color)
+                    .font(.footnote)
+            }
+
+            HStack {
+                Button("Generate", systemImage: "arrow.down.doc") {
+                    Task { await prepare() }
+                }
+                .dsProminentControl()
+                .disabled(!canExport)
+
+                if let file, !busy {
+                    ShareLink(item: file) {
+                        Label("AirDrop / Share", systemImage: "square.and.arrow.up")
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button {
+                        savingZIP = true
+                    } label: {
+                        Label("Save", systemImage: "folder")
+                    }
+                    .buttonStyle(.bordered)
+                }
+                Spacer()
+            }
+        }
+        .padding()
+    }
+
+    private func invalidatePreparedFile() {
+        if !busy, let scratch {
+            try? FileManager.default.removeItem(at: scratch)
+            self.scratch = nil
+        }
+        file = nil
+        fileSizeBytes = nil
+    }
+
+    private func loadProjectState() async {
+        error = nil
+        do {
+            let resolvedIndex = index ?? (try? ProjectIndexStore.read(root: root))
+            let resolvedProject = project ?? resolvedIndex?.projects.first(where: { $0.id == projectID })
+            loadedIndex = resolvedIndex
+            loadedProject = resolvedProject
+
+            if let accepted = try ProjectLayoutStore.read(root: root, projectID: projectID)?.current {
+                revision = accepted
+                usingAcceptedRevision = true
+                selectedFloors = Set(accepted.floors.map(\.id))
+            } else if let resolvedProject,
+                      let fallback = try? ProjectLayoutExporter.fallbackRevisionFromSavedScans(
+                        project: resolvedProject,
+                        entries: entries,
+                        organization: resolvedIndex?.scanOrganization ?? [:],
+                        locale: locale
+                      ) {
+                revision = fallback
+                usingAcceptedRevision = false
+                selectedFloors = Set(fallback.floors.map(\.id))
+            } else {
+                revision = nil
+                selectedFloors = []
+            }
+
+            let evidence = try? await ProjectEvidenceSummaryCache.shared.summary(
+                projectID: projectID,
+                entries: entries,
+                notesRoot: root,
+                summaries: [:]
+            )
+            photoCount = evidence?.photoCount ?? 0
+
+            if revision == nil, photoCount > 0 {
+                selectedItems = [.photos]
+            } else if revision == nil, photoCount == 0 {
+                error = AppLanguage.text("No floor scans or photos are available to export in this project yet.", locale: locale)
+            }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func prepare() async {
+        guard canExport else { return }
+        let request = UUID()
+        requestID = request
+        invalidatePreparedFile()
+        busy = true
+        error = nil
+        defer { busy = false }
+
+        var snapshot: ProjectLayoutRevision?
+        if needsFloors, var base = revision {
+            base.floors.removeAll { !selectedFloors.contains($0.id) }
+            base.stairLinks?.removeAll { !selectedFloors.contains($0.lowerFloorID) || !selectedFloors.contains($0.upperFloorID) }
+            snapshot = base
+        }
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("export-" + UUID().uuidString, isDirectory: true)
+        scratch = folder
+        let target = folder.appendingPathComponent(ArchivePath.component(projectName) + exportFilenameSuffix)
+        let locale = locale
+        let unit = ProjectPreferenceResolution.unit(preferences, appDefault: appUnit)
+        let preset = ProjectSheetPreset(
+            widthPoints: sheetWidth,
+            heightPoints: sheetHeight,
+            scaleDenominator: sheetScale == 0 ? nil : sheetScale,
+            marginPoints: sheetMargin
+        )
+        let items = selectedItems
+        let accepted = usingAcceptedRevision
+        let includeCombined = items.count > 1 || items.contains(.pdf) || items.contains(.ifc) || items.contains(.usdz)
+        let includeMeshes = hasModelSelection && includeSourceMeshes
+        let entries = entries
+        let root = root
+        let projectID = projectID
+        let projectName = projectName
+        let photoBundle = items.contains(.photos)
+            ? loadedProject.map { ProjectLayoutExporter.PhotoBundle(project: $0, entries: entries, organization: loadedIndex?.scanOrganization ?? [:]) }
+            : nil
+
+        do {
+            try await BackgroundWork.run {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let reports = items.contains(.reports) ? try SavedProjectReports.snapshot(root: root, projectID: projectID) : []
+                let meshes: ProjectSourceMeshes.Snapshot?
+                if includeMeshes, let snapshot {
+                    meshes = try ProjectSourceMeshes.snapshot(snapshot, entries: entries)
+                } else {
+                    meshes = nil
+                }
+                try ProjectLayoutExporter.writeCustom(
+                    snapshot,
+                    projectName: projectName,
+                    locale: locale,
+                    unit: unit,
+                    preset: preset,
+                    floorFolders: false,
+                    groupByFormatFolder: true,
+                    items: items,
+                    acceptedRevision: accepted,
+                    includeCombinedRootUSDAndIFC: includeCombined,
+                    savedReports: reports,
+                    sourceMeshes: meshes,
+                    photoBundle: photoBundle,
+                    to: target
+                )
+            }
+            guard !Task.isCancelled, requestID == request else {
+                try? FileManager.default.removeItem(at: folder)
+                return
+            }
+            file = target
+            let values = try? target.resourceValues(forKeys: [.fileSizeKey])
+            fileSizeBytes = values?.fileSize.map(Int64.init)
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            if !Task.isCancelled, requestID == request {
+                self.error = error.localizedDescription
+            }
+        }
     }
 }

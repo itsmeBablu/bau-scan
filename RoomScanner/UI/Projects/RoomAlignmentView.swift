@@ -6,6 +6,7 @@ struct RoomAlignmentView:View {
     let reference:ProjectReference
     let onAccept:(ProjectLayoutRevision.Floor)->Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
     @State private var local:[Point2D] = []
     @State private var target:[Point2D] = []
     @State private var proposals:[RoomFeatureAlignment.Proposal] = []
@@ -34,6 +35,10 @@ struct RoomAlignmentView:View {
                     FeatureSelectionPlan(house:floor.house,selected:$target).frame(height:230)
                     if let solution {
                         Text("Maximum alignment residual: \(solution.maximumResidual,format:.number.precision(.fractionLength(3))) m").font(.caption)
+                        if let quality = RegistrationQuality.report(matches:zip(local,target).map { .init(local:$0.0,floor:$0.1) },transform:solution.transform) {
+                            Text(RegistrationQuality.summary(quality,locale:locale)).font(.caption)
+                            Text("Selected points are geometric correspondences. Doorway or corner meaning must be confirmed by you; residuals are not physical accuracy.").font(.caption).foregroundStyle(.secondary)
+                        }
                         if let preview = try? assembled(solution.transform) {
                             Text("Combined placement preview").font(.headline)
                             Plan2DView(house:preview.house).frame(height:300)
@@ -60,10 +65,16 @@ struct RoomAlignmentView:View {
         result.architecturalFeatures = floor.architecturalFeatures
         result.wallMeasurements = floor.wallMeasurements
         result.fieldWallLengths = floor.fieldWallLengths
+        result.openingResolutions = floor.openingResolutions
+        result.floorSeparation = floor.floorSeparation
+        result.fieldPlacementCorrections = floor.fieldPlacementCorrections
         result.envelope = floor.envelope
         result.inclinedOpenings = floor.inclinedOpenings
         result.observedRoofWindows = floor.observedRoofWindows
         result.envelopeRegistration = floor.envelopeRegistration
+        // A new source changes the joint system; keep its previous record in
+        // Undo history rather than presenting it as validation of this system.
+        result.jointPlacement = nil
         let matches = zip(local,target).map { RoomFeatureAlignment.Match(local:$0.0,floor:$0.1) }
         let fit = try RoomFeatureAlignment.solve(matches)
         let registration = RoomFeatureAlignment.Record(source:reference,roomIDs:candidate.allRooms.map(\.id),matches:matches,transform:fit.transform,maximumResidual:fit.maximumResidual)
@@ -77,7 +88,7 @@ struct RoomAlignmentView:View {
     }
 }
 
-private struct FeatureSelectionPlan:View {
+struct FeatureSelectionPlan:View {
     let house:House
     @Binding var selected:[Point2D]
     private var points:[Point2D] {
@@ -104,6 +115,6 @@ private struct FeatureSelectionPlan:View {
             ForEach(Array(selected.enumerated()),id:\.offset) { index,point in
                 Text(String(index+1)).font(.caption.bold()).offset(x:10,y:-12).position(map(point)).allowsHitTesting(false)
             }
-        }.background(.quaternary,in:RoundedRectangle(cornerRadius:12))
+        }.background(.quaternary,in:RoundedRectangle(cornerRadius:DS.Radius.panel))
     }
 }

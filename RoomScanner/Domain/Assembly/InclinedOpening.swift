@@ -35,7 +35,7 @@ struct InclinedOpening:Codable,Equatable,Identifiable {
 extension InclinedOpening {
     /// A classified window polygon is an observation, not a confirmed hole.
     /// Require exactly one observed inclined host and a valid in-plane rectangle.
-    static func proposals(observations:[ArchitecturalEnvelope.Face],envelope:ArchitecturalEnvelope) -> [InclinedOpening] {
+    static func proposals(observations:[ArchitecturalEnvelope.Face],envelope:ArchitecturalEnvelope,includeVerticalHosts:Bool = false) -> [InclinedOpening] {
         guard observations.count <= 1000,envelope.faces.count <= 2000 else { return [] }
         var result:[InclinedOpening] = []
         for observation in observations where observation.kind == .window && !observation.inferred {
@@ -56,7 +56,8 @@ extension InclinedOpening {
             }
             guard corners.count == 4 else { continue }
             let hosts = envelope.faces.filter { host in
-                guard host.kind == .slope,!host.inferred,let angle = host.slopeFromHorizontal,(5...85).contains(angle) else { return false }
+                guard !host.inferred,let angle = host.slopeFromHorizontal,
+                      (host.kind == .slope && (5...85).contains(angle)) || (includeVerticalHosts && host.kind == .wall && angle >= 85) else { return false }
                 return (try? InclinedOpening(id:observation.id,hostFaceID:host.id,corners:corners,confirmed:false).measure(host:host)) != nil
             }
             guard hosts.count == 1,let host = hosts.first else { continue }

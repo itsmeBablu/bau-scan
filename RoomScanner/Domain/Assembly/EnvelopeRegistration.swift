@@ -23,7 +23,10 @@ enum EnvelopeRegistration {
         }
         func apply(_ envelope:ArchitecturalEnvelope) -> ArchitecturalEnvelope {
             var result = envelope
-            for i in result.faces.indices { result.faces[i].vertices = result.faces[i].vertices.map(apply) }
+            for i in result.faces.indices {
+                result.faces[i].vertices = result.faces[i].vertices.map(apply)
+                result.faces[i].originalVertices = result.faces[i].originalVertices?.map(apply)
+            }
             return result
         }
     }

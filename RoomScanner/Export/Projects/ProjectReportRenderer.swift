@@ -48,6 +48,10 @@ enum ProjectReportRenderer {
         for scan in report.scans {
             if let house = scan.house {
                 var renderer = PlanRenderer(); renderer.options.locale = locale; renderer.options.unit = unit
+                renderer.options.avoidRoomLabelCollisions = true
+                renderer.options.architecturalFeatures = scan.architecturalFeatures
+                renderer.options.roofWindows = scan.roofWindows
+                renderer.options.reviewNotice = scan.drawingNotice
                 let pdf = renderer.pdfData(house,title:scan.title)
                 if let provider = CGDataProvider(data:pdf as CFData),let source = CGPDFDocument(provider) {
                     for i in 1...max(1,source.numberOfPages) {
@@ -60,7 +64,8 @@ enum ProjectReportRenderer {
                 }
                 let rows = house.allRooms.map { room in
                     let m = RoomMeasurements(plan:room)
-                    return room.name+" · "+MeasurementFormat.squareMeters(m.floorArea,locale:locale)+" · "+AppLanguage.text("Perimeter",locale:locale)+" "+MeasurementFormat.meters(m.perimeter,locale:locale)
+                    let area = ArchitecturalFloorArea.net(room:room,features:scan.architecturalFeatures)
+                    return room.name+" · "+MeasurementFormat.squareMeters(area,locale:locale)+" · "+AppLanguage.text("Perimeter",locale:locale)+" "+MeasurementFormat.meters(m.perimeter,locale:locale)
                 }
                 lines(scan.title+" — "+AppLanguage.text("Rooms",locale:locale),rows)
                 for story in house.stories where scan.pins.contains(where:{ $0.story == story.index }) {

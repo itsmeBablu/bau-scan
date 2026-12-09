@@ -604,7 +604,8 @@ struct TechnicalRoomScanView: View {
         }
     }
     private func persistSurvey(thumbnail: Data) {
-        var manifest = previousManifest ?? TechnicalRoomManifest(id: history.room.id, name: "Technik Room")
+        let configured = (persistence.customName ?? persistence.organization?.layoutName)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        var manifest = previousManifest ?? TechnicalRoomManifest(id: history.room.id, name: configured.isEmpty ? "Technik Room" : configured)
         manifest.id = history.room.id
         manifest.modifiedAt = Date(); manifest.checkpointAcceptedAtSave = frozenCheckpointAccepted
         let package = TechnicalRoomPackage(manifest: manifest, document: history.document, alignment: scanner.alignment,

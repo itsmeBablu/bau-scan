@@ -1,5 +1,15 @@
 # Architecture — dWalkScan (miroir français)
 
+## Continuation locale de l'assemblage — 9 décembre 2026
+
+La présentation ARView utilise la session AR du coordinateur avec
+RoomCaptureSession/RoomBuilder, une seule action Terminer et StructureBuilder.
+Validation appareil en attente. Propositions de capture, placement conjoint et
+corrections restent séparés des formats natifs inchangés. Les exports de projet
+utilisent une hiérarchie USD directe, les vides d'escalier confirmés et des
+sources optionnelles. Voir `docs/assembly/IMPLEMENTATION_STATUS_2026-12-09.md` ;
+compilation Apple et lecteurs indépendants non exécutés, objectif non terminé.
+
 ## Ajustements locaux — 2 décembre 2026
 
 PlanWindowSymbol et les solides `planCut` séparent les fenêtres 2D des hachures ;

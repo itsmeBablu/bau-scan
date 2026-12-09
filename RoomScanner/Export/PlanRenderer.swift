@@ -26,10 +26,12 @@ struct PlanRenderer {
         var architecturalFeatures:[ArchitecturalFeature] = []
         var roofWindows:[InclinedOpening] = []
         var highlightedWallIDs:Set<UUID> = []
+        var reviewNotice:String? = nil
         var showScaleBar = false
         var showDimensions = true
         var showOpeningDimensions = true
         var showRoomLabels = true
+        var avoidRoomLabelCollisions = false
         var wallHatch = WallHatch.solid
         var interiorWallHatch:WallHatch? = nil
         var exteriorWallHatch:WallHatch? = nil
@@ -37,6 +39,8 @@ struct PlanRenderer {
         var hatchAngle = 0.0
         var showObjects = true
         var showObjectLabels = true
+        var showNorthCompass = false
+        var northAngleRadians = 0.0
         var showFloor = true
         /// Transparent background (texture) or white (sheet).
         var transparentBackground = false
@@ -224,6 +228,9 @@ struct PlanRenderer {
         for room in rooms { drawRoom(room, mapper: mapper, graph:graph,hiddenDoors:hiddenDoors[room.id] ?? [],in:ctx) }
         drawRoomLabels(rooms,mapper:mapper,in:ctx)
         drawArchitecturalDetails(mapper:mapper,in:ctx)
+        if options.showNorthCompass {
+            drawNorthCompass(angleRadians:options.northAngleRadians,at:CGPoint(x:area.maxX-22,y:area.maxY-22),in:ctx)
+        }
         if options.showScaleBar,let scaleDenominator,baseTitleHeight > 0 {
             drawScaleBar(scaleDenominator:scaleDenominator,at:CGPoint(x:inset,y:baseTitleHeight+7),maximumPoints:min(160,area.width),in:ctx)
         }
@@ -240,7 +247,7 @@ struct PlanRenderer {
             context.closePath();context.strokePath()
         }
         context.setStrokeColor(CGColor(red:0.1,green:0.4,blue:0.8,alpha:1))
-        for opening in options.roofWindows { outline(opening.corners.map { .init(x:$0.x,y:-$0.z) }) }
+        for opening in options.roofWindows where opening.confirmed { outline(opening.corners.map { .init(x:$0.x,y:-$0.z) }) }
         context.setStrokeColor(CGColor(gray:0.35,alpha:1))
         for feature in options.architecturalFeatures {
             if feature.kind == .overheadBeam { context.setLineDash(phase:0,lengths:[4,3]);outline(feature.footprint) }
@@ -411,9 +418,20 @@ struct PlanRenderer {
     }
 
     private func drawRoomLabels(_ rooms:[FloorPlan],mapper base:Mapper,in ctx:CGContext) {
+        guard options.showRoomLabels else { return }
+        var centers:[UUID:Point2D] = [:]
+        if options.avoidRoomLabelCollisions {
+            let requests = rooms.map { room -> RoomLabelPlacement.Request in
+                var mapper = base;mapper.transform = room.transform
+                let center = mapper.point(Polygon2D.interiorPoint(room.floorPolygon,fallback:room.bounds.center))
+                let size = measuredRoomLabelSize(room,mapper:mapper)
+                return .init(id:room.id,polygon:room.floorPolygon.map { p in let point = mapper.point(p);return .init(x:Double(point.x),y:Double(point.y)) },preferred:.init(x:Double(center.x),y:Double(center.y)),width:Double(size.width),height:Double(size.height))
+            }
+            centers = RoomLabelPlacement.place(requests).centers
+        }
         for room in rooms {
             var mapper = base; mapper.transform = room.transform
-            drawRoomLabel(room,mapper:mapper,in:ctx)
+            drawRoomLabel(room,mapper:mapper,position:centers[room.id].map { CGPoint(x:$0.x,y:$0.y) },in:ctx)
         }
     }
 
@@ -483,7 +501,7 @@ struct PlanRenderer {
         let inward = side.inward(of: seg)
         let outward = inward * -1
         let thin = max(mapper.length(0.02), 0.8)
-        let angle = readable(seg.angle)
+        let angle = readable(seg.angle + mapper.transform.rotation)
 
         switch o.kind {
         case .door:
@@ -491,13 +509,14 @@ struct PlanRenderer {
             ctx.setStrokeColor(options.wallColor); ctx.setLineWidth(thin); ctx.setLineDash(phase: 0, lengths: [])
             let hinge = seg.start
             let leafEnd = hinge + inward * o.width
-            ctx.move(to: mapper.point(hinge)); ctx.addLine(to: mapper.point(leafEnd)); ctx.strokePath()
+            let hingeCG = mapper.point(hinge), leafCG = mapper.point(leafEnd), endCG = mapper.point(seg.end)
+            ctx.move(to: hingeCG); ctx.addLine(to: leafCG); ctx.strokePath()
             ctx.setLineWidth(thin * 0.8)
             ctx.setLineDash(phase: 0, lengths: [mapper.length(0.05), mapper.length(0.04)])
-            let startAngle = atan2(seg.end.y - hinge.y, seg.end.x - hinge.x)
-            let endAngle = atan2(leafEnd.y - hinge.y, leafEnd.x - hinge.x)
+            let startAngle = atan2(endCG.y - hingeCG.y, endCG.x - hingeCG.x)
+            let endAngle = atan2(leafCG.y - hingeCG.y, leafCG.x - hingeCG.x)
             let clockwise = normalizedDelta(from: startAngle, to: endAngle) < 0
-            ctx.addArc(center: mapper.point(hinge), radius: mapper.length(o.width), startAngle: startAngle, endAngle: endAngle, clockwise: clockwise)
+            ctx.addArc(center: hingeCG, radius: mapper.length(o.width), startAngle: startAngle, endAngle: endAngle, clockwise: clockwise)
             ctx.strokePath()
             ctx.setLineDash(phase: 0, lengths: [])
         case .window:
@@ -559,13 +578,25 @@ struct PlanRenderer {
         }
     }
 
-    private func drawRoomLabel(_ room: FloorPlan, mapper: Mapper, in ctx: CGContext) {
+    private func measuredRoomLabelSize(_ room:FloorPlan,mapper:Mapper) -> CGSize {
+        let name = RoomNaming.displayName(room.name,label:room.label,locale:options.locale)
+        let area = ArchitecturalFloorArea.net(room:room,features:options.architecturalFeatures)
+        let areaText = area > 0 && area.isFinite ? MeasurementFormat.squareMeters(area,locale:options.locale) : AppLanguage.text("Area unavailable",locale:options.locale)
+        let size = max(min(mapper.length(0.30),14),8.5)*options.textScale
+        func width(_ text:String,_ points:CGFloat,_ bold:Bool) -> CGFloat {
+            let font = CTFontCreateUIFontForLanguage(bold ? .emphasizedSystem : .system,points,nil) ?? CTFontCreateWithName("Helvetica" as CFString,points,nil)
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string:text,attributes:[.font:font]))
+            return CGFloat(CTLineGetTypographicBounds(line,nil,nil,nil))
+        }
+        return CGSize(width:max(mapper.length(1.3),max(width(name,size,true),width(areaText,size*0.82,false))+20),height:size*2.7+6)
+    }
+    private func drawRoomLabel(_ room: FloorPlan, mapper: Mapper,position:CGPoint? = nil, in ctx: CGContext) {
         guard options.showRoomLabels else { return }
         let center = Polygon2D.interiorPoint(room.floorPolygon, fallback: room.bounds.center)
-        let pt = mapper.point(center)
+        let pt = position ?? mapper.point(center)
 
         let name = RoomNaming.displayName(room.name,label:room.label,locale:options.locale)
-        let area = Polygon2D.area(room.floorPolygon)
+        let area = ArchitecturalFloorArea.net(room:room,features:options.architecturalFeatures)
         let areaStr = area > 0 && area.isFinite ? MeasurementFormat.squareMeters(area, locale: options.locale) : AppLanguage.text("Area unavailable",locale:options.locale)
 
         let fontSize = max(min(mapper.length(0.30), 14), 8.5) * options.textScale
@@ -574,7 +605,7 @@ struct PlanRenderer {
         // Optional quiet backing improves contrast over furniture; room tags
         // never have a border in the drawing or its exported versions.
         let textWidth = CGFloat(max(name.count, areaStr.count)) * fontSize * 0.65
-        let pillW = max(mapper.length(1.3), textWidth + 20)
+        let pillW = options.avoidRoomLabelCollisions ? measuredRoomLabelSize(room,mapper:mapper).width : max(mapper.length(1.3), textWidth + 20)
         let pillH = fontSize * 2.7 + 6
         let pillRect = CGRect(x: pt.x - pillW / 2, y: pt.y - pillH / 2, width: pillW, height: pillH)
 
@@ -604,7 +635,7 @@ struct PlanRenderer {
         }
         let fontSize = max(min(mapper.length(0.22), 11), 4) * options.textScale
         if options.showObjectLabels && mapper.length(o.size.width) > fontSize * 2 {
-            drawText(ObjectNaming.localizedName(o.category), at: mapper.point(o.center), angle: readable(o.angle),
+            drawText(ObjectNaming.localizedName(o.category), at: mapper.point(o.center), angle: readable(o.angle + mapper.transform.rotation),
                      fontSize: fontSize, color: options.objectStroke, in: ctx)
         }
     }
@@ -636,7 +667,30 @@ struct PlanRenderer {
         let label = MeasurementFormat.length(wall.length, unit: options.unit, locale: options.locale)
         let fontSize = max(min(mapper.length(0.24), 12), 4) * options.textScale
         let textPos = seg.midpoint + off + outward * (0.12 + Double(fontSize) / mapper.ppm * 0.4)
-        drawText(label, at: mapper.point(textPos), angle: readable(seg.angle), fontSize: fontSize, color: options.dimensionColor, in: ctx)
+        drawText(label, at: mapper.point(textPos), angle: readable(seg.angle + mapper.transform.rotation), fontSize: fontSize, color: options.dimensionColor, in: ctx)
+    }
+
+    /// Clean architectural North Compass rose oriented at `angleRadians` clockwise from up.
+    private func drawNorthCompass(angleRadians:Double,at center:CGPoint,in ctx:CGContext) {
+        let radius:CGFloat = 15
+        let heading = CGFloat(.pi/2 - angleRadians)
+        ctx.saveGState();defer { ctx.restoreGState() }
+        ctx.setLineDash(phase:0,lengths:[])
+        ctx.setStrokeColor(options.dimensionLineColor); ctx.setLineWidth(0.9)
+        ctx.strokeEllipse(in:CGRect(x:center.x-radius,y:center.y-radius,width:radius*2,height:radius*2))
+        let tip = CGPoint(x:center.x+cos(heading)*(radius-2),y:center.y+sin(heading)*(radius-2))
+        let tail = CGPoint(x:center.x-cos(heading)*(radius*0.45),y:center.y-sin(heading)*(radius*0.45))
+        let sideOffset = heading + .pi/2
+        let wing = radius*0.28
+        let left = CGPoint(x:center.x+cos(sideOffset)*wing,y:center.y+sin(sideOffset)*wing)
+        let right = CGPoint(x:center.x-cos(sideOffset)*wing,y:center.y-sin(sideOffset)*wing)
+        ctx.setFillColor(options.textColor)
+        ctx.beginPath(); ctx.move(to:tip); ctx.addLine(to:left); ctx.addLine(to:center); ctx.closePath(); ctx.fillPath()
+        ctx.setStrokeColor(options.textColor); ctx.setLineWidth(0.8)
+        ctx.beginPath(); ctx.move(to:tip); ctx.addLine(to:right); ctx.addLine(to:tail); ctx.addLine(to:left); ctx.closePath(); ctx.strokePath()
+        let labelDistance = radius + 6.5
+        let labelPos = CGPoint(x:center.x+cos(heading)*labelDistance,y:center.y+sin(heading)*labelDistance)
+        drawText("N",at:labelPos,angle:0,fontSize:7.5,weight:.bold,color:options.textColor,in:ctx)
     }
 
     struct ScaleBar {
@@ -675,7 +729,7 @@ struct PlanRenderer {
         ctx.setStrokeColor(CGColor(gray: 0.6, alpha: 1)); ctx.setLineWidth(0.8); ctx.setLineDash(phase: 0, lengths: [])
         ctx.stroke(rect)
         let loc = options.locale
-        let area = HouseMeasurements(house:house).floorArea
+        let area = ArchitecturalFloorArea.net(house:house,features:options.architecturalFeatures)
         let perimeter = rooms.reduce(0) { $0 + $1.walls.reduce(0) { $0 + $1.length } }
         let ceil = (rooms.map { $0.ceilingHeight.lowerBound }.min() ?? 0)...(rooms.map { $0.ceilingHeight.upperBound }.max() ?? 0)
         let ceilText = abs(ceil.upperBound - ceil.lowerBound) < 0.02 ? MeasurementFormat.meters(ceil.lowerBound, locale: loc)
@@ -684,11 +738,14 @@ struct PlanRenderer {
         let df = DateFormatter(); df.locale = loc; df.dateStyle = .medium; df.timeStyle = .none
         let big = min(rect.height * 0.30, 16), small = min(rect.height * 0.18, 9.5)
         let x = rect.minX + 10
-        drawText(house.name, at: CGPoint(x: x, y: rect.maxY - big * 1.1), angle: 0, fontSize: big, weight: .bold, color: options.textColor, align: .left, in: ctx)
+        drawText(house.name, at: CGPoint(x: x, y: rect.maxY - big * 1.1), angle: 0, fontSize: big, weight: .bold, color: options.textColor, align: .left, maximumWidth:rect.width-20, in: ctx)
         let line1 = [String(localized: "plan.area", locale: loc) + " " + MeasurementFormat.squareMeters(area, locale: loc),
                      String(localized: "plan.perimeter", locale: loc) + " " + MeasurementFormat.meters(perimeter, locale: loc),
                      String(localized: "plan.ceiling", locale: loc) + " " + ceilText].joined(separator: "   ·   ")
         drawText(line1, at: CGPoint(x: x, y: rect.maxY - big * 1.1 - small * 1.6), angle: 0, fontSize: small, color: options.textColor, align: .left, in: ctx)
+        if let notice = options.reviewNotice {
+            drawText(notice,at:CGPoint(x:x,y:rect.minY+small*3),angle:0,fontSize:small,weight:.bold,color:options.textColor,align:.left,maximumWidth:rect.width-20,in:ctx)
+        }
         var line2 = [df.string(from: date), "dWalkScan", String(localized: "plan.disclaimer", locale: loc)]
         if let n = scaleDenominator { line2.insert(String(localized: "plan.scale", locale: loc) + " 1:\(Int(n))", at: 0) }
         drawText(line2.joined(separator: "   ·   "), at: CGPoint(x: x, y: rect.minY + small * 0.8), angle: 0, fontSize: small, color: CGColor(gray: 0.4, alpha: 1), align: .left, in: ctx)
@@ -700,11 +757,15 @@ struct PlanRenderer {
     enum Weight { case regular, bold }
 
     func drawText(_ text: String, at p: CGPoint, angle: CGFloat, fontSize: CGFloat, weight: Weight = .regular,
-                  color: CGColor, align: Align = .center, in ctx: CGContext) {
+                  color: CGColor, align: Align = .center, maximumWidth:CGFloat? = nil, in ctx: CGContext) {
         let font = CTFontCreateUIFontForLanguage(weight == .bold ? .emphasizedSystem : .system, fontSize, nil)
             ?? CTFontCreateWithName("Helvetica" as CFString, fontSize, nil)
         let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attrs))
+        var line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attrs))
+        if let maximumWidth,maximumWidth > 0,CTLineGetTypographicBounds(line,nil,nil,nil) > Double(maximumWidth) {
+            let token = CTLineCreateWithAttributedString(NSAttributedString(string:"…",attributes:attrs))
+            line = CTLineCreateTruncatedLine(line,Double(maximumWidth),.end,token) ?? token
+        }
         let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
         ctx.saveGState()
         ctx.translateBy(x: p.x, y: p.y)

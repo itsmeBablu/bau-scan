@@ -25,6 +25,10 @@ struct ProjectLayoutRevision: Codable, Equatable {
         var envelopeRegistration:EnvelopeRegistration.Record? = nil
         var roomRegistrations:[RoomFeatureAlignment.Record]? = nil
         var alternativeRoomIDs:[UUID]? = nil
+        var jointPlacement:JointRoomPlacement.Record? = nil
+        var openingResolutions:[SharedOpeningCorrection.Record]? = nil
+        var floorSeparation:CaptureFloorSeparation.Evidence? = nil
+        var fieldPlacementCorrections:[ThicknessPlacementProposal.Record]? = nil
     }
     func validate() throws {
         guard schemaVersion == 1, revision > 0, floors.count <= 200,
@@ -36,6 +40,33 @@ struct ProjectLayoutRevision: Codable, Equatable {
         for link in stairLinks ?? [] { try link.validate(floors:floors) }
         func valid(_ point:Point2D) -> Bool { point.x.isFinite && point.y.isFinite && abs(point.x) < 100_000 && abs(point.y) < 100_000 }
         for floor in floors {
+            let fieldPlacements = floor.fieldPlacementCorrections ?? []
+            guard fieldPlacements.count <= 200,Set(fieldPlacements.map(\.id)).count == fieldPlacements.count else { throw CocoaError(.fileReadCorruptFile) }
+            for record in fieldPlacements { try record.validate(in:floor) }
+            if let separation = floor.floorSeparation {
+                guard separation.accuracyMm == nil,separation.method == "observedHorizontalFloorPolygonsAndWallBottoms",
+                      separation.unassignedElementIDs.count <= 12_000,
+                      Set(separation.unassignedElementIDs).count == separation.unassignedElementIDs.count else { throw CocoaError(.fileReadCorruptFile) }
+            }
+            let openingIDs = Set(floor.house.allRooms.flatMap { $0.openings.map(\.id) })
+            for resolution in floor.openingResolutions ?? [] {
+                guard resolution.first != resolution.second,[resolution.first,resolution.second].contains(resolution.chosenObservation),
+                      openingIDs.contains(resolution.first),openingIDs.contains(resolution.second),resolution.accuracyMm == nil,
+                      resolution.method == "userConfirmedOpeningObservation" else { throw CocoaError(.fileReadCorruptFile) }
+            }
+            if let joint = floor.jointPlacement {
+                guard joint.accuracyMm == nil,joint.maximumResidual.isFinite,(0...0.1).contains(joint.maximumResidual),
+                      joint.source == "entered",joint.method == "confirmedFeatureMatchesJointRigidLeastSquares",
+                      joint.corrections.count >= 2,joint.corrections.count <= 30,!joint.constraints.isEmpty,joint.constraints.count <= 200,
+                      joint.corrections[joint.anchor] == .identity,
+                      Set(joint.corrections.keys).isSubset(of:Set(floor.sources.map(\.id)+floor.house.allRooms.map { "room:"+$0.id.uuidString })),
+                      joint.corrections.values.allSatisfy({ $0.translation.x.isFinite && $0.translation.y.isFinite && $0.rotation.isFinite }) else { throw CocoaError(.fileReadCorruptFile) }
+                for constraint in joint.constraints {
+                    guard constraint.first != constraint.second,joint.corrections[constraint.first] != nil,joint.corrections[constraint.second] != nil,
+                          constraint.pairs.count >= 2,constraint.pairs.count <= 100,
+                          constraint.pairs.allSatisfy({ valid($0.first) && valid($0.second) }) else { throw CocoaError(.fileReadCorruptFile) }
+                }
+            }
             try floor.envelopeRegistration?.validate()
             let alternatives = floor.alternativeRoomIDs ?? []
             guard Set(alternatives).count == alternatives.count,Set(alternatives).isSubset(of:Set(floor.house.allRooms.map(\.id))),

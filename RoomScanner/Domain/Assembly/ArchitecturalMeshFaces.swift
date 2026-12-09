@@ -8,7 +8,7 @@ enum ArchitecturalMeshFaces {
     static func extract(_ snapshot:TechnicalMeshSnapshot,minimumArea:Double = 0.1,includeOpenings:Bool = false) -> Proposal {
         var faces:[ArchitecturalEnvelope.Face] = [],rejected = 0
         for patch in snapshot.patches {
-            guard let classes = patch.faceClasses,classes.count == patch.triangleIndices.count/3,
+            guard let classes = patch.faceClasses,patch.triangleIndices.count%3 == 0,classes.count == patch.triangleIndices.count/3,
                   patch.triangleIndices.count <= 600_000,patch.triangleIndices.allSatisfy({ Int($0) < patch.vertices.count }) else { rejected += 1;continue }
             let vertices = patch.vertices.map { SIMD3($0.x,$0.y,$0.z) }
             var triangles:[Int:[Int]] = [:],normals:[Int:SIMD3<Double>] = [:],edges:[String:[Int]] = [:]
@@ -47,11 +47,21 @@ enum ArchitecturalMeshFaces {
                 var bytes = withUnsafeBytes(of:patch.anchorID.uuid) { Array($0) }
                 for i in 0..<4 { bytes[12+i] ^= UInt8(truncatingIfNeeded:seed >> (i*8)) }
                 let identity = UUID(uuid:(bytes[0],bytes[1],bytes[2],bytes[3],bytes[4],bytes[5],bytes[6],bytes[7],bytes[8],bytes[9],bytes[10],bytes[11],bytes[12],bytes[13],bytes[14],bytes[15]))
-                let face = ArchitecturalEnvelope.Face(id:identity,kind:kind,vertices:loop.map { patch.vertices[$0] },inferred:false)
+                let observed = loop.map { patch.vertices[$0] }
+                var face = ArchitecturalEnvelope.Face(id:identity,kind:kind,vertices:observed,inferred:false)
+                if !ArchitecturalEnvelope.validPolygon(face) {
+                    let indices = Set(component.flatMap { triangles[$0] ?? [] }).sorted()
+                    let step = max(1,(indices.count+511)/512)
+                    let sample = stride(from:0,to:indices.count,by:step).map { patch.vertices[indices[$0]] }
+                    guard let fit = ObservedPlaneFit.fit(sample),
+                          indices.allSatisfy({ abs(fit.signedDistance(patch.vertices[$0])) <= 0.03 }) else { rejected += 1;continue }
+                    face.vertices = observed.map(fit.project);face.originalVertices = observed
+                    guard ArchitecturalEnvelope.validPolygon(face) else { rejected += 1;continue }
+                }
                 if face.area >= minimumArea { faces.append(face) } else { rejected += 1 }
             }
         }
-        return Proposal(faces:stitch(faces),rejectedComponents:rejected)
+        return Proposal(faces:ObservedEnvelopeSeams.reconcile(stitch(faces)),rejectedComponents:rejected)
     }
 }
 

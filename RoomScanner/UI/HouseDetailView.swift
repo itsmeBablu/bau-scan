@@ -7,6 +7,7 @@ import ImageIO
 struct HouseDetailView: View {
     @Environment(RoomStore.self) private var store
     let record: HouseRecord
+    var displayName: String? = nil
     @State private var house: House?
     @State private var loadError: String?
     @State private var actionError: String?
@@ -14,6 +15,7 @@ struct HouseDetailView: View {
     @State private var storyIndex: Int?
     @State private var selectedInitialStory = false
     @State private var renaming = false
+    @State private var renamedTitle: String?
     @State private var exporting = false
     @State private var adjustingPlan = false
     @State private var showingRadiators = false
@@ -27,10 +29,19 @@ struct HouseDetailView: View {
     @State private var renameError: String?
     @State private var viewerState = ViewerState()
     @State private var observedRecovery:CaptureObservationRecovery.Report?
+    @State private var planAlignRadians = 0.0
 
     typealias Tab = ScanDetailTab
 
     private var currentRecord: HouseRecord { store.houseRecords.first { $0.id == record.id } ?? record }
+    private var effectiveTitle: String { renamedTitle ?? displayName ?? currentRecord.name }
+    private func namedExportSubject(for house: House) -> ExportSubject {
+        var namedHouse = house
+        namedHouse.name = effectiveTitle
+        var subject = ExportSubject(record: currentRecord, house: namedHouse, packageURL: store.packageURL(for: currentRecord))
+        subject.name = effectiveTitle
+        return subject
+    }
 
     var body: some View {
         Group {
@@ -43,7 +54,7 @@ struct HouseDetailView: View {
             }
         }
         .safeAreaInset(edge:.top) { if currentRecord.incomplete == true { Text("Partial scan · not fully scanned").font(.caption).padding(8).frame(maxWidth:.infinity).dsMaterial() } }
-        .navigationTitle(currentRecord.name)
+        .navigationTitle(effectiveTitle)
         .scanWorkspaceFocus()
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -51,7 +62,7 @@ struct HouseDetailView: View {
         .toolbar {
             ScanDetailToolbar(ready:house != nil,export:{ exporting = true },
                               design:{ viewerState.mode = .threeD; showingStudio = true },
-                              rename:{ newName = currentRecord.name; renaming = true },
+                              rename:{ newName = effectiveTitle; renaming = true },
                               radiators:{ viewerState.mode = .threeD; showingRadiators = true },
                               adjustPlan:{ adjustingPlan = true },
                               observedRecoveryApplied:observedRecovery?.surfaces.isEmpty == false ? observedRecovery?.applied : nil,
@@ -60,11 +71,13 @@ struct HouseDetailView: View {
         .sheet(isPresented: $showingVoiceNotes) {
             ScanVoiceNotesSheet(reference: .init(kind: .house,itemID: record.id,library: store.isCloud ? "icloud" : "local"),location: store.location)
         }
-        .sheet(isPresented:$adjustingPlan) {
+        .sheet(isPresented:$adjustingPlan,onDismiss:{
+            if let house { planAlignRadians = UserDefaults.standard.double(forKey:"plan.align."+house.id.uuidString) }
+        }) {
             if let house { AdjustPlanView(house:house,storyIndex:storyIndex,packageURL:store.packageURL(for:currentRecord),onApplied:load) }
         }
         .sheet(isPresented: $exporting) {
-            if let house { ExportSheet(subject: ExportSubject(record: currentRecord, house: house, packageURL: store.packageURL(for: currentRecord))).environment(store) }
+            if let house { ExportSheet(subject: namedExportSubject(for: house)).environment(store) }
         }
         .sheet(isPresented: $showingRadiators,onDismiss: { load() }) {
             if let house {
@@ -138,12 +151,13 @@ struct HouseDetailView: View {
             .padding(.vertical, 8)
             switch tab {
             case .plan:
+                let aligned = RoomFeatureAlignment.rotatedPreview(shown(house), radians: planAlignRadians)
                 #if os(macOS)
-                Plan2DView(house: shown(house), evidenceHouse: house, packageURL: store.packageURL(for: currentRecord))
-                    .onDrag { DragExportProvider.provider(subject: ExportSubject(record: currentRecord, house: shown(house), packageURL: store.packageURL(for: currentRecord)), format: .pdf) }
+                Plan2DView(house: aligned, evidenceHouse: house, packageURL: store.packageURL(for: currentRecord), layoutRotationRadians: planAlignRadians, northKey: house.id.uuidString)
+                    .onDrag { DragExportProvider.provider(subject: namedExportSubject(for: shown(house)), format: .pdf) }
                     .help("mac.dragHint")
                 #else
-                Plan2DView(house: shown(house), evidenceHouse: house, packageURL: store.packageURL(for: currentRecord))
+                Plan2DView(house: aligned, evidenceHouse: house, packageURL: store.packageURL(for: currentRecord), layoutRotationRadians: planAlignRadians, northKey: house.id.uuidString)
                 #endif
             case .viewer:
                 VStack(spacing: 0) {
@@ -205,6 +219,7 @@ struct HouseDetailView: View {
                 h.recoverStoryElevations(from: structure.rooms)
             }
             house = h
+            planAlignRadians = UserDefaults.standard.double(forKey: "plan.align." + h.id.uuidString)
             observedRecovery = try HouseCaptureObservationStore.read(in:store.packageURL(for:currentRecord))
             do {
                 radiators = try HousePackage.readRadiators(from: store.packageURL(for: currentRecord))?.radiators ?? []
@@ -228,7 +243,12 @@ struct HouseDetailView: View {
     }
 
     private func rename() {
-        do { try store.rename(.house(currentRecord), to: newName); load() } catch { actionError = error.localizedDescription }
+        do {
+            try store.rename(.house(currentRecord), to: newName)
+            let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { renamedTitle = trimmed }
+            load()
+        } catch { actionError = error.localizedDescription }
     }
 }
 

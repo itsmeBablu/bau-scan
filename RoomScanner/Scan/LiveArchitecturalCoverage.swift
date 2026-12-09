@@ -15,6 +15,8 @@ import UIKit
     private var coverage = ArchitecturalEdgeCoverage()
     private var geometry:[UUID:(SIMD3<Float>,SIMD3<Float>,Int)] = [:]
     func update(room:CapturedRoom,frame:ARFrame,size:CGSize,orientation:UIInterfaceOrientation) -> RoomReviewReadiness.Evidence {
+        let depth = DepthSampler(frame:frame,size:size,orientation:orientation)
+        defer { depth?.close() }
         let stable:Bool
         if case .normal = frame.camera.trackingState { stable = true } else { stable = false }
         var features:[RoomReviewReadiness.Feature] = []
@@ -29,7 +31,7 @@ import UIKit
                 let revision = (previous?.2 ?? 0)+(changed ? 1 : 0)
                 geometry[id] = (a,b,revision)
                 let midpoint = (a+b)/2,direction = midpoint-SIMD3(camera.x,camera.y,camera.z)
-                let supported = [a,midpoint,b].filter { depthSupports($0,frame:frame,size:size,orientation:orientation) }.count
+                let supported = [a,midpoint,b].filter { depth?.supports($0) == true }.count
                 coverage.observe(id:id,geometryRevision:revision,camera:.init(x:Double(camera.x),y:Double(camera.y),z:Double(camera.z)),direction:.init(x:Double(direction.x),y:Double(direction.y),z:Double(direction.z)),visibleFraction:Double(supported)/3,depthAgreement:supported == 3,trackingStable:stable)
                 let instruction = room.windows.contains(where:{ $0.identifier == surface.identifier }) ? "Capture the window edge from another view" : room.doors.contains(where:{ $0.identifier == surface.identifier }) ? "Scan the door frame from another view" : "Aim at the wall edge from another view"
                 features.append(.init(id:id,category:room.walls.contains(where:{ $0.identifier == surface.identifier }) ? .wall : .openingEdge,supported:coverage.supported(id,geometryRevision:revision),conflict:changed,instruction:instruction))
@@ -38,6 +40,7 @@ import UIKit
         meshEdges = []
         var complete = false
         if let envelope,envelope.faces.count <= 512 {
+            let boundaryIndex = ArchitecturalBoundaryIndex(envelope.faces)
             complete = meshInventoryComplete && !envelope.analyze().missingOrInferredBoundary
             for face in envelope.faces where face.kind != .floor {
                 guard meshEdges.count+face.vertices.count <= 1_000 else { complete = false;break }
@@ -52,17 +55,11 @@ import UIKit
                     let revision = (old?.2 ?? 0)+(changed ? 1 : 0)
                     geometry[id] = (a,b,revision)
                     let middle = (a+b)/2,direction = middle-SIMD3(camera.x,camera.y,camera.z)
-                    let supports = [a,middle,b].filter { depthSupports($0,frame:frame,size:size,orientation:orientation) }.count
+                    let supports = [a,middle,b].filter { depth?.supports($0) == true }.count
                     coverage.observe(id:id,geometryRevision:revision,camera:.init(x:Double(camera.x),y:Double(camera.y),z:Double(camera.z)),direction:.init(x:Double(direction.x),y:Double(direction.y),z:Double(direction.z)),visibleFraction:Double(supports)/3,depthAgreement:supports == 3,trackingStable:stable)
                     let roofWindow = face.kind == .window && (face.slopeFromHorizontal ?? 90) < 80
-                    let neighbor = envelope.faces.first { other in
-                        guard other.id != face.id else { return false }
-                        return other.vertices.indices.contains { j in
-                            let u = other.vertices[j],v = other.vertices[(j+1)%other.vertices.count]
-                            return (p.distance(to:u) < 0.02 && q.distance(to:v) < 0.02) || (p.distance(to:v) < 0.02 && q.distance(to:u) < 0.02)
-                        }
-                    }
-                    let junction:RoomReviewReadiness.Category? = face.kind == .slope ? (neighbor?.kind == .slope ? .ridge : neighbor?.kind == .wall ? .wallSlopeJunction : nil) : nil
+                    let neighbor = boundaryIndex.neighbour(faceID:face.id,start:p,end:q)
+                    let junction:RoomReviewReadiness.Category? = face.kind == .slope ? (neighbor == .slope ? .ridge : neighbor == .wall ? .wallSlopeJunction : nil) : nil
                     let category:RoomReviewReadiness.Category = junction ?? (roofWindow ? .roofWindowEdge : face.kind == .window || face.kind == .door ? .openingEdge : face.kind == .ceiling || face.kind == .slope ? .ceiling : abs(a.y-b.y) > 0.2 ? .corner : .wall)
                     let instruction = category == .ridge ? "Capture the roof ridge from another view" : roofWindow ? "Capture the roof-window edge from another view" : face.kind == .slope ? "Aim where the wall meets the slope" : face.kind == .ceiling ? "Capture the ceiling junction from another view" : "Capture the architectural corner from another view"
                     features.append(.init(id:id,category:category,supported:coverage.supported(id,geometryRevision:revision),conflict:changed,instruction:instruction))
@@ -82,25 +79,40 @@ import UIKit
         }
         return .init(trackingStable:stable,boundaryConsistent:complete && !features.contains(where:{$0.conflict}),architecturalInventoryComplete:complete,features:features)
     }
-    private func depthSupports(_ point:SIMD3<Float>,frame:ARFrame,size:CGSize,orientation:UIInterfaceOrientation) -> Bool {
-        guard size.width > 0,size.height > 0,let depth = frame.sceneDepth else { return false }
-        let view = frame.camera.projectPoint(point,orientation:orientation,viewportSize:size)
-        let normalized = CGPoint(x:view.x/size.width,y:view.y/size.height).applying(frame.displayTransform(for:orientation,viewportSize:size).inverted())
-        guard (0..<1).contains(normalized.x),(0..<1).contains(normalized.y) else { return false }
-        let map = depth.depthMap
-        CVPixelBufferLockBaseAddress(map,.readOnly);defer { CVPixelBufferUnlockBaseAddress(map,.readOnly) }
-        guard let base = CVPixelBufferGetBaseAddress(map) else { return false }
-        let x = Int(normalized.x*Double(CVPixelBufferGetWidth(map))),y = Int(normalized.y*Double(CVPixelBufferGetHeight(map)))
-        guard let confidence = depth.confidenceMap,
-              CVPixelBufferGetWidth(confidence) == CVPixelBufferGetWidth(map),
-              CVPixelBufferGetHeight(confidence) == CVPixelBufferGetHeight(map) else { return false }
-        CVPixelBufferLockBaseAddress(confidence,.readOnly);defer { CVPixelBufferUnlockBaseAddress(confidence,.readOnly) }
-        guard let confidenceBase = CVPixelBufferGetBaseAddress(confidence) else { return false }
-        let level = confidenceBase.advanced(by:y*CVPixelBufferGetBytesPerRow(confidence)).assumingMemoryBound(to:UInt8.self)[x]
-        guard level == UInt8(ARConfidenceLevel.high.rawValue) else { return false }
-        let measured = base.advanced(by:y*CVPixelBufferGetBytesPerRow(map)).assumingMemoryBound(to:Float.self)[x]
-        let local = frame.camera.transform.inverse*SIMD4(point,1)
-        return local.z < 0 && measured.isFinite && abs(measured+local.z) <= 0.05
+    private final class DepthSampler {
+        let camera:ARCamera,size:CGSize,orientation:UIInterfaceOrientation
+        let inverse:simd_float4x4,display:CGAffineTransform
+        let map:CVPixelBuffer,confidence:CVPixelBuffer
+        private var closed = false
+        init?(frame:ARFrame,size:CGSize,orientation:UIInterfaceOrientation) {
+            guard size.width > 0,size.height > 0,let depth = frame.sceneDepth,let confidence = depth.confidenceMap,
+                  CVPixelBufferGetPixelFormatType(depth.depthMap) == kCVPixelFormatType_DepthFloat32,
+                  CVPixelBufferGetPixelFormatType(confidence) == kCVPixelFormatType_OneComponent8,
+                  CVPixelBufferGetWidth(confidence) == CVPixelBufferGetWidth(depth.depthMap),
+                  CVPixelBufferGetHeight(confidence) == CVPixelBufferGetHeight(depth.depthMap) else { return nil }
+            self.camera = frame.camera;self.size = size;self.orientation = orientation
+            inverse = frame.camera.transform.inverse
+            display = frame.displayTransform(for:orientation,viewportSize:size).inverted()
+            map = depth.depthMap;self.confidence = confidence
+            guard CVPixelBufferLockBaseAddress(map,.readOnly) == kCVReturnSuccess else { return nil }
+            guard CVPixelBufferLockBaseAddress(confidence,.readOnly) == kCVReturnSuccess else { CVPixelBufferUnlockBaseAddress(map,.readOnly);return nil }
+        }
+        func close() {
+            guard !closed else { return };closed = true
+            CVPixelBufferUnlockBaseAddress(confidence,.readOnly);CVPixelBufferUnlockBaseAddress(map,.readOnly)
+        }
+        func supports(_ point:SIMD3<Float>) -> Bool {
+            guard !closed,let base = CVPixelBufferGetBaseAddress(map),let levels = CVPixelBufferGetBaseAddress(confidence) else { return false }
+            let view = camera.projectPoint(point,orientation:orientation,viewportSize:size)
+            let normalized = CGPoint(x:view.x/size.width,y:view.y/size.height).applying(display)
+            guard (0..<1).contains(normalized.x),(0..<1).contains(normalized.y) else { return false }
+            let x = Int(normalized.x*Double(CVPixelBufferGetWidth(map))),y = Int(normalized.y*Double(CVPixelBufferGetHeight(map)))
+            let level = levels.advanced(by:y*CVPixelBufferGetBytesPerRow(confidence)).assumingMemoryBound(to:UInt8.self)[x]
+            guard level == UInt8(ARConfidenceLevel.high.rawValue) else { return false }
+            let measured = base.advanced(by:y*CVPixelBufferGetBytesPerRow(map)).assumingMemoryBound(to:Float.self)[x]
+            let local = inverse*SIMD4(point,1)
+            return local.z < 0 && measured.isFinite && abs(measured+local.z) <= 0.05
+        }
     }
 }
 #endif

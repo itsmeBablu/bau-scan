@@ -32,17 +32,40 @@ enum ProjectDrawingSet {
         guard let consumer = CGDataConsumer(data:data as CFMutableData),let context = CGContext(consumer:consumer,mediaBox:&box,[kCGPDFContextTitle:projectName,kCGPDFContextCreator:"dWalkScan"] as CFDictionary) else { throw CocoaError(.fileWriteUnknown) }
         var renderer = PlanRenderer();renderer.options.locale = locale;renderer.options.unit = unit
         renderer.options.showScaleBar = true
+        renderer.options.showNorthCompass = true
         renderer.options.showObjectLabels = false
+        renderer.options.avoidRoomLabelCollisions = true
         renderer.options.showLabelBackground = true
         renderer.options.sheetMarginPoints = preset.marginPoints
         renderer.options.showDimensions = preset.showDimensions;renderer.options.showRoomLabels = preset.showRoomNames
         for floor in revision.floors.sorted(by:{ $0.order == $1.order ? $0.id.uuidString < $1.id.uuidString : $0.order < $1.order }) {
-            guard let scale = preset.resolvedScale(floor.architecturalHouse) else { throw CocoaError(.fileWriteInvalidFileName) }
+            let floorKey = floor.id.uuidString
+            let alignRadians = (UserDefaults.standard.object(forKey:"plan.align."+floorKey) as? Double).flatMap { $0.isFinite ? $0 : nil } ?? 0
+            let northDegrees = (UserDefaults.standard.object(forKey:"plan.north."+floorKey) as? Double).flatMap { $0.isFinite ? $0 : nil } ?? 0
+            let alignedHouse = abs(alignRadians) > 1e-6 ? RoomFeatureAlignment.rotatedPreview(floor.architecturalHouse,radians:alignRadians) : floor.architecturalHouse
+            guard let scale = preset.resolvedScale(alignedHouse) else { throw CocoaError(.fileWriteInvalidFileName) }
             renderer.options.fixedScaleDenominator = scale
-            var house = floor.architecturalHouse
+            renderer.options.northAngleRadians = northDegrees * .pi / 180 - alignRadians
+            var house = alignedHouse
             house.name = projectName+" — "+floor.name+(floor.elevation.map { " ("+MeasurementFormat.length($0,unit:unit,locale:locale)+")" } ?? " (elevation unknown)")
-            renderer.options.architecturalFeatures = floor.architecturalFeatures ?? []
-            renderer.options.roofWindows = floor.inclinedOpenings ?? []
+            if abs(alignRadians) > 1e-6 {
+                let transform = Transform2D(translation:.zero,rotation:alignRadians)
+                renderer.options.architecturalFeatures = (floor.architecturalFeatures ?? []).map { feature in
+                    var value = feature;value.footprint = feature.footprint.map(transform.apply);return value
+                }
+                renderer.options.roofWindows = (floor.inclinedOpenings ?? []).map { opening in
+                    var value = opening
+                    value.corners = opening.corners.map { point in
+                        let rotated = transform.apply(.init(x:point.x,y:-point.z))
+                        return .init(x:rotated.x,y:point.y,z:-rotated.y)
+                    }
+                    return value
+                }
+            } else {
+                renderer.options.architecturalFeatures = floor.architecturalFeatures ?? []
+                renderer.options.roofWindows = floor.inclinedOpenings ?? []
+            }
+            renderer.options.reviewNotice = ProjectFloorReview.drawingNotice(floor,locale:locale)
             context.beginPDFPage(nil);renderer.draw(house,in:context,size:size);context.endPDFPage()
         }
         context.closePDF();return data as Data

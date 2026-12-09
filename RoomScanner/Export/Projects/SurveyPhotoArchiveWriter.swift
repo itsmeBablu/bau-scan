@@ -25,6 +25,20 @@ enum SurveyPhotoArchiveWriter {
         let root = staging.appendingPathComponent(ArchivePath.component(project.name,fallback:"Project"),isDirectory:true)
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
         defer { try? FileManager.default.removeItem(at:staging) }
+        _ = try writeProjectPhotos(project:project,entries:entries,locale:locale,organization:organization,in:root,readmeRelativePath:"README.txt")
+        try ArchiveExporter.zip(directory:root,to:destination)
+    }
+
+    /// Writes project scan photos grouped into `Photos/building/level/room/` folders.
+    @discardableResult
+    static func writeProjectPhotos(
+        project: RenovationProject,
+        entries: [ProjectLibraryEntry],
+        locale: Locale,
+        organization: [String:ScanOrganization] = [:],
+        in root: URL,
+        readmeRelativePath: String = "Photos/README.txt"
+    ) throws -> [Entry] {
         var records: [Entry] = [], used = PhotoArchiveLayout()
         for ref in project.references where !ref.kind.rawValue.hasPrefix("design") {
             guard let entry = entries.first(where:{ $0.reference == ref }) else { throw CocoaError(.fileNoSuchFile) }
@@ -42,8 +56,10 @@ enum SurveyPhotoArchiveWriter {
         }
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted,.sortedKeys]
         try encoder.encode(records).write(to:root.appendingPathComponent("photo-index.json"))
-        try AppLanguage.text("Photos use Photos/building/level/room/ with room-name.number image and camera files. Numbering restarts in each room. Same-name rooms receive numbered suffixes. Missing organization remains Unassigned. Photo-index.json preserves source IDs and original numbers. Camera coordinates are not GPS. Device validation pending.",locale:locale).write(to:root.appendingPathComponent("README.txt"),atomically:true,encoding:.utf8)
-        try ArchiveExporter.zip(directory:root,to:destination)
+        let readmeURL = root.appendingPathComponent(readmeRelativePath)
+        try FileManager.default.createDirectory(at:readmeURL.deletingLastPathComponent(),withIntermediateDirectories:true)
+        try AppLanguage.text("Photos use Photos/building/level/room/ with room-name.number image and camera files. Numbering restarts in each room. Same-name rooms receive numbered suffixes. Missing organization remains Unassigned. Photo-index.json preserves source IDs and original numbers. Camera coordinates are not GPS. Device validation pending.",locale:locale).write(to:readmeURL,atomically:true,encoding:.utf8)
+        return records
     }
     struct Entry: Codable, Equatable {
         var sourceID: String?

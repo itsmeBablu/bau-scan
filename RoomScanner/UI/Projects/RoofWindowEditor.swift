@@ -6,11 +6,12 @@ struct RoofWindowEditor:View {
     @State private var hostID:UUID?
     @State private var corners = Array(repeating:TechnicalPoint3(x:0,y:0,z:0),count:4)
     @State private var error:String?
-    private var hosts:[ArchitecturalEnvelope.Face] { floor.envelope?.faces.filter { $0.kind == .slope || $0.kind == .ceiling } ?? [] }
+    @State private var includeDormerWindows = false
+    private var hosts:[ArchitecturalEnvelope.Face] { floor.envelope?.faces.filter { $0.kind == .slope || $0.kind == .ceiling || (includeDormerWindows && $0.kind == .wall) } ?? [] }
     private var detected:[InclinedOpening] {
         guard let envelope = floor.envelope else { return [] }
         let saved = Set((floor.inclinedOpenings ?? []).map(\.id))
-        return InclinedOpening.proposals(observations:floor.observedRoofWindows ?? [],envelope:envelope).filter { !saved.contains($0.id) }
+        return InclinedOpening.proposals(observations:floor.observedRoofWindows ?? [],envelope:envelope,includeVerticalHosts:includeDormerWindows).filter { !saved.contains($0.id) }
     }
     private var opening:InclinedOpening? { hostID.map { .init(id:UUID(),hostFaceID:$0,corners:corners,confirmed:true) } }
     private var measurement:InclinedOpening.Measurement? {
@@ -20,6 +21,7 @@ struct RoofWindowEditor:View {
     var body:some View {
         Form {
             Section("Detected roof windows") {
+                Toggle("Include observed vertical dormer windows",isOn:$includeDormerWindows)
                 Text("Review detected corners before confirming. Ambiguous or incomplete observations require manual correction.").font(.caption)
                 ForEach(detected) { proposal in
                     Button("Review window "+String(proposal.id.uuidString.prefix(8))) {
@@ -45,7 +47,7 @@ struct RoofWindowEditor:View {
             Section {
                 if let measurement {
                     Text("Width: \(measurement.width,format:.number.precision(.fractionLength(3))) m")
-                    Text("Height along slope: \(measurement.height,format:.number.precision(.fractionLength(3))) m")
+                    Text("Height in host plane: \(measurement.height,format:.number.precision(.fractionLength(3))) m")
                     Button("Confirm roof window") { save() }
                 } else { Text("Corners must form a rectangle within the selected host plane.").font(.caption) }
                 if let error { Text(error) }
@@ -86,6 +88,12 @@ struct EnvelopeFaceEditor:View {
                 Text("Coordinates are metres, Y up. Shared corners move together. Original reconstructed vertices remain retained; the source scan mesh is unchanged.").font(.caption)
             }
             if let preview = candidate ?? floor.envelope { Section("Preview") { EnvelopeScenePreview(envelope:preview) } }
+            if let face = floor.envelope?.faces.first(where:{$0.id == selected}),vertices.count == face.vertices.count {
+                Section("Drag face corners") {
+                    EnvelopeFaceDragView(face:face,vertices:$vertices).id(face.id)
+                    Text("Corners move in the selected face plane. Apply stays unavailable if neighbouring faces or hosted openings would become invalid.").font(.caption)
+                }
+            }
             ForEach(vertices.indices,id:\.self) { i in
                 Section("Vertex \(i+1)") {
                     TextField("X",value:$vertices[i].x,format:.number)

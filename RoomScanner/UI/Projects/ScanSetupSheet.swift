@@ -24,10 +24,13 @@ struct ScanSetupSheet: View {
     @State private var projectID: UUID?
     private let mode: ScanMode
     @State private var organization: ScanOrganization
+    @State private var layoutName = ""
+    @State private var customNameEdited = false
     @State private var preparing = false
     @State private var confirmingCollision = false
     @State private var message: String?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
 
     init(workspace: RenovationWorkspace, projectID: UUID?, mode: ScanMode, defaultLocation:StorageLocation, onPrepared: @escaping (PreparedProjectCapture) -> Void) {
         self.workspace = workspace; self.defaultLocation = defaultLocation; self.onPrepared = onPrepared
@@ -42,9 +45,41 @@ struct ScanSetupSheet: View {
     private var nextNumber: Int? {
         workspace.index.suggestedNumber(for: organization, projectID: projectID ?? ProjectIndex.unsortedID)
     }
-    var body: some View {
+    private var trimmedLayoutName: String {
+        layoutName.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    var body:some View {
         NavigationStack {
             Form {
+                Section("Layout name") {
+                    TextField("e.g. Ground Floor, Living Room", text: Binding(
+                        get: { layoutName },
+                        set: { value in
+                            layoutName = value
+                            customNameEdited = !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        }
+                    ))
+                        #if os(iOS)
+                        .textInputAutocapitalization(.words)
+                        #endif
+                    if organization.level != nil || (organization.otherLevelName?.isEmpty == false) || (organization.zoneName?.isEmpty == false) || organization.number != nil {
+                        Button("Use \(organization.displayName(locale: locale))") {
+                            layoutName = organization.displayName(locale: locale)
+                            customNameEdited = false
+                        }
+                        .font(.caption)
+                    }
+                    if trimmedLayoutName.isEmpty {
+                        Text("Required before scanning. Used for exported PDF, OBJ and USDZ filenames.")
+                            .font(.caption)
+                            .foregroundStyle(DS.ColorToken.warning.color)
+                    }
+                }
+                .onChange(of: organization) { _, next in
+                    if !customNameEdited, next.level != nil || next.otherLevelName != nil || next.zoneName != nil || next.number != nil {
+                        layoutName = next.displayName(locale: locale)
+                    }
+                }
                 Section("Save to project") {
                     if let fixedProjectID {
                         LabeledContent("Project",value:workspace.project(fixedProjectID)?.name ?? AppLanguage.text("Unsorted"))
@@ -74,7 +109,7 @@ struct ScanSetupSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(preparing) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Start") { if collisions.isEmpty { start() } else { confirmingCollision = true } }
-                        .disabled(preparing || !ScanCoordinator.isSupported || (try? organization.validate()) == nil)
+                        .disabled(preparing || !ScanCoordinator.isSupported || trimmedLayoutName.isEmpty || (try? organization.validate()) == nil)
                 }
             }
             .confirmationDialog("This number is already used here", isPresented: $confirmingCollision, titleVisibility: .visible) {
@@ -90,9 +125,12 @@ struct ScanSetupSheet: View {
         .projectPreferenceScope(projectID.map { workspace.project($0)?.details?.preferences ?? .init() })
     }
     private func start() {
-        guard !preparing else { return }
+        let cleanName = trimmedLayoutName
+        guard !preparing, !cleanName.isEmpty else { return }
         preparing = true
-        let mode = mode, projectID = fixedProjectID ?? projectID, organization = organization
+        var finalOrganization = organization
+        finalOrganization.layoutName = cleanName
+        let mode = mode, projectID = fixedProjectID ?? projectID, organization = finalOrganization
         Task {
             defer { preparing = false }
             do {
@@ -106,7 +144,7 @@ struct ScanSetupSheet: View {
                     message = AppLanguage.text("Connect iCloud in App settings before scanning into it."); return
                 }
                 let disk = CapturePersistence(kind: mode == .technicalRoom ? .technical : mode == .house ? .house : .room,
-                                              projectID: projectID, organization: organization)
+                                              projectID: projectID, organization: organization, customName: cleanName)
                 try await disk.prepare()
                 onPrepared(.init(mode: mode, projectID: projectID, persistence: disk,location:location))
                 dismiss()

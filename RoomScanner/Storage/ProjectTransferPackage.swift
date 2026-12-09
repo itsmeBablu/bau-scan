@@ -40,13 +40,15 @@ enum ProjectTransferPackage {
         let projectData = notesRoot.appendingPathComponent("Projects/\(projectID.uuidString)")
         if FileManager.default.fileExists(atPath:projectData.path) {
             // Only project-owned data, never app credentials, settings or unrelated projects.
-            for name in ["ARNotes","Exports","layout-revisions.json"] {
+            for name in ["ARNotes","Exports","layout-revisions.json","layout-capture-drafts.json"] {
                 let source = projectData.appendingPathComponent(name)
                 if FileManager.default.fileExists(atPath:source.path) {
                     try ProjectPayload.copy(source,to:payload.appendingPathComponent("Projects/\(projectID.uuidString)/\(name)"))
                 }
             }
         }
+        try ProjectLayoutTransfer.prepare(root:payload,projectID:projectID)
+        let reviewBaseline = try ElementReviewTransfer.prepare(sourceRoot:notesRoot,stagedRoot:payload,projectID:projectID,availableSources:Set(local.projects[0].references))
         let notes = ARNoteStore.url(root:payload,projectID:projectID)
         if FileManager.default.fileExists(atPath:notes.path) {
             _ = try ARNoteStore.update(root:payload,projectID:projectID) { value in
@@ -57,6 +59,7 @@ enum ProjectTransferPackage {
         try ProjectPayload.encode(manifest).write(to:stage.appendingPathComponent("manifest.json"),options:.atomic)
         // Catalogue changes during copying invalidate the export, rather than dropping metadata.
         guard try ProjectPayload.subset(ProjectIndexStore.read(root:notesRoot),ids:[projectID]) == ProjectPayload.subset(index,ids:[projectID]) else { throw CocoaError(.fileReadUnknown) }
+        try ElementReviewTransfer.verifyUnchanged(reviewBaseline,root:notesRoot,projectID:projectID)
         try Task.checkCancellation(); try PackageReplacement.commit(stage,to:destination)
     }
     static func receive(_ source:URL,root:URL) throws -> UUID {
@@ -75,6 +78,7 @@ enum ProjectTransferPackage {
         try ProjectPayload.copy(source.appendingPathComponent("Payload"),to:stage)
         guard try inventory(stage) == manifest.files else { throw CocoaError(.fileReadCorruptFile) }
         for ref in project.references { try validate(ref,root:stage) }
+        try ElementReviewTransfer.validateIncoming(root:stage,projectID:project.id,availableSources:Set(project.references))
         let notes = try ARNoteStore.read(root:stage,projectID:project.id)
         guard notes.index.notes.allSatisfy({ project.references.contains($0.reference) }) else { throw CocoaError(.fileReadCorruptFile) }
         let owned = "Projects/\(project.id.uuidString)"

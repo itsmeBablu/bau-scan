@@ -184,4 +184,48 @@ final class ProjectTransferTests:XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath:stage.path))
         XCTAssertEqual(try ProjectIndexStore.read(root:recipient).projects[0].notes,"Keep recipient changes")
     }
+    func testWholeProjectCarriesReviewHistoryAndLocalizesOnlyTheStagedCopy() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let source = root.appendingPathComponent("source"),recipient = root.appendingPathComponent("recipient")
+        let (original,_,entries,package) = try fixture(source)
+        let plan = try RoomPackage.readPlan(from:package)
+        var remote = entries[0].reference;remote.library = "icloud"
+        var project = original;project.references = [remote]
+        let index = ProjectIndex(projects:[project]);try ProjectIndexStore.write(index,root:source)
+        let entry = ProjectLibraryEntry(reference:remote,title:plan.name,date:project.createdAt,area:nil,roomCount:1,root:source,url:package)
+        let floor = ProjectLayoutRevision.Floor(id:UUID(),name:"Ground",order:0,elevation:0,house:House(room:plan),sources:[remote])
+        try ProjectLayoutStore.apply(.init(projectID:project.id,revision:1,floors:[floor],unresolved:[]),expectedRevision:nil,root:source)
+        let reviews = try ElementReviewStore.append(root:source,projectID:project.id,expectedRevision:0,floor:floor,roomID:plan.id,elementID:plan.walls[0].id,status:.needsMeasurement,note:"Check reveal")
+        let before = try Data(contentsOf:ElementReviewStore.url(root:source,projectID:project.id)),native = try ProjectTransferPackage.inventory(package)
+        let transfer = root.appendingPathComponent("project.dwalkproject")
+        try ProjectTransferPackage.write(projectID:project.id,index:index,entries:[entry],notesRoot:source,to:transfer)
+        _ = try ProjectTransferPackage.receive(transfer,root:recipient)
+        let received = try ElementReviewStore.read(root:recipient,projectID:project.id)
+        let receivedFloor = try XCTUnwrap(ProjectLayoutStore.read(root:recipient,projectID:project.id)?.current.floors.first)
+        XCTAssertEqual(received.snapshots,reviews.snapshots)
+        XCTAssertEqual(received.events.map(\.id),reviews.events.map(\.id))
+        XCTAssertEqual(received.events[0].sources.first?.library,"local")
+        XCTAssertEqual(ElementReview.mapping(received.events[0],in:received,to:receivedFloor),.exactSavedID)
+        XCTAssertEqual(try Data(contentsOf:ElementReviewStore.url(root:source,projectID:project.id)),before)
+        XCTAssertEqual(try ProjectTransferPackage.inventory(package),native)
+    }
+    func testMalformedReviewCompanionIsRejectedBeforeRecipientPublicationEvenWithValidInventory() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let source = root.appendingPathComponent("source"),recipient = root.appendingPathComponent("recipient")
+        let (project,index,entries,_) = try fixture(source)
+        let transfer = root.appendingPathComponent("project.dwalkproject")
+        try ProjectTransferPackage.write(projectID:project.id,index:index,entries:entries,notesRoot:source,to:transfer)
+        let payload = transfer.appendingPathComponent("Payload"),file = ElementReviewStore.url(root:payload,projectID:project.id)
+        try FileManager.default.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true)
+        try Data("{\"schemaVersion\":999}".utf8).write(to:file)
+        let manifestURL = transfer.appendingPathComponent("manifest.json")
+        let old = try JSONDecoder().decode(ProjectTransferPackage.Manifest.self,from:Data(contentsOf:manifestURL))
+        let manifest = ProjectTransferPackage.Manifest(id:old.id,index:old.index,files:try ProjectTransferPackage.inventory(payload))
+        try ProjectPayload.encode(manifest).write(to:manifestURL)
+        XCTAssertThrowsError(try ProjectTransferPackage.receive(transfer,root:recipient))
+        XCTAssertTrue(try ProjectIndexStore.read(root:recipient).projects.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:recipient.appendingPathComponent(ProjectPayload.path(project.references[0])).path))
+    }
 }

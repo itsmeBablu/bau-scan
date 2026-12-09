@@ -28,20 +28,44 @@ struct ProjectShareView:View {
     @State private var file:URL?
     @State private var error:String?
     @State private var scratch:URL?
+    @State private var savingPackage = false
     var body:some View {
         NavigationStack {
-            Group {
-                if let file {
-                    VStack(spacing:DS.Spacing.l) {
-                        Text(project.name).font(.headline)
-                        ShareLink(item:file) { Label("AirDrop / Share entire project",systemImage:"square.and.arrow.up") }.dsProminentControl()
-                        Text("Includes original scans, Studio designs, photos, voice notes and project details.").font(.caption).foregroundStyle(.secondary)
-                        NavigationLink("Export all floors · layouts and reports ZIP") { ProjectLayoutShareView(projectID:project.id,projectName:project.name,root:notesRoot) }
-                    }.padding()
-                } else if let error { ContentUnavailableView("Project sharing failed",systemImage:"exclamationmark.triangle",description:Text(error)) }
-                else { DWalkLoadingView(title:"Preparing entire project…") }
-            }.navigationTitle("Share entire project")
-                .toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done") { dismiss() } } }
+            ProjectExportSheetContent(
+                projectID:project.id,
+                projectName:project.name,
+                root:notesRoot,
+                entries:entries,
+                project:project,
+                index:index
+            ) {
+                Section("AirDrop · Entire project") {
+                    Text("Includes original scans, Studio designs, photos, voice notes and project details.").font(.caption).foregroundStyle(.secondary)
+                    if let file {
+                        ShareLink(item:file) {
+                            Label("AirDrop / Share entire project",systemImage:"square.and.arrow.up")
+                        }
+                        Button { savingPackage = true } label: {
+                            Label("Save project package to Files",systemImage:"arrow.down.circle")
+                        }
+                    } else if let error {
+                        Label(error,systemImage:"exclamationmark.triangle").font(.caption).foregroundStyle(DS.ColorToken.error.color)
+                    } else {
+                        HStack(spacing:DS.Spacing.m) {
+                            ProgressView().controlSize(.small)
+                            Text("Preparing entire project…").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Export")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done") { dismiss() } } }
+            .fileExporter(isPresented:$savingPackage,items:file.map { [$0] } ?? [],contentTypes:[.dwalkProject]) { result in
+                if case .failure(let failure) = result { error = failure.localizedDescription }
+            }
         }.task {
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("project-share-"+UUID().uuidString)
             scratch = folder

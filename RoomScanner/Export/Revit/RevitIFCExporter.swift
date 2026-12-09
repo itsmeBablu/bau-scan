@@ -8,7 +8,7 @@ enum RevitIFCExporter {
         }
     }
     static func export(house: House?, technicalRooms: [RevitTechnicalRoomInput] = [],
-                       options: RevitExportOptions = .init(),envelopeFloor:ProjectLayoutRevision.Floor? = nil,acceptedFloors:[ProjectLayoutRevision.Floor] = [],acceptedRevision:Int? = nil) throws -> Data {
+                       options: RevitExportOptions = .init(),envelopeFloor:ProjectLayoutRevision.Floor? = nil,acceptedFloors:[ProjectLayoutRevision.Floor] = [],acceptedRevision:Int? = nil,acceptedStairLinks:[ProjectStairLink] = []) throws -> Data {
         guard options.includeArchitecture || options.includeMEP else { throw Failure.invalid("Select architecture or MEP") }
         guard house != nil || (options.includeMEP && !technicalRooms.isEmpty) else { throw Failure.invalid("No survey selected") }
         // JSONEncoder rejects NaN and infinity before STEP number serialization.
@@ -41,16 +41,38 @@ enum RevitIFCExporter {
         for floor in acceptedFloors {
             let storey = model.storey(floor.order,elevation:floor.elevation ?? 0,method:floor.elevation == nil ? "Unknown building datum; local floor coordinates" : "Accepted floor elevation",identity:floor.id,name:floor.name)
             model.properties(storey,key:floor.id.uuidString,name:"AcceptedLayout",values:[("FloorID","IFCTEXT(\(IFCWriter.text(floor.id.uuidString)))")])
+            if let corrections = floor.fieldPlacementCorrections,!corrections.isEmpty {
+                let ids = corrections.map { $0.id.uuidString }.joined(separator:",")
+                model.properties(storey,key:floor.id.uuidString+"/fieldPlacement",name:"Bau_FieldPlacement",values:[
+                    ("CorrectionIDs","IFCTEXT(\(IFCWriter.text(ids)))"),
+                    ("Method","IFCLABEL('userConfirmedFieldThicknessPlacement')"),
+                    ("Source","IFCLABEL('entered')"),("AccuracyMm","$"),
+                    ("DeviceValidationPending","IFCBOOLEAN(.T.)"),
+                    ("Evidence","IFCTEXT('Field constraint, not independent feature registration; full records in accepted-layout.json')")])
+            }
             if floor.elevation == nil { model.warnings.append(floor.name+": building elevation unknown; local floor datum retained.") }
         }
-        if let house { try RevitHouseMapper.map(house,model:model,options:options) }
+        if let house {
+            var features:[Int:[ArchitecturalFeature]] = [:]
+            for floor in acceptedFloors { features[floor.order] = floor.architecturalFeatures ?? [] }
+            try RevitHouseMapper.map(house,model:model,options:options,featuresByStory:features)
+        }
         if options.includeMEP {
             for input in technicalRooms.sorted(by: { $0.document.room.id.uuidString < $1.document.room.id.uuidString }) {
                 try RevitTechnicalMapper.map(input,house:house,model:model,options:options)
             }
         }
-        if let envelopeFloor { try RevitEnvelopeMapper.map(envelopeFloor,model:model) }
-        for floor in acceptedFloors { try RevitEnvelopeMapper.map(floor,model:model) }
+        if options.includeArchitecture,let envelopeFloor { try RevitEnvelopeMapper.map(envelopeFloor,model:model) }
+        var stairProducts:[UUID:Int] = [:]
+        for floor in acceptedFloors where options.includeArchitecture {
+            try RevitEnvelopeMapper.map(floor,model:model)
+            RevitArchitecturalFeatureMapper.map(floor,model:model)
+            for (id,product) in RevitStairMapper.map(floor,model:model) {
+                guard stairProducts[id] == nil else { throw Failure.invalid("Duplicate stair feature identity across floors") }
+                stairProducts[id] = product
+            }
+        }
+        if options.includeArchitecture { RevitStairMapper.connect(acceptedStairLinks,products:stairProducts,model:model) }
         model.finish()
         return model.writer.data(timestamp:options.timestamp)
     }
@@ -72,7 +94,7 @@ enum RevitIFCExporter {
             floors.append(floor)
         }
         let house = House(id:revision.projectID,name:projectName,stories:stories)
-        return try export(house:house,options:options,acceptedFloors:floors,acceptedRevision:revision.revision)
+        return try export(house:house,options:options,acceptedFloors:floors,acceptedRevision:revision.revision,acceptedStairLinks:revision.stairLinks ?? [])
     }
 
 }

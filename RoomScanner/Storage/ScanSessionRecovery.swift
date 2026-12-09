@@ -63,8 +63,15 @@ actor ScanSessionRecovery {
                 if FileManager.default.fileExists(atPath:target.path) {
                     if session.kind == .house { _ = try HousePackage.readRecord(from:target) } else { _ = try RoomPackage.readRecord(from:target) }
                 } else {
-                    let rooms = try await store.latestValues(session.id,prefix:"room-").map { try JSONDecoder().decode(PersistedRoom.self,from:$0.data) }
+                    var rooms = try await store.latestValues(session.id,prefix:"room-").map { try JSONDecoder().decode(PersistedRoom.self,from:$0.data) }
+                    #if os(iOS) && canImport(RoomPlan)
+                    rooms = try await RoomPlanDraftRecovery.rooms(sessionID:session.id,store:store,snapshots:rooms)
+                    #endif
+                    guard Set(rooms.map(\.scan.id)).count == rooms.count else { throw CocoaError(.fileReadCorruptFile) }
                     guard !rooms.isEmpty else { throw MissingGeometry(hasEvidence:entries.contains { $0.key.hasPrefix("voice-") || $0.key.hasPrefix("note-") }) }
+                    // A room package cannot silently choose one of several
+                    // identities by UUID order. Preserve the ambiguous draft.
+                    guard session.kind == .house || rooms.count == 1 else { throw CocoaError(.fileReadCorruptFile) }
                     var photos:[SurveyPhoto] = [],assets:[UUID:Data] = [:]
                     for entry in entries where entry.key.hasPrefix("photo-") {
                         let value = try JSONDecoder().decode(ScanPhotoMedia.self,from:await store.payload(session.id,entry:entry))

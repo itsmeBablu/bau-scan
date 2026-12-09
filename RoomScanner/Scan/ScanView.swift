@@ -17,6 +17,8 @@ struct ScanView: View {
     @State private var pins = CapturePins()
     @State private var photoCapture = HouseSurveyPhotoCapture()
     @State private var cameraLive = false
+    @State private var savedReview:SavedReview?
+    private struct SavedReview { var item:LibraryItem;var house:House }
     @AppStorage(ScanPhotoPolicy.preferenceKey) private var appCameraPhotos = true
     @Environment(\.projectPreferences) private var projectPreferences
     @Environment(\.locale) private var locale
@@ -47,6 +49,11 @@ struct ScanView: View {
 
     var body: some View {
         ZStack {
+            if let savedReview {
+                SavedElementCheckReview(house:savedReview.house) {
+                    onSaved(savedReview.item);dismiss()
+                }
+            } else {
             switch coordinator.state {
             case .failed(.cameraDenied):
                 CameraDeniedView(onClose: { dismiss() })
@@ -59,6 +66,7 @@ struct ScanView: View {
                 CapturePinOverlay(session:coordinator.arSession,pins:pins,scan:{ coordinator.tapGeometry }).ignoresSafeArea()
                 overlay
             }
+            }
         }
         .modifier(CaptureAwakeModifier())
         .onAppear { photoCapture.persistence = persistence }
@@ -68,6 +76,7 @@ struct ScanView: View {
             Button("OK") { photoCapture.error = nil }
         } message: { Text(photoCapture.error ?? "") }
         .onChange(of: scenePhase) { _, phase in
+            guard savedReview == nil else { return }
             if phase == .active {
                 if coordinator.state == .failed(.cameraDenied) { coordinator.start() }
                 radiatorScanner?.resume()
@@ -93,7 +102,9 @@ struct ScanView: View {
                 try? await Task.sleep(for: .milliseconds(100))
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for:UIApplication.didReceiveMemoryWarningNotification)) { _ in coordinator.flushCheckpoint(.memoryWarning) }
+        .onReceive(NotificationCenter.default.publisher(for:UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            if savedReview == nil { coordinator.flushCheckpoint(.memoryWarning) }
+        }
         .onChange(of: coordinator.state) { _, state in handle(state) }
         .alert(item: $saveError) { error in
             Alert(title: Text("scan.error.title"), message: Text(error.localizedDescription),
@@ -121,10 +132,10 @@ struct ScanView: View {
         }
         ArchitecturalCaptureOutline(coordinator:coordinator).ignoresSafeArea()
         VStack {
-            Text(coordinator.reviewStatus.text)
+            Text(AppLanguage.text(coordinator.reviewStatus.text,locale:locale))
                 .font(.headline).foregroundStyle(coordinator.reviewStatus.ready ? .green : .orange)
                 .padding(8).dsMaterial(in:Capsule())
-            if let instruction = coordinator.reviewStatus.instruction { Text(instruction).font(.caption).padding(6).dsMaterial(in:Capsule()) }
+            if let instruction = coordinator.coachingKey ?? coordinator.reviewStatus.instruction { Text(AppLanguage.text(instruction,locale:locale)).font(.caption).padding(6).dsMaterial(in:Capsule()) }
             HStack {
                 Button(role: .cancel) { coordinator.cancel(); dismiss() } label: { Text("Close") }
                     .buttonStyle(.bordered)
@@ -141,6 +152,7 @@ struct ScanView: View {
             if let failedSave { Button("Retry finishing") { Task { await saveState(failedSave) } }.dsProminentControl() }
             if case .failed = coordinator.state {
                 Button("Retry finishing") { coordinator.retryFinish() }.dsProminentControl()
+                    .disabled(!coordinator.canRetryFinish)
             }
             if let diagnostic = coordinator.cameraDiagnostic {
                 Text(diagnostic).font(.callout).padding().dsMaterial(in:RoundedRectangle(cornerRadius:DS.Radius.panel))
@@ -218,7 +230,8 @@ struct ScanView: View {
             radiatorScanner?.pause()
         case .finished(let result):
             do {
-                let name = store.proposedName(for: result.scan.sectionLabels.first ?? .unidentified)
+                let configured = (persistence.customName ?? persistence.organization?.layoutName)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let name = configured.isEmpty ? store.proposedName(for: result.scan.sectionLabels.first ?? .unidentified) : configured
                 var scan = result.scan; scan.id = captureID
                 let plan = FloorPlanBuilder().build(from:scan,name:name)
                 var package = RoomPackage(record: RoomRecord(plan: plan), plan: plan, scan: scan,
@@ -231,9 +244,10 @@ struct ScanView: View {
                 if let evidence = coordinator.reviewEvidence { try await BackgroundWork.run { try CaptureReviewEvidenceStore.write(evidence,in:output) } }
                 let record = package.record; store.reload()
                 try await persistence.registerOrganization(for:.init(kind:.room,itemID:record.id,library:store.isCloud ? "icloud" : "local"),catalogueRoot:workspace?.notesRoot ?? StorageLocation.local().documentsURL)
+                try await settle(House(room:plan),reference:.init(kind:.room,itemID:record.id,library:store.isCloud ? "icloud" : "local"),scans:[scan])
                 failedSave = nil; await persistence.complete()
-                onSaved(.room(record))
-                dismiss()
+                radiatorScanner?.stop();radiatorScanner = nil;coordinator.stop()
+                savedReview = SavedReview(item:.room(record),house:House(room:plan))
             } catch {
                 failedSave = state
                 await persistence.state(.failed)
@@ -242,7 +256,8 @@ struct ScanView: View {
         case .finishedHouse(let result):
             do {
                 let extras = result.rooms.mapValues { HousePackage.RoomExtras(capturedRoomData: $0.capturedRoomData, usdzData: $0.usdzData, usdzMeshData: $0.usdzMeshData) }
-                let name = store.proposedHouseName()
+                let configured = (persistence.customName ?? persistence.organization?.layoutName)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let name = configured.isEmpty ? store.proposedHouseName() : configured
                 var package = try await Task.detached(priority:.userInitiated) {
                     try HousePackage.assemble(structure:result.structure,name:name,capturedStructureData:result.capturedStructureData,usdzData:result.usdzData,roomExtras:extras,observationRecovery:result.observationRecovery)
                 }.value
@@ -259,9 +274,10 @@ struct ScanView: View {
                 if let evidence = coordinator.reviewEvidence { try await BackgroundWork.run { try CaptureReviewEvidenceStore.write(evidence,in:output) } }
                 let record = package.record; store.reload()
                 try await persistence.registerOrganization(for:.init(kind:.house,itemID:record.id,library:store.isCloud ? "icloud" : "local"),catalogueRoot:workspace?.notesRoot ?? StorageLocation.local().documentsURL)
+                try await settle(package.house,reference:.init(kind:.house,itemID:record.id,library:store.isCloud ? "icloud" : "local"),scans:result.structure.rooms)
                 failedSave = nil; await persistence.complete()
-                onSaved(.house(record))
-                dismiss()
+                radiatorScanner?.stop();radiatorScanner = nil;coordinator.stop()
+                savedReview = SavedReview(item:.house(record),house:package.house)
             } catch {
                 failedSave = state
                 await persistence.state(.failed)
@@ -272,6 +288,12 @@ struct ScanView: View {
         default:
             break
         }
+    }
+
+    private func settle(_ house:House,reference:ProjectReference,scans:[ScanInput]) async throws {
+        guard let projectID = voiceProjectID else { return }
+        let root = workspace?.notesRoot ?? StorageLocation.local().documentsURL
+        try await BackgroundWork.run { try ProjectLayoutDraftStore.propose(house:house,reference:reference,root:root,projectID:projectID,scans:scans) }
     }
 }
 

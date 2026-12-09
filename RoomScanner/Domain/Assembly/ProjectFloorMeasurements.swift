@@ -10,9 +10,13 @@ extension ProjectLayoutRevision.Floor {
     var areas:Areas {
         let rooms = architecturalHouse.allRooms
         let polygons = rooms.map { $0.floorPolygon.map($0.transform.apply) }.filter { $0.count >= 3 }
-        let complete = !rooms.isEmpty && rooms.allSatisfy { $0.floorPolygon.count >= 3 && $0.floorOutlineSource != .boundsEstimate && Polygon2D.triangulation($0.floorPolygon).complete }
+        let complete = !rooms.isEmpty && rooms.allSatisfy { $0.floorPolygon.count >= 3 && $0.floorOutlineSource != .boundsEstimate && Polygon2D.triangulation($0.floorPolygon).complete && PlanBoundaryReview.issues($0).isEmpty }
         let total = Polygon2D.unionArea(polygons)
-        let voids = (architecturalFeatures ?? []).filter { $0.kind == .stairOpening && $0.source == .manuallyConfirmed }.map(\.footprint)
+        // Clip convex triangles on both sides. A concave stair void clipped as
+        // one polygon can form disconnected pieces and an invalid bridged ring.
+        let voids = (architecturalFeatures ?? []).filter { $0.kind == .stairOpening && $0.source == .manuallyConfirmed }.flatMap { feature in
+            Polygon2D.triangulate(feature.footprint).map { [feature.footprint[$0.0],feature.footprint[$0.1],feature.footprint[$0.2]] }
+        }
         var intersections:[[Point2D]] = []
         for polygon in polygons {
             for triangle in Polygon2D.triangulate(polygon) {

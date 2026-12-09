@@ -10,6 +10,7 @@ struct RenovationNavigation: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var workspace = RenovationWorkspace()
+    @State private var googleAccount = TechnicalGoogleAIAccount.shared
     @State private var openProjectID: UUID?
     @State private var savedReference: ProjectReference?
     @State private var openingSavedScan = false
@@ -49,6 +50,7 @@ struct RenovationNavigation: View {
             let target = receivedProjectID; receivedProjectID = nil
             await workspace.reloadAndWait(location:store.location)
             initialLoading = false
+            if !BuildDistribution.isAppStore { await googleAccount.restore() }
             if let target,workspace.project(target) != nil { openProjectID = target }
             guide = !onboarded && target == nil
         }
@@ -134,7 +136,13 @@ struct RenovationNavigation: View {
         NavigationStack {
             content()
                 .toolbar { ToolbarItem(placement:.topBarTrailing) {
-                    Button { settings = true } label: { Label("Settings",systemImage:"person.crop.circle") }.labelStyle(.iconOnly)
+                    Button { settings = true } label: {
+                        GoogleProfileAvatarView(url:googleAccount.signedIn ? googleAccount.avatarURL : nil,size:DS.IconSize.medium.rawValue) {
+                            Image(systemName:"person.crop.circle")
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Profile")
                 } }
                 .navigationDestination(for:ProjectReference.self) { reference in
                     if let entry = workspace.destination(reference) { RenovationItemDestination(entry:entry) }
@@ -582,7 +590,7 @@ struct ProjectChatWorkspace: View {
                     ToolbarItem(placement: .topBarLeading) { Button("Projects", systemImage: "chevron.left", action:onClose) }
                     if index == 0,let project = workspace.project(projectID),!project.isUnsorted {
                         ToolbarItem(placement:.topBarTrailing) {
-                            Button("Share entire project",systemImage:"square.and.arrow.up") { sharingProject = project }
+                            Button("Export",systemImage:"square.and.arrow.up") { sharingProject = project }
                         }
                     }
                     if index == 3 {
@@ -649,6 +657,7 @@ struct RenovationItemDestination: View {
     let entry: ProjectLibraryEntry
     @Environment(RenovationWorkspace.self) private var workspace
     @Environment(RoomStore.self) private var libraryStore
+    @Environment(\.locale) private var locale
     @State private var libraryLoaded = false
     @State private var itemStore: RoomStore
     @State private var design: SceneEditDocument?
@@ -663,8 +672,8 @@ struct RenovationItemDestination: View {
             else if let design { StudioProjectView(seed:design,storageRoot:entry.root) }
             else if entry.isDesign { DWalkLoadingView(title:"Opening design…") }
             else if !libraryLoaded { DWalkLoadingView(title:"Opening scan…") }
-            else if entry.reference.kind == .house, let r = itemStore.houseRecords.first(where:{ $0.id == entry.reference.itemID }) { HouseDetailView(record:r).environment(itemStore) }
-            else if entry.reference.kind == .room, let r = itemStore.records.first(where:{ $0.id == entry.reference.itemID }) { RoomDetailView(record:r).environment(itemStore) }
+            else if entry.reference.kind == .house, let r = itemStore.houseRecords.first(where:{ $0.id == entry.reference.itemID }) { HouseDetailView(record:r,displayName:workspace.title(entry,locale:locale)).environment(itemStore) }
+            else if entry.reference.kind == .room, let r = itemStore.records.first(where:{ $0.id == entry.reference.itemID }) { RoomDetailView(record:r,displayName:workspace.title(entry,locale:locale)).environment(itemStore) }
             else if entry.reference.kind == .technicalRoom { TechnicalStoredRoomView(id:entry.reference.itemID,library:TechnicalRoomLibraryStore(root:entry.root.appendingPathComponent("TechnicalRooms"))) }
             else { ContentUnavailableView("Item unavailable",systemImage:"folder.badge.questionmark") }
         }.scanWorkspaceFocus().onDisappear { Task { await workspace.reload(location:libraryStore.location) } }.task {

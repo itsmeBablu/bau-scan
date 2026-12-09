@@ -1,5 +1,34 @@
 # LiDAR device checks — pending
 
+## Proposed Phase 9 — not implemented, awaiting review
+
+See `assembly/PHASE_9_ELEMENT_CHECKS_PROPOSAL.md`. After implementation approval:
+evaluate flag false positives/misses, laser versus tap re-measure error/repeats,
+saved-ID mapping after finalization/interruption, and locked-value precedence.
+Compare 10-minute baseline/enabled frame-time, memory and thermal behavior. Inspect
+mode must wait for device validation of post-room review and bounded live hints;
+then test pin/photo/hold-record gesture ownership. These are future checks, not
+passed tests or permission to implement the proposal before user review.
+
+## Active assembly and v3 quality additions — device validation pending
+
+- Use the exact built revision and preserve original app data. Compare continuous
+  Finish-once capture with the November 23 route; record room count, raw openings,
+  dimensions, photos/audio/radiators and full final-result recovery.
+- Register rooms with two points, collinear points, and well-spread redundant
+  points. Verify weak-evidence warnings, RMS/max residuals, worst available room
+  residual and missing-evidence labels. Residuals are correspondence agreement,
+  not tape-measure accuracy. Keep rejected cases visible, never auto-scale.
+- Test field-entered wall lengths against the report's signed/relative comparison.
+  Confirm room/wall UUID association survives duplicate names, rename and reopen.
+- Verify the architectural mesh experiment defaults OFF; opt-in is captured
+  when the scanner opens and never reruns an active session. Check the policy in
+  `assembly/V3_COMPARISON_AND_ADOPTION.md` before release. Compare 10-minute
+  baseline/experimental sessions for FPS, memory, heat, capture quality and
+  interruptions. Current local code is unvalidated; no performance gain claimed.
+- Reveal-tap thickness, new structural-candidate persistence, Wohnfläche and
+  optional radiator refinement remain design/approval work, not implemented tests.
+
 ## Design system S1–S4 — device validation pending
 
 - After token migration, compare light/dark and increased contrast on iPhone/iPad

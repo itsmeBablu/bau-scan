@@ -10,6 +10,7 @@ struct ScanOrganization: Codable, Equatable {
     var kind: ProjectReference.Kind
     /// User mapping of detected story indices to building levels; geometry stays untouched.
     var storyLevels: [Int: Int]? = nil
+    var layoutName: String? = nil
 
     static let offeredLevels = Array(-3...20)
 
@@ -17,7 +18,7 @@ struct ScanOrganization: Codable, Equatable {
         guard level.map({ (-100...1000).contains($0) }) ?? true,
               !(level != nil && otherLevelName != nil),
               number.map({ (1...9999).contains($0) }) ?? true,
-              [otherLevelName, buildingName, zoneName].allSatisfy({ text in
+              [otherLevelName, buildingName, zoneName, layoutName].allSatisfy({ text in
                   guard let text else { return true }
                   return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text.count <= 120 &&
                       !text.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })

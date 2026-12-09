@@ -7,6 +7,7 @@ struct StairLinkEditor:View {
     @State private var upper:UUID?
     @State private var lowerLanding:UUID?
     @State private var upperLanding:UUID?
+    @State private var flight:UUID?
     @State private var error:String?
     var body:some View {
         Form {
@@ -21,6 +22,12 @@ struct StairLinkEditor:View {
                 landingPicker("Landing",floorID:upper,selection:$upperLanding)
             }
             Section {
+                Picker("Observed flight",selection:$flight) {
+                    Text("No flight geometry").tag(Optional<UUID>.none)
+                    ForEach(floors.flatMap { $0.architecturalFeatures ?? [] }.filter { $0.kind == .stairFlight && ObservedStairSurface.vertices($0) != nil }) { feature in
+                        Text(String(feature.id.uuidString.prefix(8))).tag(Optional(feature.id))
+                    }
+                }
                 Text("Mark the observed landings in Review beams and stairs first. Linking floors does not infer a floor elevation or count the stairwell void as floor area.").font(.caption)
                 Button("Link landings") { add() }.disabled(lowerLanding == nil || upperLanding == nil)
                 if let error { Text(error) }
@@ -39,11 +46,11 @@ struct StairLinkEditor:View {
     }
     private func add() {
         guard let lower,let upper,let lowerLanding,let upperLanding else { return }
-        let link = ProjectStairLink(id:UUID(),lowerFloorID:lower,upperFloorID:upper,lowerLandingID:lowerLanding,upperLandingID:upperLanding)
+        let link = ProjectStairLink(id:UUID(),lowerFloorID:lower,upperFloorID:upper,lowerLandingID:lowerLanding,upperLandingID:upperLanding,flightID:flight)
         do {
             try link.validate(floors:floors)
             guard !links.contains(where:{ $0.lowerLandingID == lowerLanding && $0.upperLandingID == upperLanding }) else { return }
             links.append(link);error = nil
-        } catch { self.error = "Choose distinct ordered floors and their observed landings." }
+        } catch { self.error = AppLanguage.text("Check floor order, landing positions and flight endpoint heights before linking.") }
     }
 }
