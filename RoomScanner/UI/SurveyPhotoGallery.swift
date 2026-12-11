@@ -9,10 +9,16 @@ struct SurveyPhotoGallery: View {
 
     @State private var selected: UUID?
     @State private var chromeVisible = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var savingPhoto = false
     @State private var saveURL: URL?
     @State private var error: String?
     @Environment(\.dismiss) private var dismiss
+
+    init(photos:[SurveyPhotoImage],initial:UUID,flyTo:((SurveyPhotoImage)->Void)? = nil) {
+        self.photos = photos;self.initial = initial;self.flyTo = flyTo
+        _selected = State(initialValue:photos.contains(where:{$0.id == initial}) ? initial : photos.first?.id)
+    }
 
     private var currentIndex: Int {
         photos.firstIndex { $0.id == (selected ?? initial) } ?? 0
@@ -35,28 +41,34 @@ struct SurveyPhotoGallery: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                (chromeVisible ? DS.ColorToken.surface.color : DS.ColorToken.onBrand.color)
+                Color.black.ignoresSafeArea()
+                #if os(iOS)
+                NativePhotoPager(photos:photos,selected:$selected,reduceMotion:reduceMotion,
+                    onSingleTap:{ withAnimation(.easeInOut(duration:DS.Motion.transition)) { chromeVisible.toggle() } },
+                    onSwipeDown:{ dismiss() })
                     .ignoresSafeArea()
+                #else
                 TabView(selection: $selected) {
-                    ForEach(photos) { photo in
-                        SurveyPhotoCanvas(
+                    ForEach(Array(photos.enumerated()),id:\.element.id) { index,photo in
+                        Group {
+                        if abs(index-currentIndex) <= 1 { SurveyPhotoCanvas(
                             data: photo.jpegData,
                             cameraPose: photo.photo.pose,
+                            active:photo.id == (selected ?? initial),
+                            onSwipeDown:{ dismiss() },
                             onSingleTap: {
                                 withAnimation(.easeInOut(duration: DS.Motion.transition)) {
                                     chromeVisible.toggle()
                                 }
                             }
-                        )
-                        .tag(Optional(photo.id))
+                        ) } else { Color.clear }
+                        }.tag(Optional(photo.id))
                     }
                 }
-                #if os(iOS)
-                .tabViewStyle(.page(indexDisplayMode: .never))
+                .ignoresSafeArea()
                 #endif
-                .ignoresSafeArea(edges: chromeVisible ? [] : .all)
             }
-            .safeAreaInset(edge: .bottom) {
+            .overlay(alignment: .bottom) {
                 if chromeVisible {
                     bottomChrome
                         .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -103,7 +115,8 @@ struct SurveyPhotoGallery: View {
             }
             #endif
         }
-        .onAppear { selected = initial }
+        .environment(\.colorScheme,.dark)
+
         .onDisappear { cleanupSavedTemp() }
         .fileExporter(isPresented: $savingPhoto, items: saveURL.map { [$0] } ?? [], contentTypes: [.jpeg]) { result in
             if case .failure(let failure) = result {
@@ -133,7 +146,7 @@ struct SurveyPhotoGallery: View {
                             ForEach(photos) { photo in
                                 let active = photo.id == (selected ?? initial)
                                 Button {
-                                    selected = photo.id
+                                    withAnimation(reduceMotion ? nil : .easeInOut(duration:0.25)) { selected = photo.id }
                                 } label: {
                                     SurveyPhotoThumbnailView(data: photo.jpegData)
                                         .frame(width: active ? 48 : 34, height: 48)
@@ -145,6 +158,9 @@ struct SurveyPhotoGallery: View {
                                         )
                                 }
                                 .buttonStyle(.plain)
+                                .frame(minWidth:44,minHeight:52)
+                                .accessibilityLabel(photo.title)
+                                .accessibilityAddTraits(active ? .isSelected : [])
                                 .id(photo.id)
                             }
                         }
@@ -214,6 +230,9 @@ private struct SurveyPhotoTransfer: Transferable {
 struct SurveyPhotoCanvas: View {
     let data: Data
     var cameraPose: [Double]? = nil
+    var active = true
+    var onZoomChanged:((Bool)->Void)? = nil
+    var onSwipeDown:(()->Void)? = nil
     var onSingleTap: (() -> Void)? = nil
 
     @State private var image: CGImage?
@@ -231,6 +250,9 @@ struct SurveyPhotoCanvas: View {
         GeometryReader { geometry in
             ZStack {
                 if let image {
+                    #if os(iOS)
+                    PhotoZoomScrollView(image:image,active:active,onSingleTap:onSingleTap,onZoomChanged:onZoomChanged,onSwipeDown:onSwipeDown)
+                    #else
                     let liveScale = effectiveScale
                     let liveOffset = clampedOffset(
                         CGSize(width: offset.width + dragDelta.width, height: offset.height + dragDelta.height),
@@ -291,6 +313,7 @@ struct SurveyPhotoCanvas: View {
                                     }
                                 }
                         )
+                    #endif
                 } else if failed {
                     ContentUnavailableView("Photo unavailable", systemImage: "photo.badge.exclamationmark")
                 } else {
@@ -344,5 +367,16 @@ struct SurveyPhotoCanvas: View {
             width: min(maxX, max(-maxX, raw.width)),
             height: min(maxY, max(-maxY, raw.height))
         )
+    }
+}
+
+// Full library browsing is immersive on iPhone/iPad; desktop keeps a window sheet.
+extension View {
+    @ViewBuilder func photoGalleryPresentation<Item:Identifiable,Content:View>(item:Binding<Item?>,@ViewBuilder content:@escaping(Item)->Content) -> some View {
+        #if os(iOS)
+        fullScreenCover(item:item,content:content)
+        #else
+        sheet(item:item,content:content)
+        #endif
     }
 }

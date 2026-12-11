@@ -76,6 +76,24 @@ enum ProjectLayoutStore {
             return Journal(current:adjusted,history:[original])
         }
     }
+    /// Saved-capture Adjust Plan must retain thickness/locks and all journal
+    /// metadata, not replace an accepted floor with a geometry-only record.
+    @discardableResult
+    static func applyHouseAdjustment(original:House,adjusted:House,expectedRevision:Int?,root:URL) throws -> Journal {
+        guard original.id == adjusted.id else { throw Failure.invalid }
+        if let old = try read(root:root,projectID:original.id) {
+            guard old.current.revision == expectedRevision,old.current.floors.count == 1,
+                  old.current.floors[0].house == original else { throw Failure.stale }
+            var next = old.current;next.revision += 1;next.floors[0].house = adjusted
+            return try apply(next,expectedRevision:expectedRevision,root:root)
+        }
+        guard expectedRevision == nil else { throw Failure.stale }
+        let floor = ProjectLayoutRevision.Floor(id:original.id,name:original.name,order:0,elevation:nil,house:original,sources:[])
+        let before = ProjectLayoutRevision(projectID:original.id,revision:1,floors:[floor],unresolved:[])
+        var after = before;after.revision = 2;after.floors[0].house = adjusted
+        return try begin(original:before,adjusted:after,root:root)
+    }
+
     @discardableResult
     static func undo(root:URL,projectID:UUID,expectedRevision:Int) throws -> Journal {
         try edit(root:root,projectID:projectID) { old in

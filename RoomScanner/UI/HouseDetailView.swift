@@ -9,6 +9,7 @@ struct HouseDetailView: View {
     let record: HouseRecord
     var displayName: String? = nil
     @State private var house: House?
+    @State private var acceptedLayout:ProjectLayoutRevision.Floor?
     @State private var loadError: String?
     @State private var actionError: String?
     @State private var tab: Tab = .plan
@@ -35,8 +36,13 @@ struct HouseDetailView: View {
 
     private var currentRecord: HouseRecord { store.houseRecords.first { $0.id == record.id } ?? record }
     private var effectiveTitle: String { renamedTitle ?? displayName ?? currentRecord.name }
+    private func renderedHouse(_ house:House) -> House {
+        guard var floor = acceptedLayout,floor.house.id == house.id else { return house }
+        floor.house = house
+        return floor.architecturalHouse
+    }
     private func namedExportSubject(for house: House) -> ExportSubject {
-        var namedHouse = house
+        var namedHouse = renderedHouse(house)
         namedHouse.name = effectiveTitle
         var subject = ExportSubject(record: currentRecord, house: namedHouse, packageURL: store.packageURL(for: currentRecord))
         subject.name = effectiveTitle
@@ -46,7 +52,7 @@ struct HouseDetailView: View {
     var body: some View {
         Group {
             if let house {
-                content(house)
+                content(renderedHouse(house))
             } else if let loadError {
                 ContentUnavailableView(loadError, systemImage: "exclamationmark.triangle")
             } else {
@@ -87,7 +93,7 @@ struct HouseDetailView: View {
         .studioPresentation(isPresented: $showingStudio) {
             if let house {
                 let seed: SceneEditDocument = {
-                    var value = SceneEditDocument.seed(house: house,source: .house,id: currentRecord.id,scans: (try? HousePackage.readStructure(from: store.packageURL(for: currentRecord)))?.rooms ?? [])
+                    var value = SceneEditDocument.seed(house: renderedHouse(house),source: .house,id: currentRecord.id,scans: (try? HousePackage.readStructure(from: store.packageURL(for: currentRecord)))?.rooms ?? [])
                     value.includeRadiators(radiators); return value
                 }()
                 NavigationStack { StudioProjectView(seed: seed,storageRoot: store.location.documentsURL) }
@@ -153,15 +159,15 @@ struct HouseDetailView: View {
             case .plan:
                 let aligned = RoomFeatureAlignment.rotatedPreview(shown(house), radians: planAlignRadians)
                 #if os(macOS)
-                Plan2DView(house: aligned, evidenceHouse: house, packageURL: store.packageURL(for: currentRecord), layoutRotationRadians: planAlignRadians, northKey: house.id.uuidString)
+                Plan2DView(house: aligned, evidenceHouse: self.house ?? house, packageURL: store.packageURL(for: currentRecord), layoutRotationRadians: planAlignRadians, northKey: house.id.uuidString)
                     .onDrag { DragExportProvider.provider(subject: namedExportSubject(for: shown(house)), format: .pdf) }
                     .help("mac.dragHint")
                 #else
-                Plan2DView(house: aligned, evidenceHouse: house, packageURL: store.packageURL(for: currentRecord), layoutRotationRadians: planAlignRadians, northKey: house.id.uuidString)
+                Plan2DView(house: aligned, evidenceHouse: self.house ?? house, packageURL: store.packageURL(for: currentRecord), layoutRotationRadians: planAlignRadians, northKey: house.id.uuidString)
                 #endif
             case .viewer:
                 VStack(spacing: 0) {
-                    ViewerView(house: shown(house), evidenceHouse: house, state: viewerState, radiators: radiators,photoPackageURL:store.packageURL(for:currentRecord))
+                    ViewerView(house: shown(house), evidenceHouse: self.house ?? house, state: viewerState, radiators: radiators,photoPackageURL:store.packageURL(for:currentRecord))
                     ViewerControls(state: viewerState, usdzURL: HousePackage.usdzURL(in: store.packageURL(for: currentRecord)),onVoiceNote: { showingVoiceNotes = true })
                 }
             case .measures: HouseMeasuresView(house: shown(house),onRename: { room in
@@ -218,6 +224,7 @@ struct HouseDetailView: View {
                let structure = try? HousePackage.readStructure(from: store.packageURL(for: currentRecord)) {
                 h.recoverStoryElevations(from: structure.rooms)
             }
+            acceptedLayout = try ProjectLayoutStore.read(root:store.packageURL(for:currentRecord),projectID:h.id)?.current.floors.first
             house = h
             planAlignRadians = UserDefaults.standard.double(forKey: "plan.align." + h.id.uuidString)
             observedRecovery = try HouseCaptureObservationStore.read(in:store.packageURL(for:currentRecord))

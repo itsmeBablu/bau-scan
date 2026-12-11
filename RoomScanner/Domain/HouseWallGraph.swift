@@ -34,7 +34,7 @@ struct HouseWallGraph {
 
     func hostThickness(roomID: UUID, openingID: UUID) -> Double {
         let host = openingHosts.first { $0.roomID == roomID && $0.openingID == openingID }
-        return walls.first { host?.wallIDs.contains($0.id) == true }?.thickness ?? 0.115
+        return walls.first { host?.wallIDs.contains($0.id) == true }?.thickness ?? FloorPlan.defaultWallThickness
     }
 
     func panelOwner(roomID: UUID, opening: Opening, house: House) -> Bool {

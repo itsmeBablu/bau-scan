@@ -223,3 +223,25 @@ final class HousePackageTests: XCTestCase {
         XCTAssertEqual(ExportService.folderName(for: subject), "Salon")
     }
 }
+
+extension HousePackageTests {
+    func testSavedHouseAdjustmentRetainsThicknessEvidenceAndRejectsStalePreview() throws {
+        let package = housePackage(),url = location.housePackageURL(for:package.house.id)
+        try package.write(to:url)
+        let sourceBytes = try Data(contentsOf:url.appendingPathComponent(FileLayout.HousePackageFile.house))
+        let room = try XCTUnwrap(package.house.allRooms.first),wall = try XCTUnwrap(room.walls.first)
+        let measurement = SharedWallMeasurement(roomIDs:[room.id],wallIDs:[wall.id],thickness:0.24,source:.manuallyVerified,locked:true)
+        let floor = ProjectLayoutRevision.Floor(id:package.house.id,name:"Accepted",order:0,elevation:0,house:package.house,sources:[],wallMeasurements:[measurement])
+        let revision = ProjectLayoutRevision(projectID:package.house.id,revision:1,floors:[floor],unresolved:["Keep this finding"])
+        try ProjectLayoutStore.apply(revision,expectedRevision:nil,root:url)
+        var adjusted = package.house;adjusted.name = "Adjusted display"
+        let written = try ProjectLayoutStore.applyHouseAdjustment(original:package.house,adjusted:adjusted,expectedRevision:1,root:url)
+        XCTAssertEqual(written.current.floors[0].wallMeasurements,[measurement])
+        XCTAssertEqual(written.current.unresolved,revision.unresolved)
+        XCTAssertEqual(written.current.floors[0].architecturalHouse.allRooms.first(where:{$0.id == room.id})?.walls.first(where:{$0.id == wall.id})?.thickness,0.24)
+        XCTAssertEqual(try Data(contentsOf:url.appendingPathComponent(FileLayout.HousePackageFile.house)),sourceBytes)
+        XCTAssertThrowsError(try ProjectLayoutStore.applyHouseAdjustment(original:package.house,adjusted:adjusted,expectedRevision:1,root:url))
+        try ProjectLayoutStore.undo(root:url,projectID:package.house.id,expectedRevision:2)
+        XCTAssertEqual(try ProjectLayoutStore.read(root:url,projectID:package.house.id)?.current.floors[0],floor)
+    }
+}

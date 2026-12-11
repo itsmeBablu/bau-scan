@@ -15,7 +15,7 @@ struct AdjustPlanView:View {
         guard let storyIndex else { return house }
         return House(id:house.id,name:house.name,stories:house.stories.filter { $0.index == storyIndex })
     }
-    private var proposal:PlanAdjustmentEngine.Proposal { PlanAdjustmentEngine.propose(displayedHouse) }
+    private var proposal:PlanAdjustmentEngine.Proposal { PlanAdjustmentEngine.propose(displayedHouse,lockedWalls:journal?.current.floors.first.map(LayoutMeasurementResolution.lockedWalls) ?? []) }
     private var adjustedDisplay:House { splitRooms ? AdjustedRoomBoundaries.splitSupportedRooms(proposal.adjusted) : proposal.adjusted }
     private var acceptedHouse:House { ProjectFloorAssembly.replacingDisplayedStories(in:house,with:adjustedDisplay) }
     var body:some View {
@@ -63,14 +63,8 @@ struct AdjustPlanView:View {
     }
     private func apply() {
         do {
-            let old = try ProjectLayoutStore.read(root:packageURL,projectID:house.id)
-            let floor = ProjectLayoutRevision.Floor(id:house.id,name:house.name,order:0,elevation:nil,house:acceptedHouse,sources:[])
-            let revision = ProjectLayoutRevision(projectID:house.id,revision:(old?.current.revision ?? 0)+1,floors:[floor],unresolved:[])
-            if old == nil {
-                var original = revision;original.revision = 1;original.floors[0].house = house
-                var next = revision;next.revision = 2
-                try ProjectLayoutStore.begin(original:original,adjusted:next,root:packageURL)
-            } else { try ProjectLayoutStore.apply(revision,expectedRevision:old?.current.revision,root:packageURL) }
+            try ProjectLayoutStore.applyHouseAdjustment(original:house,adjusted:acceptedHouse,
+                expectedRevision:journal?.current.revision,root:packageURL)
             onApplied();dismiss()
         } catch { self.error = error.localizedDescription }
     }

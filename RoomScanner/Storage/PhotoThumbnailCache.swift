@@ -7,7 +7,13 @@ import CryptoKit
 actor PhotoThumbnailCache {
     static let shared = PhotoThumbnailCache()
     private let cache = NSCache<NSString, CGImage>()
-    init() { cache.countLimit = 48; cache.totalCostLimit = 12 * 1_048_576 }
+    private let viewerCache = NSCache<NSString, CGImage>()
+    init() {
+        cache.countLimit = 48;cache.totalCostLimit = 12 * 1_048_576
+        // A full-size page must not evict the entire filmstrip thumbnail cache.
+        viewerCache.countLimit = 3;viewerCache.totalCostLimit = 32 * 1_048_576
+    }
+    private func targetCache(_ size:Int) -> NSCache<NSString,CGImage> { size > 800 ? viewerCache : cache }
 
     func image(_ asset: ProjectPhotoAsset, maximumPixelSize: Int = 400) throws -> CGImage {
         try Task.checkCancellation()
@@ -16,7 +22,7 @@ actor PhotoThumbnailCache {
         guard revision.bytes <= 4*1_048_576 else { throw CocoaError(.fileReadTooLarge) }
         let key = "file|\(revision.path)|\(String(describing:revision.modified))|\(revision.bytes)|\(revision.fileID)|\(maximumPixelSize)|\(PhotoImageProcessor.sensorOrientation(cameraPose:asset.photo.pose).rawValue)" as NSString
         try validateSize(maximumPixelSize)
-        if let image = cache.object(forKey: key) { return image }
+        if let image = targetCache(maximumPixelSize).object(forKey:key) { return image }
         return try decode(asset.image().jpegData, maximumPixelSize: maximumPixelSize, key: key,cameraPose:asset.photo.pose)
     }
 
@@ -26,7 +32,7 @@ actor PhotoThumbnailCache {
         guard !data.isEmpty, data.count <= 20 * 1_048_576 else { throw CocoaError(.fileReadTooLarge) }
         let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         let key = "bytes|\(digest)|\(maximumPixelSize)|\(PhotoImageProcessor.sensorOrientation(cameraPose:cameraPose).rawValue)" as NSString
-        if let image = cache.object(forKey: key) { return image }
+        if let image = targetCache(maximumPixelSize).object(forKey:key) { return image }
         return try decode(data, maximumPixelSize: maximumPixelSize, key: key,cameraPose:cameraPose)
     }
 
@@ -37,7 +43,7 @@ actor PhotoThumbnailCache {
         try Task.checkCancellation()
         let image = try PhotoImageProcessor.thumbnail(data,maximumPixelSize:maximumPixelSize,cameraPose:cameraPose)
         try Task.checkCancellation()
-        cache.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
+        targetCache(maximumPixelSize).setObject(image,forKey:key,cost:image.bytesPerRow*image.height)
         return image
     }
 }
