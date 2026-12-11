@@ -6,6 +6,22 @@ This checkpoint includes the user's latest UI, naming, photo and export changes
 as found in the worktree. Preserve them; do not revert them to earlier screenshots.
 No merge/reset/clean is needed to continue. The full assembly goal is UNFINISHED.
 
+## Expanded active goal — 11 December 2026
+
+Read `GOAL_AMENDMENT_2026-12-11.md` and the verbatim
+`PRODUCT_BACKLOG_SOURCE_2026-12-11.txt` in this directory before continuing.
+The user added the prioritized professional-product backlog to this same running
+assembly goal: portable shared engines for future SmartBAU Arch reuse, typed
+commands, P0 cleanup/merge/thickness/junctions/structure/storage, P1 attic/manual
+constraints/exports/non-LiDAR drawing, P2 DWG options and optional local AI.
+Original scope and physical gates remain; no installation or push now. Local
+verified-step commits are adopted. Do not replace native scanners or force
+room-by-room interruptions. See ../../PROGRESS.md, ../../DECISIONS.md,
+../../BLOCKERS.md, ../CURRENT_STATE.md, ../GAP_ANALYSIS.md,
+../ENGINE_ARCHITECTURE.md and ../DEVICE_TESTS.md for initial inventory/next work.
+Logging a blocker does not mark the full goal complete.
+
+
 ## Get the checkpoint safely
 
 In an existing checkout, inspect `git status --short` first. Preserve any local

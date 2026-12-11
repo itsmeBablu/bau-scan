@@ -1,0 +1,101 @@
+/goal
+Take the Bau-Scan / dWalkScan app (https://github.com/itsmeBablu/bau-scan, iPhone / iPad / Mac) from its current state to a reliable professional scanning product by completing the prioritized backlog below. Shared, non-scanner logic (floor-plan model, cleanup, wall solver, manual drawing, exports) must live in reusable engine packages that SmartBAU Arch (https://github.com/itsmeBablu/try-bau) can also use later. Do not disturb the existing house scanner or the separate technical-room scan engine; extend them through clean module boundaries.
+ 
+WORKING MODE: AUTONOMOUS. DO NOT STOP UNTIL THE DEFINITION OF DONE IS MET.
+- Do not ask me questions or wait for approval. Decide yourself, record each decision in DECISIONS.md (decision, reason, alternative), and continue.
+- If blocked (no Xcode, no device, missing sample data), use a workaround or synthetic test data, log it in BLOCKERS.md, and go to the next task.
+- Loop: plan → implement → build/test → fix → commit. Commit after each working step. Keep PROGRESS.md current (done+verified / done+unverified / remaining).
+- Never claim something works unless built or tested. Anything that needs a LiDAR device, camera or Xcode and cannot be run here is marked "written, not run" and gets a manual device test script in docs/DEVICE_TESTS.md.
+- Do not assume framework capabilities. Verify what ARKit, RoomPlan, Metal, SceneKit/RealityKit actually provide in the OS versions the app targets (for example, whether RoomPlan reports stairs or merges multiple rooms, which mesh classifications exist) and design around the verified facts. Do not label any output as DIN-compliant or as a certified measurement.
+ 
+STEP 0: INSPECT (before any code)
+Read the repo. Write docs/CURRENT_STATE.md with verified facts only: modules, scan pipeline, data model, save format, export code, UI structure, tests, known weaknesses. Then docs/GAP_ANALYSIS.md mapping each backlog item below to: exists / partial / missing, with the files involved. If something is inaccessible, state an assumption and continue.
+ 
+ARCHITECTURE RULES
+- Pure-Swift engine packages (no Apple-only imports), tested with swift test: FloorPlanModel (single authoritative model with stable UUIDs, versioned schema), PlanCleanup, WallSolver, RoomMerge, GeometryKit, Exporters (PDF, DXF, IFC, later DWG; IFC stays a separate module), PersistenceKit, ManualDrawing, and later AITools.
+- Apple-framework layers (ARKit/RoomPlan capture, rendering, SwiftUI) only adapt device data into the engine model.
+- All edits go through a typed, validated, undoable command layer so manual correction, cleanup and the future AI assistant share the same operations.
+- Build a regression corpus: synthetic and, where available, recorded scan fixtures (L-shaped rooms, thick/thin walls, sloped attic, stairs, multi-room floor, noisy scans) with expected results and tolerances.
+ 
+BACKLOG (implement in this order)
+ 
+P0-1 Individual room scanning and accurate merging [Critical]
+- Each room is captured as its own scan unit with its own coordinate frame, name, level and metadata.
+- Merge rooms into one floor plan: alignment using shared walls and openings (doors/windows) plus any tracking/anchor data; compute the transform, residual error and a confidence score per room pair.
+- Handle drift: loop-closure/adjustment where rooms form a cycle; flag low-confidence joins for manual fix instead of silently guessing.
+- Keep original per-room data untouched; the merged plan is a derived result that can be recomputed and manually adjusted (move/rotate a room, re-snap to neighbor).
+- Acceptance: tests on fixtures with known ground truth; report merge error in cm; show merge-quality indicators in the UI.
+ 
+P0-2 Automatic floor plan cleanup [Critical]
+- Pipeline: noise removal → straight-line fitting → orthogonal/angle snapping (configurable tolerance; keep genuinely non-orthogonal walls) → collinear merge → gap closing → remove tiny segments/artifacts → clean room polygons → recompute areas.
+- Every automatic change is a recorded, undoable command with a before/after preview and a "cleanup strength" setting; the raw scan is always preserved and restorable.
+- Acceptance: golden-file tests; idempotent (running cleanup twice changes nothing); no change larger than the stated tolerance without user confirmation.
+ 
+P0-3 Wall thickness calculation and correction [Critical]
+- Estimate thickness from scan evidence: paired wall surfaces from adjacent rooms, door/window reveals, and wall ends; combine with per-wall-type presets (exterior, interior load-bearing, partition) that the user can edit (center-line vs. inner-face vs. outer-face reference mode must be explicit).
+- Store both the measured value and the final value, plus a source flag (measured / preset / user), and a confidence value.
+- Correct the plan geometry after thickness is known: walls are derived from center-lines + thickness so rooms' net areas stay consistent; show gross vs. net area.
+- Acceptance: tests for each evidence source, conflict resolution and the user override; thickness changes propagate to joins, openings and areas.
+ 
+P0-4 Correct wall connections and corners [Critical]
+- Build a proper wall graph: nodes, T-junctions, L-corners, X-crossings, free ends; mitre/butt/extend rules; handle different thicknesses meeting at a node; correct opening placement near corners.
+- Detect and repair gaps, overlaps, dangling ends and duplicated walls; validation rules produce a list of issues with one-tap fixes.
+- Acceptance: property-based tests on random wall layouts (no gaps, no overlaps, closed room polygons detected correctly); visual regression fixtures for every junction type.
+ 
+P0-5 Beam and staircase recognition [Critical]
+- First verify what the available APIs report (for example, RoomPlan object categories, mesh classification). Where the API does not give stairs or beams, implement geometric detection on the mesh/point data: stairs by repeated step height/depth patterns and a run direction; beams by elongated elevated structures below the ceiling plane.
+- Output typed model elements (Stair with run, step count, rise, going, width, direction; Beam with axis, section estimate, elevation) with a confidence score, shown as suggestions the user accepts, edits or rejects.
+- Acceptance: tests on synthetic meshes; precision/recall numbers on the fixture set; manual-create fallback tools for both elements.
+ 
+P0-6 Reliable project saving and export [Critical]
+- Document format with schema version, migrations, and per-room/scan-data separation; atomic writes (write temp + replace), checksums, automatic backups, autosave and crash recovery, and safe handling of large scans (streaming, no giant single-file loads).
+- Never lose data: failed saves keep the last good copy and tell the user.
+- iCloud/Files/share-sheet friendly; project package that can be zipped and reopened on iPhone, iPad and Mac.
+- Acceptance: round-trip tests (save → load → equal), migration tests from every previous schema version found in the repo, corruption/interruption tests, large-project performance test.
+ 
+P1-1 Sloped ceilings and attic scanning [Very high]
+- Detect inclined planes (robust plane fitting such as RANSAC), compute slope angle, eaves/knee-wall height, ridge line, and kniestock; model ceilings as planar polygons with per-plane height data.
+- Produce room area at floor level plus usable-area summaries by head-height zones (for example, the area where headroom is at least a configurable threshold; thresholds are user settings, not hard-coded legal claims).
+- Section views showing the roof slope; show slopes and heights in 2D and 3D.
+- Acceptance: tests on synthetic gable/shed/dormer attics with known geometry.
+ 
+P1-2 Manual dimension correction [Very high]
+- Tap a dimension, type a value, choose what moves (this wall, adjacent walls, or whole room) and the constraint behavior (keep angles, keep other dimensions where possible).
+- Constraint solver with clear failure messages when a requested value is impossible; undo/redo; measured vs. corrected values shown; correction log per project.
+- Acceptance: solver tests, conflicting-constraint tests, undo/redo round trips.
+ 
+P1-3 Professional PDF, DXF and IFC exports [Very high]
+- PDF: vector drawing at selectable scales (for example 1:50, 1:100), paper sizes, north arrow, scale bar, title block with project data, room labels with areas, dimension chains, legend, per level.
+- DXF: layers (walls, openings, rooms, dimensions, text, furniture, stairs/beams), correct units, wall polylines/hatches, blocks for doors/windows, readable in common CAD software.
+- IFC (separate module): valid IFC4 with project/site/building/storey hierarchy, IfcWall (with thickness), IfcSpace (with area), IfcDoor, IfcWindow, IfcStair, IfcBeam, IfcSlab/roof where available, correct units and placement; keep it independent of the technical-room Revit/IFC export.
+- Verify outputs automatically: parse IFC and DXF with independent open-source tools in CI where available (for example IfcOpenShell or ezdxf run as test helpers), and compare element counts, dimensions and areas against the source model. Document anything you could not validate.
+ 
+P1-4 Non-LiDAR manual drawing mode [High]
+- Full drawing workflow for devices without LiDAR (and for plans made from scratch or from measurements): draw walls with typed lengths, angle/orthogonal snapping, add rooms, doors, windows; optional camera-assisted point measurement only if verified feasible on non-LiDAR devices, otherwise manual tape-measure entry.
+- Same model, same cleanup, same exports, same command layer as scanned projects; scanned and manual rooms can coexist in one project.
+- Capability detection chooses the mode at runtime; UI explains the available mode in plain language.
+- Acceptance: a complete project can be created, edited, saved, reopened and exported with no scan data.
+ 
+P2-1 DWG export [High]
+- DWG is a proprietary format. Do not claim native support you cannot verify. Evaluate options (licensed SDK such as the Open Design Alliance libraries, a conversion service, or DXF-to-DWG through a licensed tool), compare licensing, cost, platform support and App Store constraints in docs/DWG_OPTIONS.md, choose one in DECISIONS.md, and implement behind an Exporter protocol so it can be swapped. If licensing blocks a bundled implementation, ship DXF as the supported CAD route and implement the DWG hook as a clearly marked integration point.
+ 
+P2-2 Local AI assistant [Additional value]
+- On-device, provider-replaceable assistant that works only through the validated command layer and targeted queries (project summary, wall/room/opening queries), never the full project or source code in the prompt.
+- Representative intents: "Set the wall thickness to 24 cm", "Merge these two rooms", "Fix the corners in the living room", "Export a 1:100 PDF". Consequential changes show a proposal with a diff and need user approval; everything is undoable.
+- Verify which on-device model APIs exist on the target OS versions before using them; keep the model behind a protocol; the app must work fully without it.
+ 
+UI RULES THROUGHOUT
+Keep the Apple Music-style native look of dWalkScan across iPhone, iPad and Mac; context-sensitive toolbars (a selected wall shows wall tools, a stair shows stair tools); floating tool buttons on iPad Studio; keyboard shortcuts and menus on Mac; clear issue lists for cleanup/merge/validation results.
+ 
+DEFINITION OF DONE (continue until all are true, or the remaining items are explicitly logged as blocked)
+1. CURRENT_STATE.md, GAP_ANALYSIS.md, ARCHITECTURE docs, DECISIONS.md, BLOCKERS.md, PROGRESS.md, DEVICE_TESTS.md exist and are accurate.
+2. P0-1 to P0-6 are implemented with passing automated tests; device-only parts are written and listed in DEVICE_TESTS.md.
+3. P1-1 to P1-4 are implemented with tests; exports pass the independent validation checks or the gaps are documented.
+4. P2-1 and P2-2 are implemented to the extent licensing/platform verification allows, with the reasons documented.
+5. Existing house scanner and technical-room engine still build and pass their original tests.
+6. README has exact Xcode build/run/test steps and a table of verified vs. unverified features.
+7. All work is committed.
+ 
+Final report: what works and is verified, what is unverified or blocked, accuracy numbers from the fixtures, known limitations, and the next 10 tasks.
+ 
+Begin with Step 0 now and do not stop until finished.
