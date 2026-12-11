@@ -42,3 +42,28 @@ separate from the outstanding review/commit of the accumulated code changes.
 Reason: newest direct user instruction defers installation and pushing.
 Alternative rejected: treat the supplied general delivery loop as immediate
 authorization to publish or install the entire dirty worktree.
+
+
+## 2026-12-11 — later iPhone installation request
+
+The user's subsequent explicit installation request supersedes the earlier hold.
+Build/sign/install only the current app in place, preserving app data and v1.
+No push is authorized. Signed build 3193 succeeded; CoreDevice timed out and the
+phone then became unavailable, so installation is not confirmed.
+
+
+## 2026-12-11 — first shared engine is the production geometry implementation
+
+Decision: move unchanged polygon/point/segment/bounds/rigid-transform algorithms
+into the local dependency-free GeometryKit SwiftPM product. Both app targets use
+its types; retain app compatibility aliases and Apple matrix helpers separately.
+Reason: establishes actual reuse without a duplicate authoritative implementation
+or changes to existing Codable field names, units or scanner lifecycle.
+Alternative rejected: merely copy an unused library or move Apple imports into
+an allegedly portable package. The app compatibility import re-exports operators;
+its initial alias-only compile failure is retained, and full app checks validate
+the boundary. Older-toolchain/Linux validation remains open.
+
+Later installation result: retry succeeded; installed-app inventory confirms
+build 3193 and preserved v1. Launch was refused by the locked phone, not verified
+as an app crash. No physical acceptance is claimed and no push was performed.

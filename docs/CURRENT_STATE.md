@@ -8,13 +8,18 @@ Read assembly/GOAL_AMENDMENT_2026-12-11.md and the dated Mac continuation.
 
 project.yml defines iOS 18/macOS 15 minimums and Swift language mode 5.9, with
 GoogleSignIn and macOS Sparkle dependencies. RoomScanner/ and RoomScannerTests/
-feed the app/XCTest targets. No Package.swift was found in the repository file
-inventory for independently reusable engine packages. Portable extraction is
-remaining work, not an already completed architecture.
+feed the app/XCTest targets. Packages/GeometryKit/Package.swift now defines the
+first local reusable product and is linked into both app targets. Its 22
+standalone geometry/public-API/legacy-wire tests passed on Mac. Full Mac integration regression passed 932 tests (2 skipped, zero failures);
+iPhone signed build 3194 passed and installed in place. The final iOS suite
+passed 956 tests (2 skipped, zero failures). Linux execution remains unverified;
+the broader package architecture remains unfinished.
 
-Domain/Geometry.swift imports Foundation and simd. Assembly code such as
-ProjectLayoutRevision.swift uses Foundation. The app domain is not yet a tested
-no-Apple-import SwiftPM boundary. Export/PlanRenderer.swift imports CoreGraphics,
+Domain/Geometry.swift now aliases/re-exports public package geometry/transform
+types and retains Apple simd matrix helpers only. GeometryKit uses Foundation
+and standard Swift SIMD values without the Apple simd module. Assembly code such
+as ProjectLayoutRevision.swift uses Foundation. The whole domain is not yet a
+tested portable SwiftPM boundary. Export/PlanRenderer.swift imports CoreGraphics,
 CoreText, ImageIO and UniformTypeIdentifiers; it belongs behind a platform adapter,
 not unchanged in a portable renderer package.
 
@@ -65,8 +70,9 @@ verified. Native current styling must be preserved.
 Latest combined iOS focused log: /tmp/dwalk-20261211-picker-adjustment-ios.log,
 35 tests, zero failures, TEST SUCCEEDED. Equivalent Mac groups: 26 + 9 passed.
 Earlier full suites passed 924 Mac and 945 iOS tests, two skipped in each; those
-preceded the latest delta. See PROGRESS.md for exact log scope. The full expanded
-backlog has not passed and the current dirty tree is not a committed release.
+preceded the latest delta. See PROGRESS.md for exact log scope. The final full iOS rerun passed 956 tests (2 skipped, zero failures), and final
+Mac shared-path checks passed 52. The expanded backlog has not passed; the dirty
+worktree is not a committed release. See PROGRESS.md for scoped local commits.
 
 Open: original native house/attic replay, general noisy topology/reconstruction,
 physical scan/measurement/gesture/transfer gates, reusable packages, common typed

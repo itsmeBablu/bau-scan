@@ -4,12 +4,17 @@ Status means source scope, not final acceptance. No backlog item below is marked
 complete merely because files/tests exist. Every remaining requirement in
 assembly/ORIGINAL_GOAL.md and GOAL_AMENDMENT_2026-12-11.md remains in scope.
 
-## Architecture and commands — partial; packages missing
+## Architecture and commands — partial; first geometry package extracted
 
 Domain/Geometry.swift, Domain/Assembly/, Export/Projects/ and
-Storage/ProjectLayoutStore.swift supply existing reusable concepts. Independent
-FloorPlanModel/GeometryKit/PlanCleanup/WallSolver/RoomMerge/Exporters/IFC/
-PersistenceKit/ManualDrawing packages and swift test contracts are not present.
+Storage/ProjectLayoutStore.swift supply existing reusable concepts. GeometryKit
+now exists as a dependency-free local SwiftPM product used by both app targets,
+with 22 standalone tests passed on Mac and 932 full Mac app tests (2 skipped,
+zero failures). iPhone build 3194 installed; the final full iOS regression passed 956 tests
+(2 skipped, zero failures). Full physical acceptance remains pending.
+Independent FloorPlanModel/PlanCleanup/WallSolver/RoomMerge/Exporters/IFC/
+PersistenceKit/ManualDrawing packages remain missing. Linux/old-toolchain
+execution and actual external consumer integration remain unverified.
 Existing proposal/accepted-revision Undo flows do not establish unified typed
 commands, command replay or universal redo. Plan in ENGINE_ARCHITECTURE.md.
 

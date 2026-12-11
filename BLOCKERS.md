@@ -15,8 +15,10 @@ Unblocked action: continue portable engine/command work and bounded regressions.
 ## Physical device acceptance
 
 No current physical result proves the latest native scanner, picker, photo
-gestures, field accuracy or two-device transfer. User explicitly deferred phone
-installation/push. No device action is authorized by this document.
+gestures, field accuracy or two-device transfer. The user subsequently authorized
+installation: latest build 3194 installed in place, but automatic launch was refused
+because the phone was locked. Pushing remains unauthorized. Installation is not
+physical acceptance. Earlier connectivity failure no longer blocks installation.
 Workaround: simulator/Mac builds and domain/reader fixtures; retain manual scripts
 in docs/DEVICE_TESTS.md. They do not substitute for physical acceptance.
 

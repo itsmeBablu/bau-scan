@@ -1,7 +1,8 @@
 # Physical acceptance scripts — expanded goal
 
-Updated 11 December 2026. **Not run for the current uninstalled changes.**
-Do not install or push now. When explicitly authorized later, update in place,
+Updated 11 December 2026. **Physical acceptance not run for the current changes.**
+The later explicit installation request was fulfilled with build 3194 in place;
+automatic launch was refused by device lock. Do not push. For subsequent updates,
 preserve both current/v1 apps and all data, and record exact commit/build, device,
 OS, source IDs, actions, results and retained evidence. Existing
 DEVICE_TEST_CHECKLIST.md and assembly/runChecks references remain additive.
@@ -55,7 +56,9 @@ measurement cannot be claimed without separate feasibility/accuracy evidence.
 ## Media, transfer and delivery
 
 Swipe portrait/landscape photos at fit and while zoomed; verify page/dismiss/pan
-ownership, orientation, filmstrip and memory on a large library. Share a renamed
+ownership, orientation, filmstrip and memory on a large library. While zoomed,
+jump to another photo using the filmstrip, return, then reset zoom and verify page
+swipes resume; offscreen/disposed-image zoom callbacks must not take ownership. Share a renamed
 multi-floor project with all requested categories, reports and retained companions.
 Reopen on iPhone/iPad/Mac via Files/AirDrop/iCloud, including duplicate names,
 corruption, stale writes and interruption. Compare IDs/source checksums and media.

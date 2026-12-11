@@ -1,6 +1,7 @@
 # Portable engine extraction plan — 11 December 2026
 
-This is the adopted target architecture, not a claim that packages exist today.
+This is the adopted target architecture. GeometryKit now exists as the first
+local production package; the remaining package boundaries are unfinished.
 Keep the current house and Technik engines stable. Existing ARCHITECTURE_EN.md
 and ARCHITECTURE.md include historical checkpoints; use CURRENT_STATE.md for this
 initial current inventory and dated continuation evidence for tested changes.
