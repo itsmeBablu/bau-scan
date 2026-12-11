@@ -404,7 +404,18 @@ final class RoomStore {
     func exportSubject(for item:LibraryItem) throws -> ExportSubject {
         switch item {
         case .room(let record): return ExportSubject(record:record,plan:try plan(for:record),packageURL:packageURL(for:record))
-        case .house(let record): return ExportSubject(record:record,house:try house(for:record),packageURL:packageURL(for:record))
+        case .house(let record):
+            let url = packageURL(for:record)
+            var rendered = try house(for:record)
+            if let journal = try ProjectLayoutStore.read(root:url,projectID:rendered.id) {
+                guard journal.current.floors.count == 1,let floor = journal.current.floors.first,
+                      floor.house.id == rendered.id else { throw ProjectLayoutStore.Failure.invalid }
+                // Read one accepted snapshot for geometry and its measurement
+                // overlays. Do not mix a raw/older house with newer thickness.
+                rendered = floor.architecturalHouse
+            }
+            rendered.name = record.name
+            return ExportSubject(record:record,house:rendered,packageURL:url)
         }
     }
 }
