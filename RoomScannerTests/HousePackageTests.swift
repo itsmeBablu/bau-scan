@@ -1,5 +1,6 @@
 import XCTest
 import UniformTypeIdentifiers
+import CryptoKit
 @testable import RoomScanner
 
 /// Paquet `.housescan` (v2 phase 2) : écriture/lecture, pièces imbriquées, bibliothèque, import, exports.
@@ -243,5 +244,77 @@ extension HousePackageTests {
         XCTAssertThrowsError(try ProjectLayoutStore.applyHouseAdjustment(original:package.house,adjusted:adjusted,expectedRevision:1,root:url))
         try ProjectLayoutStore.undo(root:url,projectID:package.house.id,expectedRevision:2)
         XCTAssertEqual(try ProjectLayoutStore.read(root:url,projectID:package.house.id)?.current.floors[0],floor)
+    }
+}
+
+extension HousePackageTests {
+    /// Opt-in private replay. Native user packages stay outside the repository;
+    /// all production reads/migrations run against disposable copies.
+    func testPrivateNativeHouseReplayPreservesCapturedEvidence() throws {
+        guard let path = ProcessInfo.processInfo.environment["DWALK_NATIVE_HOUSE_REPLAY"] else {
+            throw XCTSkip("Private native scan corpus not supplied; synthetic tests do not establish native replay acceptance")
+        }
+        let source = URL(fileURLWithPath:path,isDirectory:true)
+        let fm = FileManager.default
+        let packages = try fm.contentsOfDirectory(at:source,includingPropertiesForKeys:nil)
+            .filter { $0.pathExtension == FileLayout.housePackageExtension }.sorted {$0.lastPathComponent < $1.lastPathComponent}
+        XCTAssertFalse(packages.isEmpty)
+        func hashes(_ folder:URL) throws -> [String:String] {
+            let base = folder.resolvingSymlinksInPath().standardizedFileURL
+            let files = try XCTUnwrap(fm.enumerator(at:base,includingPropertiesForKeys:[.isRegularFileKey]))
+            var result:[String:String] = [:]
+            for case let file as URL in files where try file.resourceValues(forKeys:[.isRegularFileKey]).isRegularFile == true {
+                let resolved = file.resolvingSymlinksInPath().standardizedFileURL
+                XCTAssertTrue(resolved.pathComponents.starts(with:base.pathComponents))
+                let relative = resolved.pathComponents.dropFirst(base.pathComponents.count).joined(separator:"/")
+                result[relative] = SHA256.hash(data:try Data(contentsOf:file)).map { String(format:"%02x",$0) }.joined()
+            }
+            return result
+        }
+        let originalHashes = try hashes(source)
+        var report:[[String:Any]] = [],failures:[String] = []
+        for original in packages {
+            let copy = location.housesURL.appendingPathComponent(original.lastPathComponent)
+            try fm.copyItem(at:original,to:copy)
+            let before = try hashes(copy)
+            do {
+                let record = try HousePackage.readRecord(from:copy)
+                let raw = try RoomPackage.decoder.decode(House.self,from:Data(contentsOf:copy.appendingPathComponent(FileLayout.HousePackageFile.house)))
+                let journal = try ProjectLayoutStore.read(root:copy,projectID:raw.id)
+                let loaded = try store.house(for:record)
+                XCTAssertEqual(loaded.id,raw.id)
+                XCTAssertEqual(Set(loaded.allRooms.map(\.id)).count,loaded.allRooms.count)
+                if let journal { XCTAssertEqual(loaded,journal.current.floors.first?.house) }
+                var entry:[String:Any] = ["id":raw.id.uuidString,"rawRooms":raw.allRooms.count,
+                    "loadedRooms":loaded.allRooms.count,"acceptedRevision":journal?.current.revision ?? 0,
+                    "rawLabels":raw.allRooms.map {$0.label.rawValue},"loadedLabels":loaded.allRooms.map {$0.label.rawValue}]
+                if let structure = try HousePackage.readStructure(from:copy) {
+                    let planning = try CaptureObservationRecovery.applying(HouseCaptureObservationStore.read(in:copy),to:structure)
+                    let rebuilt = try HouseBuilder().build(from:planning,name:record.name)
+                    XCTAssertEqual(rebuilt,try HouseBuilder().build(from:planning,name:record.name),"Native replay must be deterministic")
+                    entry["sourceRoomCount"] = structure.rooms.count
+                    entry["rebuiltRooms"] = rebuilt.allRooms.count
+                    entry["rebuiltLabels"] = rebuilt.allRooms.map {$0.label.rawValue}
+                    entry["rebuiltRoomAreas"] = rebuilt.allRooms.map { Polygon2D.area($0.floorPolygon) }
+                    entry["rebuiltValidPolygons"] = rebuilt.allRooms.filter { Polygon2D.triangulation($0.floorPolygon).complete }.count
+                }
+                let after = try hashes(copy)
+                // Library migration may update only these derived root files.
+                let mutable = Set([FileLayout.HousePackageFile.house,FileLayout.HousePackageFile.meta,FileLayout.HousePackageFile.thumbnail])
+                for (file,hash) in before where !mutable.contains(file) {
+                    XCTAssertEqual(after[file],hash,"Captured/source/companion bytes changed: \(original.lastPathComponent)/\(file)")
+                }
+                report.append(entry)
+            } catch {
+                failures.append(original.lastPathComponent+": "+String(describing:error))
+            }
+        }
+        XCTAssertEqual(try hashes(source),originalHashes,"Private source snapshot must stay byte-for-byte unchanged")
+        if let output = ProcessInfo.processInfo.environment["DWALK_NATIVE_REPLAY_REPORT"] {
+            let value:[String:Any] = ["packages":report,"failures":failures,"sourceFileCount":originalHashes.count,
+                "scope":"Actual saved scan replay and source preservation; no field accuracy or physical geometry ground truth established"]
+            try JSONSerialization.data(withJSONObject:value,options:[.sortedKeys,.prettyPrinted]).write(to:URL(fileURLWithPath:output),options:.atomic)
+        }
+        XCTAssertTrue(failures.isEmpty,failures.joined(separator:"\n"))
     }
 }
