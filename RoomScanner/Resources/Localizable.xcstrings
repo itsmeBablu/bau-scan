@@ -1,6 +1,11 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Maximum endpoint movement": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Maximum endpoint movement"}}, "de": {"stringUnit": {"state": "translated", "value": "Maximale Endpunktverschiebung"}}}},
+    "1 cm": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "1 cm"}}, "de": {"stringUnit": {"state": "translated", "value": "1 cm"}}}},
+    "3 cm": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "3 cm"}}, "de": {"stringUnit": {"state": "translated", "value": "3 cm"}}}},
+    "5 cm": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "5 cm"}}, "de": {"stringUnit": {"state": "translated", "value": "5 cm"}}}},
+    "The movement limit controls proposed repairs; it is not measurement accuracy. Real angles and locked walls are retained.": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "The movement limit controls proposed repairs; it is not measurement accuracy. Real angles and locked walls are retained."}}, "de": {"stringUnit": {"state": "translated", "value": "Die Verschiebungsgrenze steuert vorgeschlagene Korrekturen; sie ist keine Messgenauigkeit. Tatsächliche Winkel und gesperrte Wände bleiben erhalten."}}}},
     "Align walls": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Align walls"}},"de":{"stringUnit":{"state":"translated","value":"Wände ausrichten"}}}},
     "-1°": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"-1°"}},"de":{"stringUnit":{"state":"translated","value":"-1°"}}}},
     "+1°": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"+1°"}},"de":{"stringUnit":{"state":"translated","value":"+1°"}}}},

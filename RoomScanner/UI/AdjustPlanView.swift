@@ -8,6 +8,7 @@ struct AdjustPlanView:View {
     @Environment(\.dismiss) private var dismiss
     @State private var adjusted = true
     @State private var splitRooms = false
+    @State private var repairLimit = 0.05
     @State private var error:String?
     @State private var journal:ProjectLayoutStore.Journal?
     @State private var captureEvidence:RoomReviewReadiness.Evidence?
@@ -15,7 +16,7 @@ struct AdjustPlanView:View {
         guard let storyIndex else { return house }
         return House(id:house.id,name:house.name,stories:house.stories.filter { $0.index == storyIndex })
     }
-    private var proposal:PlanAdjustmentEngine.Proposal { PlanAdjustmentEngine.propose(displayedHouse,lockedWalls:journal?.current.floors.first.map(LayoutMeasurementResolution.lockedWalls) ?? []) }
+    private var proposal:PlanAdjustmentEngine.Proposal { PlanAdjustmentEngine.propose(displayedHouse,lockedWalls:journal?.current.floors.first.map(LayoutMeasurementResolution.lockedWalls) ?? [],tolerance:repairLimit) }
     private var adjustedDisplay:House { splitRooms ? AdjustedRoomBoundaries.splitSupportedRooms(proposal.adjusted) : proposal.adjusted }
     private var acceptedHouse:House { ProjectFloorAssembly.replacingDisplayedStories(in:house,with:adjustedDisplay) }
     var body:some View {
@@ -33,6 +34,12 @@ struct AdjustPlanView:View {
                                 if let instruction = RoomReviewReadiness.evaluate(captureEvidence).instruction { Text(instruction).font(.caption) }
                             }
                             Toggle("Separate rooms at supported walls",isOn:$splitRooms)
+                            Picker("Maximum endpoint movement",selection:$repairLimit) {
+                                Text("1 cm").tag(0.01)
+                                Text("3 cm").tag(0.03)
+                                Text("5 cm").tag(0.05)
+                            }
+                            Text("The movement limit controls proposed repairs; it is not measurement accuracy. Real angles and locked walls are retained.").font(.caption).foregroundStyle(.secondary)
                             Text("Only supported endpoint repairs are proposed. Ambiguous boundaries need review.").font(.caption)
                             if journal?.history.isEmpty == false { Button("Undo last adjustment",systemImage:"arrow.uturn.backward") { undo() } }
                             ForEach(Array(Dictionary(grouping:proposal.changes,by:\.explanation).keys.sorted()),id:\.self) { explanation in

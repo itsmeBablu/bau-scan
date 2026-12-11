@@ -18,6 +18,8 @@ options:
 packages:
   GeometryKit:
     path: Packages/GeometryKit
+  PlanCleanup:
+    path: Packages/PlanCleanup
   GoogleSignIn:
     url: https://github.com/google/GoogleSignIn-iOS
     from: "10.0.0"
@@ -88,6 +90,7 @@ targets:
       Release-AppStore: Config/AppStore.xcconfig
     dependencies:
       - package: GeometryKit
+      - package: PlanCleanup
       - package: GoogleSignIn
         product: GoogleSignIn
       - package: GoogleSignIn
@@ -243,6 +246,7 @@ targets:
         ENABLE_HARDENED_RUNTIME: YES
     dependencies:
       - package: GeometryKit
+      - package: PlanCleanup
       - package: Sparkle
       - package: GoogleSignIn
         product: GoogleSignIn
