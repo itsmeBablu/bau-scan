@@ -16,6 +16,8 @@ options:
 # Sparkle: auto-updater for macOS app only (no direct distribution outside
 # App Store on iOS). Sole SPM dependency in the project.
 packages:
+  GeometryKit:
+    path: Packages/GeometryKit
   GoogleSignIn:
     url: https://github.com/google/GoogleSignIn-iOS
     from: "10.0.0"
@@ -85,6 +87,7 @@ targets:
       Release-Local: Config/GoogleAI.xcconfig
       Release-AppStore: Config/AppStore.xcconfig
     dependencies:
+      - package: GeometryKit
       - package: GoogleSignIn
         product: GoogleSignIn
       - package: GoogleSignIn
@@ -136,6 +139,11 @@ targets:
             NSUbiquitousContainerName: dWalkScan
             NSUbiquitousContainerSupportedFolderLevels: Any
         UILaunchStoryboardName: LaunchScreen
+        # SwiftUI supplies the scene configuration at runtime. Keep scene support
+        # explicit so XcodeGen cannot drop it when rebuilding the project.
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
@@ -234,6 +242,7 @@ targets:
         CODE_SIGN_ENTITLEMENTS: RoomScanner/RoomScanner-macOS.entitlements
         ENABLE_HARDENED_RUNTIME: YES
     dependencies:
+      - package: GeometryKit
       - package: Sparkle
       - package: GoogleSignIn
         product: GoogleSignIn

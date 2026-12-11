@@ -111,3 +111,13 @@ final class CoreLifecycleTests: XCTestCase {
         XCTAssertEqual(saved, Data("checkpoint".utf8))
     }
 }
+
+#if os(iOS)
+extension CoreLifecycleTests {
+    func testBuiltAppExplicitlySupportsTheSwiftUISceneLifecycle() throws {
+        let manifest = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey:"UIApplicationSceneManifest") as? [String:Any])
+        XCTAssertEqual(manifest["UIApplicationSupportsMultipleScenes"] as? Bool,false)
+        XCTAssertNotNil(manifest["UISceneConfigurations"] as? [String:Any])
+    }
+}
+#endif

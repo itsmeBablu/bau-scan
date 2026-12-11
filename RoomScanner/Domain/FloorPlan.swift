@@ -12,21 +12,6 @@ enum RoomLabel: String, Codable, CaseIterable {
     case livingRoom, bedroom, bathroom, kitchen, diningRoom, unidentified
 }
 
-/// Planar placement of a room within house coordinates.
-/// Identity in v1; computed by multi-room alignment in v2.
-struct Transform2D: Codable, Equatable {
-    var translation: Point2D
-    /// Rotation around vertical axis, radians.
-    var rotation: Double
-
-    static let identity = Transform2D(translation: .zero, rotation: 0)
-
-    func apply(_ p: Point2D) -> Point2D {
-        let c = cos(rotation), s = sin(rotation)
-        return Point2D(x: c * p.x - s * p.y + translation.x, y: s * p.x + c * p.y + translation.y)
-    }
-}
-
 /// Wall: floor footprint segment + height. Thickness is not measured by
 /// RoomPlan: constant visual thickness (`FloorPlan.defaultWallThickness`).
 struct Wall: Codable, Equatable, Identifiable {

@@ -164,3 +164,22 @@ final class GeometryTests: XCTestCase {
         XCTAssertEqual(Polygon2D.area(clipped), 1, accuracy: 1e-9)
     }
 }
+
+// A real imported package type must remain assignment-compatible with the app's
+// names; a copied second implementation would fail this check.
+import GeometryKit
+
+final class SharedGeometryAdapterTests:XCTestCase {
+    func testAppNamesUseThePackageTypesAndKeepHistoricPlanCoordinates() throws {
+        let engine = GeometryKit.Point2D(x:1.25,y:-2.5)
+        let app:Point2D = engine
+        let roundTrip:GeometryKit.Point2D = app
+        XCTAssertEqual(engine,roundTrip)
+        let wire = Data(#"{"start":{"x":0,"y":0},"end":{"x":4,"y":3}}"#.utf8)
+        let appSegment = try JSONDecoder().decode(Segment2D.self,from:wire)
+        let packageSegment:GeometryKit.Segment2D = appSegment
+        XCTAssertEqual(packageSegment.length,5)
+        XCTAssertEqual(try JSONDecoder().decode(GeometryKit.Segment2D.self,from:JSONEncoder().encode(appSegment)),packageSegment)
+        XCTAssertEqual(Point2D(projecting:SIMD3<Float>(1,2,3)),.init(x:1,y:-3))
+    }
+}
