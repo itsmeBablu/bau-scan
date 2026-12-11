@@ -76,3 +76,39 @@ final class NativePhotoPagerTests:XCTestCase {
     }
 }
 #endif
+
+#if os(iOS)
+extension PhotoZoomScrollViewTests {
+    @MainActor func testDismantledZoomReleasesPagingOwnershipAndCancelsQueuedEvents() async {
+        let view = PhotoZoomScrollView.ZoomScrollView(frame:CGRect(x:0,y:0,width:390,height:844))
+        let coordinator = PhotoZoomScrollView.Coordinator();coordinator.view = view;view.delegate = coordinator
+        view.minimumZoomScale = 1;view.maximumZoomScale = 6
+        view.imageView.image = image(CGSize(width:200,height:400));view.layoutSubviews()
+        var events:[Bool] = [];coordinator.onZoomChanged = { events.append($0) }
+        view.setZoomScale(2.5,animated:false);coordinator.scrollViewDidZoom(view)
+        PhotoZoomScrollView.dismantleUIView(view,coordinator:coordinator)
+        await Task.yield()
+        XCTAssertEqual(events,[false],"Disposed zoom must release paging and cannot publish a queued zoom-on event")
+        XCTAssertNil(coordinator.view)
+    }
+}
+
+extension NativePhotoPagerTests {
+    @MainActor func testDisposedPageCannotToggleControlsOrDismissANewerGallery() throws {
+        let photos = photos();var selected:UUID? = photos[0].id
+        var taps = 0,dismisses = 0
+        let parent = NativePhotoPager(photos:photos,selected:.init(get:{selected},set:{selected = $0}),reduceMotion:true,
+            onSingleTap:{taps += 1},onSwipeDown:{dismisses += 1})
+        let coordinator = NativePhotoPager.Coordinator(parent)
+        let pager = UIPageViewController(transitionStyle:.scroll,navigationOrientation:.horizontal)
+        coordinator.pager = pager;coordinator.update(parent)
+        let page = try XCTUnwrap(coordinator.page(photos[0].id))
+        XCTAssertEqual(page.overrideUserInterfaceStyle,.dark,"Hosted loading/error text must retain the black gallery's dark theme")
+        let canvas = page.rootView
+        NativePhotoPager.dismantleUIViewController(pager,coordinator:coordinator)
+        canvas.onSingleTap?();canvas.onSwipeDown?()
+        XCTAssertEqual(taps,0);XCTAssertEqual(dismisses,0)
+        XCTAssertTrue(coordinator.pages.isEmpty)
+    }
+}
+#endif

@@ -24,7 +24,7 @@ struct NativePhotoPager:UIViewControllerRepresentable {
     }
     final class Page:UIHostingController<SurveyPhotoCanvas> {
         let photoID:UUID
-        init(id:UUID,rootView:SurveyPhotoCanvas) { photoID = id;super.init(rootView:rootView);view.backgroundColor = .black }
+        init(id:UUID,rootView:SurveyPhotoCanvas) { photoID = id;super.init(rootView:rootView);view.backgroundColor = .black;overrideUserInterfaceStyle = .dark }
         @MainActor required dynamic init?(coder:NSCoder) { fatalError("init(coder:) has not been implemented") }
     }
     final class Coordinator:NSObject,UIPageViewControllerDataSource,UIPageViewControllerDelegate {
@@ -50,10 +50,12 @@ struct NativePhotoPager:UIViewControllerRepresentable {
             guard let photo = parent.photos.first(where:{$0.id == id}) else { return nil }
             let canvas = SurveyPhotoCanvas(data:photo.jpegData,cameraPose:photo.photo.pose,active:true,
                 onZoomChanged:{ [weak self] value in self?.zoomChanged(value,id:id) },
-                onSwipeDown:{ [weak self] in self?.parent.onSwipeDown() },
-                onSingleTap:{ [weak self] in self?.parent.onSingleTap() })
+                onSwipeDown:{ [weak self] in self?.swipeDown() },
+                onSingleTap:{ [weak self] in self?.singleTap() })
             let result = Page(id:id,rootView:canvas);pages[id] = result;return result
         }
+        private func singleTap() { guard active else { return };parent.onSingleTap() }
+        private func swipeDown() { guard active else { return };parent.onSwipeDown() }
         func zoomChanged(_ zoomed:Bool,id:UUID) {
             guard active else { return }
             if zoomed { zoomedPages.insert(id) } else { zoomedPages.remove(id) }

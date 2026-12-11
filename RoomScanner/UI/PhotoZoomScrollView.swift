@@ -45,7 +45,7 @@ struct PhotoZoomScrollView:UIViewRepresentable {
         if !active && view.zoomScale > 1 { view.setZoomScale(1,animated:false) }
     }
     static func dismantleUIView(_ view:ZoomScrollView,coordinator:Coordinator) {
-        view.delegate = nil;view.imageView.image = nil;coordinator.view = nil
+        view.delegate = nil;view.imageView.image = nil;coordinator.invalidate()
     }
     final class ZoomScrollView:UIScrollView {
         let imageView = UIImageView()
@@ -77,12 +77,26 @@ struct PhotoZoomScrollView:UIViewRepresentable {
         var onSwipeDown:(() -> Void)?
         weak var dismissGesture:UIPanGestureRecognizer?
         private var zoomed = false
+        private var zoomNotification = UUID()
+        func invalidate() {
+            zoomNotification = UUID();view = nil
+            // A cached page must not keep the pager locked after its image
+            // scroll view disappears. Cancel any delayed zoom-on callback first.
+            if zoomed { zoomed = false;onZoomChanged?(false) }
+            onZoomChanged = nil;onSingleTap = nil;onSwipeDown = nil
+        }
         func viewForZooming(in scrollView:UIScrollView) -> UIView? { view?.imageView }
         func scrollViewDidZoom(_ scrollView:UIScrollView) {
             guard let view else { return };view.centerImage()
             let next = view.zoomScale > 1.02
             view.panGestureRecognizer.isEnabled = next
-            if next != zoomed { zoomed = next;DispatchQueue.main.async { [weak self] in self?.onZoomChanged?(next) } }
+            if next != zoomed {
+                zoomed = next;zoomNotification = UUID();let token = zoomNotification
+                DispatchQueue.main.async { [weak self] in
+                    guard let self,self.view != nil,self.zoomNotification == token else { return }
+                    self.onZoomChanged?(next)
+                }
+            }
         }
         func gestureRecognizerShouldBegin(_ gestureRecognizer:UIGestureRecognizer) -> Bool {
             guard gestureRecognizer === dismissGesture,let pan = gestureRecognizer as? UIPanGestureRecognizer,let view else { return true }
