@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "datasetID": "synthetic-statistics-example-not-field-results",
+  "referenceKind": "synthetic",
+  "algorithms": [
+    "synthetic-baseline",
+    "synthetic-candidate"
+  ],
+  "cases": [
+    {
+      "id": "synthetic-wall",
+      "quantity": "finishedThickness",
+      "unit": "m",
+      "referenceValue": 0.24,
+      "attempts": [
+        "1",
+        "2",
+        "3"
+      ]
+    }
+  ],
+  "observations": [
+    {
+      "algorithm": "synthetic-baseline",
+      "caseID": "synthetic-wall",
+      "attempt": "1",
+      "status": "measured",
+      "value": 0.23
+    },
+    {
+      "algorithm": "synthetic-baseline",
+      "caseID": "synthetic-wall",
+      "attempt": "2",
+      "status": "measured",
+      "value": 0.26
+    },
+    {
+      "algorithm": "synthetic-baseline",
+      "caseID": "synthetic-wall",
+      "attempt": "3",
+      "status": "measured",
+      "value": 0.25
+    },
+    {
+      "algorithm": "synthetic-candidate",
+      "caseID": "synthetic-wall",
+      "attempt": "1",
+      "status": "measured",
+      "value": 0.241
+    },
+    {
+      "algorithm": "synthetic-candidate",
+      "caseID": "synthetic-wall",
+      "attempt": "2",
+      "status": "rejected"
+    }
+  ]
+}

@@ -2,6 +2,17 @@
 
 Updated 12 December 2026. **Active, incomplete.** The user's master goal is the primary scope; the older assembly goal is retained in the final appendix where it supplies additional acceptance requirements. This plan does not narrow the master goal to existing features.
 
+## Governing priority update — measurement first
+
+The [12 December measurement-first update](master/MEASUREMENT_FIRST_UPDATE_2026-12-12.md) supplements the master and supersedes conflicting priorities below. Preserve completed and in-progress work; safely checkpoint frame-evidence metadata before transitioning. See [the dedicated measurement roadmap](MEASUREMENT_ACCURACY_AND_WALL_THICKNESS.md).
+
+- P0: measurement accuracy, multi-evidence automatic thickness, multi-room/story registration, drift correction, raw depth/calibrated evidence, architectural refinement, independent field measurements, provenance and regression/physical benchmarks.
+- P1: Clipper2, professional 2D CAD, OCCT, parametric architecture, Technik/MEP, IFC import/validation and engineering deliverables.
+- P2: automatic photographic coverage, textures, visual reconstruction, matched-camera visual validation and additional CAD interoperability.
+- P3: detailed AI reconstruction, web digital twins, advanced interior design and browser walkthroughs.
+
+The earlier phase headings below retain implementation inventory; their old priority labels no longer govern scheduling. The complete original master and additional assembly acceptance remain in scope. No survey-grade, DIN, millimetre-accuracy or physical validation claim follows from synthetic tests.
+
 ## Authority and change policy
 
 Read [the verbatim master](master/MASTER_GOAL_SOURCE_2026-12-12.md), including all 34 sections and 17 final outcomes. This plan tracks implementation; the source defines acceptance. Preserve the current app, branding, EN/DE, local/iCloud data, UI changes and native capture. No push, hosted publication, private-data upload, release, or unverified dependency integration. Local-first processing and reversible engineering edits remain mandatory. Existing persistence approvals remain applicable; document new contracts and migration/rollback before changing storage.
