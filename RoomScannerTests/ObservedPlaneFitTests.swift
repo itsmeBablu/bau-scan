@@ -2,6 +2,88 @@ import XCTest
 @testable import RoomScanner
 
 final class ObservedPlaneFitTests:XCTestCase {
+    private func depthFrame(reference:UUID,time:Double,depthValue:Float = 2,translation:TechnicalPoint3 = .init(x:0,y:0,z:0),confidence:[UInt8]? = nil) throws -> RegisteredDepthPlaneRefinement.Frame {
+        let pose:[Double] = [1,0,0,0,0,1,0,0,0,0,1,0,translation.x,translation.y,translation.z,1],k:[Double] = [4,0,0,0,4,0,4,4,1]
+        let depth = TechnicalDepthSnapshot(timestamp:time,width:8,height:8,imageWidth:8,imageHeight:8,
+            cameraTransform:pose,intrinsics:k,depthMetres:Array(repeating:depthValue,count:64),confidence:confidence ?? Array(repeating:2,count:64),alignmentVerified:false)
+        let calibration = try SurveyPhotoCalibration(sourceWidth:8,sourceHeight:8,encodedWidth:8,encodedHeight:8,sourceIntrinsics:k,exifOrientation:1)
+        let evidence = CaptureFrameEvidence(captureID:reference,timestamp:time,tracking:.normal,purpose:.reconstruction)
+        let photo = TechnicalCaptureKeyframe(id:UUID(),jpegData:Data([0xff,0xd8,0xff,0xd9]),jpegWidth:8,jpegHeight:8,depth:depth,calibration:calibration,frameEvidence:evidence)
+        let corners:[TechnicalPoint3] = [.init(x:0,y:0,z:0),.init(x:1,y:0,z:0),.init(x:0,y:1,z:0),.init(x:1,y:1,z:0)]
+        return .init(keyframe:photo,surfaceMask:Array(repeating:true,count:64),referenceID:reference,matches:corners.map {
+            .init(survey:.init(x:$0.x+translation.x,y:$0.y+translation.y,z:$0.z+translation.z),architecture:$0)
+        })
+    }
+    func testDepthRefinementAppliesCameraPoseAndReferenceRegistrationExactlyOnce() throws {
+        let reference = UUID(),first = try depthFrame(reference:reference,time:1)
+        let second = try depthFrame(reference:reference,time:2,translation:.init(x:7,y:-2,z:3))
+        let proposal = try RegisteredDepthPlaneRefinement.propose([first,second])
+        XCTAssertEqual(proposal.sampleCount,128)
+        XCTAssertEqual(proposal.plane.inlierCount,128)
+        XCTAssertEqual(proposal.plane.signedDistance(.init(x:0,y:0,z:-2)),0,accuracy:1e-10)
+        XCTAssertLessThan(proposal.plane.maximumResidual,1e-10)
+    }
+    func testRawDepthConfidenceIsFilteredRatherThanConvertedToAccuracyWeights() throws {
+        let reference = UUID()
+        let confidence = (0..<64).map { UInt8($0%4) }
+        let first = try depthFrame(reference:reference,time:1,confidence:confidence)
+        let second = try depthFrame(reference:reference,time:2,confidence:confidence)
+        let high = try RegisteredDepthPlaneRefinement.propose([first,second])
+        XCTAssertEqual(high.sampleCount,32) // only native level 2; level 3 is invalid
+        let medium = try RegisteredDepthPlaneRefinement.propose([first,second],minimumConfidence:1)
+        XCTAssertEqual(medium.sampleCount,64)
+        XCTAssertThrowsError(try RegisteredDepthPlaneRefinement.propose([first,second],minimumConfidence:0))
+    }
+    func testRegisteredDepthRefinementUsesMasksAndRetainsOriginalEvidence() throws {
+        let reference = UUID()
+        let first = try depthFrame(reference:reference,time:1)
+        var second = try depthFrame(reference:reference,time:2,depthValue:2.02);second.weight = 0.01
+        for i in 0..<16 { second.surfaceMask[i] = false }
+        let before = try RoomPackage.encoder.encode([first.keyframe,second.keyframe])
+        let proposal = try RegisteredDepthPlaneRefinement.propose([first,second])
+        XCTAssertEqual(proposal.sampleCount,112)
+        XCTAssertEqual(proposal.samplesPerFrame[second.keyframe.id],48)
+        XCTAssertLessThan(abs(proposal.plane.signedDistance(.init(x:0,y:0,z:-2))),0.001)
+        XCTAssertEqual(proposal.registrationResiduals.count,2)
+        let reversed = try RegisteredDepthPlaneRefinement.propose([second,first])
+        XCTAssertEqual(reversed.plane.origin,proposal.plane.origin)
+        XCTAssertEqual(reversed.plane.normal,proposal.plane.normal)
+        XCTAssertEqual(try RoomPackage.encoder.encode([first.keyframe,second.keyframe]),before)
+    }
+    func testDepthRefinementRejectsBorrowedFramesAndMissingRegistration() throws {
+        let reference = UUID(),first = try depthFrame(reference:reference,time:1)
+        var second = try depthFrame(reference:reference,time:2)
+        second.matches = []
+        XCTAssertThrowsError(try RegisteredDepthPlaneRefinement.propose([first,second]))
+        second = try depthFrame(reference:reference,time:1)
+        XCTAssertThrowsError(try RegisteredDepthPlaneRefinement.propose([first,second]))
+        second = try depthFrame(reference:reference,time:2);second.keyframe.frameEvidence = nil
+        XCTAssertThrowsError(try RegisteredDepthPlaneRefinement.propose([first,second]))
+        second = try depthFrame(reference:reference,time:2);second.surfaceMask = Array(repeating:false,count:64)
+        XCTAssertThrowsError(try RegisteredDepthPlaneRefinement.propose([first,second]))
+        second = try depthFrame(reference:reference,time:2);second.referenceID = UUID()
+        XCTAssertThrowsError(try RegisteredDepthPlaneRefinement.propose([first,second]))
+    }
+    func testConflictingDepthPlanesDoNotBecomeOneWeightedWall() throws {
+        let reference = UUID(),first = try depthFrame(reference:reference,time:1)
+        var second = try depthFrame(reference:reference,time:2,depthValue:3)
+        second.weight = 0.01
+        XCTAssertThrowsError(try RegisteredDepthPlaneRefinement.propose([first,second])) { error in
+            switch error {
+            case RegisteredDepthPlaneRefinement.Failure.unsupportedPlane:break
+            default:XCTFail("Expected contradictory planes to remain unresolved: \(error)")
+            }
+        }
+    }
+    func testCancelledDepthRefinementProducesNoProposal() async throws {
+        let reference = UUID(),first = try depthFrame(reference:reference,time:1),second = try depthFrame(reference:reference,time:2)
+        let task = Task {
+            withUnsafeCurrentTask {$0?.cancel()}
+            return try RegisteredDepthPlaneRefinement.propose([first,second])
+        }
+        do { _ = try await task.value;XCTFail("Cancelled refinement must not produce geometry") }
+        catch is CancellationError {} catch { XCTFail("Expected cancellation: \(error)") }
+    }
     func testNoisyObservedSlopeRejectsOutlierAndProjectsOntoFittedPlane() throws {
         var points:[TechnicalPoint3] = []
         for x in 0..<5 { for z in 0..<5 {
