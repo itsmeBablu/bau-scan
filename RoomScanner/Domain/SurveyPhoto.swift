@@ -10,12 +10,15 @@ struct SurveyPhoto: Codable, Equatable, Identifiable {
     var timestamp: Double
     var capturedAt: Date?
     var deviceValidationPending = true
+    /// Nil for legacy evidence. Intrinsics describe sensor pixels, not displayPose.
+    var calibration: SurveyPhotoCalibration?
     var jpegPath: String { "survey-photos/\(id.uuidString).jpg" }
     var viewingPose: [Double] { displayPose ?? pose }
-    enum CodingKeys: String,CodingKey { case id,roomID,number,pose,displayPose,timestamp,capturedAt,deviceValidationPending,jpegPath }
-    init(id: UUID,roomID: UUID? = nil,number: Int,pose: [Double],displayPose: [Double]? = nil,timestamp: Double,capturedAt: Date? = nil) {
+    enum CodingKeys: String,CodingKey { case id,roomID,number,pose,displayPose,timestamp,capturedAt,deviceValidationPending,jpegPath,calibration }
+    init(id: UUID,roomID: UUID? = nil,number: Int,pose: [Double],displayPose: [Double]? = nil,timestamp: Double,capturedAt: Date? = nil,calibration:SurveyPhotoCalibration? = nil) {
         self.id = id; self.roomID = roomID; self.number = number; self.pose = pose
         self.displayPose = displayPose; self.timestamp = timestamp; self.capturedAt = capturedAt
+        self.calibration = calibration
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy:CodingKeys.self)
@@ -27,6 +30,7 @@ struct SurveyPhoto: Codable, Equatable, Identifiable {
         timestamp = try c.decode(Double.self,forKey:.timestamp)
         capturedAt = try c.decodeIfPresent(Date.self,forKey:.capturedAt)
         deviceValidationPending = try c.decodeIfPresent(Bool.self,forKey:.deviceValidationPending) ?? true
+        calibration = try c.decodeIfPresent(SurveyPhotoCalibration.self,forKey:.calibration)
         if let path = try c.decodeIfPresent(String.self,forKey:.jpegPath),path != jpegPath { throw CocoaError(.fileReadCorruptFile) }
         try validate()
     }
@@ -37,9 +41,11 @@ struct SurveyPhoto: Codable, Equatable, Identifiable {
         try c.encodeIfPresent(displayPose,forKey:.displayPose); try c.encode(timestamp,forKey:.timestamp)
         try c.encodeIfPresent(capturedAt,forKey:.capturedAt); try c.encode(deviceValidationPending,forKey:.deviceValidationPending)
         try c.encode(jpegPath,forKey:.jpegPath)
+        try c.encodeIfPresent(calibration,forKey:.calibration)
     }
 
     func validate() throws {
+        try calibration?.validate()
         func rigid(_ m: [Double]) -> Bool {
             guard m.count == 16,m.allSatisfy(\.isFinite),abs(m[3])+abs(m[7])+abs(m[11])+abs(m[15]-1) < 0.001 else { return false }
             let x = TechnicalPoint3(x:m[0],y:m[1],z:m[2]),y = TechnicalPoint3(x:m[4],y:m[5],z:m[6]),z = TechnicalPoint3(x:m[8],y:m[9],z:m[10])
@@ -72,6 +78,65 @@ struct SurveyPhoto: Codable, Equatable, Identifiable {
             result[col*4+2] = point.z - (col == 3 ? 0 : zero.z)
         }
         return result
+    }
+}
+
+/// Versioned optical calibration of an encoded survey JPEG. Coordinates are
+/// continuous image coordinates (pixel centres at n+0.5). EXIF only affects display.
+/// Camera coordinates use ARKit's right-handed X-right/Y-up/-Z-forward frame.
+struct SurveyPhotoCalibration: Codable, Equatable {
+    let version: Int
+    let sourceWidth: Int
+    let sourceHeight: Int
+    let encodedWidth: Int
+    let encodedHeight: Int
+    /// Original column-major 3x3 matrix at source resolution.
+    let sourceIntrinsics: [Double]
+    let exifOrientation: Int
+
+    init(sourceWidth:Int,sourceHeight:Int,encodedWidth:Int,encodedHeight:Int,
+         sourceIntrinsics:[Double],exifOrientation:Int) throws {
+        version = 1;self.sourceWidth = sourceWidth;self.sourceHeight = sourceHeight
+        self.encodedWidth = encodedWidth;self.encodedHeight = encodedHeight
+        self.sourceIntrinsics = sourceIntrinsics;self.exifOrientation = exifOrientation
+        try validate()
+    }
+    func validate() throws {
+        guard version == 1,[sourceWidth,sourceHeight,encodedWidth,encodedHeight].allSatisfy({(1...32768).contains($0)}),
+              (1...8).contains(exifOrientation),sourceIntrinsics.count == 9,
+              sourceIntrinsics.allSatisfy(\.isFinite),sourceIntrinsics[0] > 0,sourceIntrinsics[4] > 0,
+              [1,2,3,5].allSatisfy({abs(sourceIntrinsics[$0]) < 1e-9}),abs(sourceIntrinsics[8]-1) < 1e-9,
+              (0...Double(sourceWidth)).contains(sourceIntrinsics[6]),
+              (0...Double(sourceHeight)).contains(sourceIntrinsics[7]) else { throw CocoaError(.fileReadCorruptFile) }
+    }
+    var encodedIntrinsics:[Double] {
+        guard sourceIntrinsics.count == 9,sourceWidth > 0,sourceHeight > 0 else { return [] }
+        let sx = Double(encodedWidth)/Double(sourceWidth),sy = Double(encodedHeight)/Double(sourceHeight)
+        return sourceIntrinsics.enumerated().map { index,value in value * (index%3 == 0 ? sx : index%3 == 1 ? sy : 1) }
+    }
+    /// Does not clip off-image pixels; consumers decide visibility separately.
+    func sensorPixel(cameraPoint:TechnicalPoint3) -> Point2D? {
+        guard (try? validate()) != nil,[cameraPoint.x,cameraPoint.y,cameraPoint.z].allSatisfy(\.isFinite),cameraPoint.z < -1e-9 else { return nil }
+        let k = encodedIntrinsics,depth = -cameraPoint.z
+        let p = Point2D(x:k[0]*cameraPoint.x/depth+k[6],y:k[7]-k[4]*cameraPoint.y/depth)
+        return p.x.isFinite && p.y.isFinite ? p : nil
+    }
+    var displayWidth:Int { exifOrientation >= 5 ? encodedHeight : encodedWidth }
+    var displayHeight:Int { exifOrientation >= 5 ? encodedWidth : encodedHeight }
+    func displayedPixel(_ p:Point2D) -> Point2D? {
+        guard (try? validate()) != nil,p.x.isFinite,p.y.isFinite else { return nil }
+        let w = Double(encodedWidth),h = Double(encodedHeight)
+        switch exifOrientation {
+        case 1:return p
+        case 2:return .init(x:w-p.x,y:p.y)
+        case 3:return .init(x:w-p.x,y:h-p.y)
+        case 4:return .init(x:p.x,y:h-p.y)
+        case 5:return .init(x:p.y,y:p.x)
+        case 6:return .init(x:h-p.y,y:p.x)
+        case 7:return .init(x:h-p.y,y:w-p.x)
+        case 8:return .init(x:p.y,y:w-p.x)
+        default:return nil
+        }
     }
 }
 

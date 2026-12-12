@@ -20,14 +20,22 @@ import Observation
         let m = frame.camera.transform
         let pose = (0..<4).flatMap { c in (0..<4).map { Double(m[c][$0]) } }
         let time = frame.timestamp
+        let resolution = frame.camera.imageResolution,k = frame.camera.intrinsics
+        let intrinsics = (0..<3).flatMap { c in (0..<3).map { Double(k[c][$0]) } }
         let encoded = await Task.detached(priority:.userInitiated) {
             TechnicalRoomKeyframeCollector.jpeg(frame:frame,orientForDisplay:true)
         }.value
         guard let encoded,assetBytes+encoded.data.count <= SurveyPhotoStore.maximumBytes else {
             error = "Photo budget reached or image encoding failed. Save this scan."; return
         }
-        let photo = SurveyPhoto(id:UUID(),roomID:roomID,number:photos.count+1,pose:pose,timestamp:time,capturedAt:Date())
         do {
+            // Same retained ARFrame as the JPEG: never borrow calibration from
+            // a later frame or confuse rotated display dimensions with sensor size.
+            guard CVPixelBufferGetWidth(frame.capturedImage) == Int(resolution.width),
+                  CVPixelBufferGetHeight(frame.capturedImage) == Int(resolution.height) else { throw CocoaError(.fileReadCorruptFile) }
+            let calibration = try SurveyPhotoCalibration(sourceWidth:Int(resolution.width),sourceHeight:Int(resolution.height),
+                encodedWidth:encoded.width,encodedHeight:encoded.height,sourceIntrinsics:intrinsics,exifOrientation:encoded.orientation)
+            let photo = SurveyPhoto(id:UUID(),roomID:roomID,number:photos.count+1,pose:pose,timestamp:time,capturedAt:Date(),calibration:calibration)
             guard let persistence else { throw CocoaError(.fileWriteUnknown) }
             try await persistence.write(ScanPhotoMedia(photo:photo,jpeg:encoded.data,level:level),key:"photo-"+photo.id.uuidString,latest:false,media:true)
             photos.append(photo); assetBytes += encoded.data.count; completed += 1

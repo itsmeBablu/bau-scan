@@ -11,7 +11,7 @@ enum TechnicalRoomKeyframeCollector {
         guard let encoded = jpeg(frame:frame,maximumDimension:maximumDimension,orientForDisplay:orientForDisplay) else { return nil }
         return .init(id: UUID(),jpegData:encoded.data,jpegWidth:encoded.width,jpegHeight:encoded.height,depth:depth,capturedAt:Date())
     }
-    static func jpeg(frame: ARFrame, maximumDimension: CGFloat = 1600,orientForDisplay:Bool = false) -> (data:Data,width:Int,height:Int)? {
+    static func jpeg(frame: ARFrame, maximumDimension: CGFloat = 1600,orientForDisplay:Bool = false) -> (data:Data,width:Int,height:Int,orientation:Int)? {
         let interval = PerformanceTrace.begin("CapturePhotoEncoding")
         defer { interval.end() }
         let source = CIImage(cvPixelBuffer: frame.capturedImage)
@@ -25,7 +25,7 @@ enum TechnicalRoomKeyframeCollector {
         CGImageDestinationAddImage(destination,cg,[kCGImagePropertyOrientation:orientation.rawValue,kCGImageDestinationLossyCompressionQuality:0.85] as CFDictionary)
         guard CGImageDestinationFinalize(destination),output.length <= 4*1_048_576 else { return nil }
         let jpeg = output as Data
-        return (jpeg,cg.width,cg.height)
+        return (jpeg,cg.width,cg.height,Int(orientation.rawValue))
     }
 }
 #endif
