@@ -4,6 +4,29 @@ import UniformTypeIdentifiers
 @testable import RoomScanner
 
 final class TechnicalMEPRecognitionTests: XCTestCase {
+    func testCalibratedKeyframeRoundTripAndLegacyAbsence() throws {
+        var frame = try keyframe(photo:true)
+        let legacy = try RoomPackage.decoder.decode(TechnicalCaptureKeyframe.self,from:RoomPackage.encoder.encode(frame))
+        XCTAssertNil(legacy.calibration);XCTAssertNoThrow(try legacy.validate())
+        frame.calibration = try .init(sourceWidth:16,sourceHeight:12,encodedWidth:16,encodedHeight:12,
+            sourceIntrinsics:frame.depth.intrinsics,exifOrientation:6)
+        let decoded = try RoomPackage.decoder.decode(TechnicalCaptureKeyframe.self,from:RoomPackage.encoder.encode(frame))
+        XCTAssertEqual(decoded,frame);XCTAssertNoThrow(try decoded.validate())
+        XCTAssertEqual(decoded.calibration?.displayWidth,12)
+        XCTAssertEqual(decoded.depth,legacy.depth);XCTAssertEqual(decoded.jpegData,legacy.jpegData)
+    }
+    func testCalibrationCannotBorrowDifferentDepthIntrinsicsOrResolution() throws {
+        var frame = try keyframe()
+        frame.calibration = try .init(sourceWidth:16,sourceHeight:12,encodedWidth:16,encodedHeight:12,
+            sourceIntrinsics:[11,0,0,0,10,0,8,6,1],exifOrientation:1)
+        XCTAssertThrowsError(try frame.validate())
+        frame.calibration = try .init(sourceWidth:32,sourceHeight:24,encodedWidth:16,encodedHeight:12,
+            sourceIntrinsics:frame.depth.intrinsics,exifOrientation:1)
+        XCTAssertThrowsError(try frame.validate())
+        frame.calibration = try .init(sourceWidth:16,sourceHeight:12,encodedWidth:8,encodedHeight:6,
+            sourceIntrinsics:frame.depth.intrinsics,exifOrientation:1)
+        XCTAssertThrowsError(try frame.validate())
+    }
     private func cylinder(offset: Double = 0,lo: Double = 0,hi: Double = 1) -> [TechnicalMEPFitter.Sample] {
         (0...24).flatMap { y in
             (0..<24).map { angle in

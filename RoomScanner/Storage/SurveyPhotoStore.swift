@@ -53,7 +53,7 @@ enum SurveyPhotoStore {
             let pose = frame.depth.cameraTransform
             var display = package.alignment.referenceFrame.map { SurveyPhoto.transformedPose(pose,by:$0) } ?? pose
             if display.count == 16 { display[13] -= floor }
-            return .init(photo:.init(id:frame.id,roomID:package.manifest.id,number:index+1,pose:pose,displayPose:display,timestamp:frame.depth.timestamp),
+            return .init(photo:.init(id:frame.id,roomID:package.manifest.id,number:index+1,pose:pose,displayPose:display,timestamp:frame.depth.timestamp,calibration:frame.calibration),
                          jpegData:frame.jpegData,roomName:package.manifest.name)
         }
     }

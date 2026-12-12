@@ -11,11 +11,20 @@ struct TechnicalCaptureKeyframe: Codable, Equatable, Identifiable {
     var capturedAt: Date? = nil
     var userPhoto: Bool? = nil
     var googlePhotosURL: URL? = nil
+    var calibration: SurveyPhotoCalibration? = nil
 
     func validate() throws {
         var journal = TechnicalCaptureJournal()
         journal.append(depth)
         try journal.validate()
+        if let calibration {
+            try calibration.validate()
+            guard calibration.sourceWidth == depth.imageWidth,calibration.sourceHeight == depth.imageHeight,
+                  calibration.sourceIntrinsics == depth.intrinsics,
+                  calibration.encodedWidth == jpegWidth,calibration.encodedHeight == jpegHeight else {
+                throw TechnicalCaptureJournal.JournalError.invalidEvidence
+            }
+        }
         let m = depth.cameraTransform, k = depth.intrinsics
         let axes = [TechnicalPoint3(x: m[0],y: m[1],z: m[2]),.init(x: m[4],y: m[5],z: m[6]),.init(x: m[8],y: m[9],z: m[10])]
         guard k[0] > 0,k[4] > 0,abs(k[8]-1) < 0.001,

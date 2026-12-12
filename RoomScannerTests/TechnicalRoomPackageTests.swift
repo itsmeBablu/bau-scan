@@ -66,6 +66,27 @@ final class TechnicalRoomPackageTests: XCTestCase {
         return .init(manifest: .init(id: room.id, name: "Boiler room"), document: .init(room: room), alignment: alignment,
                      journal: journal, worldMapData: Data([1, 2, 3]), thumbnailPNG: Data([137, 80, 78, 71]))
     }
+    func testCalibratedPhotoSurvivesPackageAndGalleryConversion() throws {
+        var value = try package()
+        let pose:[Double] = [1,0,0,0,0,1,0,0,0,0,1,0,2,3,4,1],k:[Double] = [10,0,0,0,10,0,8,6,1]
+        let depth = TechnicalDepthSnapshot(timestamp:4,width:1,height:1,imageWidth:16,imageHeight:12,
+            cameraTransform:pose,intrinsics:k,depthMetres:[1],confidence:[2],alignmentVerified:false)
+        let calibration = try SurveyPhotoCalibration(sourceWidth:16,sourceHeight:12,encodedWidth:16,encodedHeight:12,
+            sourceIntrinsics:k,exifOrientation:6)
+        let frame = TechnicalCaptureKeyframe(id:UUID(),jpegData:Data([0xff,0xd8,0xff,0xd9]),jpegWidth:16,jpegHeight:12,
+            depth:depth,userPhoto:true,calibration:calibration)
+        try value.evidence.append(frame)
+        let url = root.appendingPathComponent("calibrated.technicalroom")
+        try value.write(to:url)
+        let reopened = try TechnicalRoomPackage.read(from:url)
+        XCTAssertEqual(reopened.evidence.keyframes.first,frame)
+        let image = try XCTUnwrap(SurveyPhotoStore.images(technical:reopened).first)
+        XCTAssertEqual(image.photo.calibration,calibration)
+        XCTAssertEqual(image.photo.pose,pose);XCTAssertEqual(image.jpegData,frame.jpegData)
+        // Gallery registration must not overwrite the original optical pose.
+        XCTAssertEqual(image.photo.displayPose,pose)
+        XCTAssertNoThrow(try image.photo.validate())
+    }
     #if os(iOS)
     @MainActor func testResumedDraftCheckpointsOriginalMeshBeforeReceivingNewAnchors() async throws {
         var original = try package()

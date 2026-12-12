@@ -9,7 +9,15 @@ enum TechnicalRoomKeyframeCollector {
     /// Called on a worker; AR buffers are retained only for this bounded image encoding.
     static func capture(frame: ARFrame, depth: TechnicalDepthSnapshot, maximumDimension: CGFloat = 1280,orientForDisplay:Bool = false) -> TechnicalCaptureKeyframe? {
         guard let encoded = jpeg(frame:frame,maximumDimension:maximumDimension,orientForDisplay:orientForDisplay) else { return nil }
-        return .init(id: UUID(),jpegData:encoded.data,jpegWidth:encoded.width,jpegHeight:encoded.height,depth:depth,capturedAt:Date())
+        let k = frame.camera.intrinsics,m = frame.camera.transform
+        let intrinsics = (0..<3).flatMap { c in (0..<3).map { Double(k[c][$0]) } }
+        let pose = (0..<4).flatMap { c in (0..<4).map { Double(m[c][$0]) } }
+        guard depth.timestamp == frame.timestamp,depth.cameraTransform == pose,depth.intrinsics == intrinsics,
+              depth.imageWidth == CVPixelBufferGetWidth(frame.capturedImage),
+              depth.imageHeight == CVPixelBufferGetHeight(frame.capturedImage),
+              let calibration = try? SurveyPhotoCalibration(sourceWidth:depth.imageWidth,sourceHeight:depth.imageHeight,
+                encodedWidth:encoded.width,encodedHeight:encoded.height,sourceIntrinsics:intrinsics,exifOrientation:encoded.orientation) else { return nil }
+        return .init(id: UUID(),jpegData:encoded.data,jpegWidth:encoded.width,jpegHeight:encoded.height,depth:depth,capturedAt:Date(),calibration:calibration)
     }
     static func jpeg(frame: ARFrame, maximumDimension: CGFloat = 1600,orientForDisplay:Bool = false) -> (data:Data,width:Int,height:Int,orientation:Int)? {
         let interval = PerformanceTrace.begin("CapturePhotoEncoding")
