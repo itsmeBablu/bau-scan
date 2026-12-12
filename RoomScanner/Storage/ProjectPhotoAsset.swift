@@ -48,7 +48,8 @@ struct ProjectPhotoAsset: Identifiable, Equatable {
             let evidence = try JSONDecoder().decode(EvidenceIndex.self,from:SafePackageRead.data(file,root:root,maximum:96*1_048_576))
             guard evidence.keyframes.count <= 32,Set(evidence.keyframes.map(\.id)).count == evidence.keyframes.count else { throw CocoaError(.fileReadCorruptFile) }
             return try evidence.keyframes.filter { $0.userPhoto == true }.enumerated().map { index,frame in
-                let photo = SurveyPhoto(id:frame.id,roomID:entry.reference.itemID,number:index+1,pose:frame.depth.cameraTransform,timestamp:frame.depth.timestamp,capturedAt:frame.capturedAt)
+                let photo = SurveyPhoto(id:frame.id,roomID:entry.reference.itemID,number:index+1,pose:frame.depth.cameraTransform,timestamp:frame.depth.timestamp,capturedAt:frame.capturedAt,
+                    calibration:frame.calibration,frameEvidence:frame.frameEvidence)
                 try photo.validate()
                 let path = "capture-images/"+frame.id.uuidString+".jpg"
                 let info = try root.appendingPathComponent(path).resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
@@ -65,6 +66,8 @@ struct ProjectPhotoAsset: Identifiable, Equatable {
             let userPhoto:Bool?
             let capturedAt:Date?
             let depth:Depth
+            let calibration:SurveyPhotoCalibration?
+            let frameEvidence:CaptureFrameEvidence?
         }
         let keyframes:[Frame]
     }
