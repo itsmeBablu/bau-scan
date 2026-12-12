@@ -17,7 +17,15 @@ enum ObservedPlaneFit {
     private static func cross(_ a:TechnicalPoint3,_ b:TechnicalPoint3) -> TechnicalPoint3 { .init(x:a.y*b.z-a.z*b.y,y:a.z*b.x-a.x*b.z,z:a.x*b.y-a.y*b.x) }
     private static func length(_ p:TechnicalPoint3) -> Double { sqrt(dot(p,p)) }
     static func fit(_ points:[TechnicalPoint3],tolerance:Double = 0.03) -> Plane? {
+        guard (3...4000).contains(points.count) else { return nil }
+        return fit(points,weights:Array(repeating:1,count:points.count),tolerance:tolerance)
+    }
+    /// Weighted orthogonal least squares over robustly supported inliers. Weights
+    /// are caller-supplied relative reliability, not accuracy probabilities. This
+    /// does not relax the existing spatial-support/outlier/degeneracy gates.
+    static func fit(_ points:[TechnicalPoint3],weights:[Double],tolerance:Double = 0.03) -> Plane? {
         guard points.count >= 3,points.count <= 4000,tolerance.isFinite,(0.001...0.05).contains(tolerance),
+              weights.count == points.count,weights.allSatisfy({$0.isFinite && (0.0001...1).contains($0)}),
               points.allSatisfy({ [$0.x,$0.y,$0.z].allSatisfy({$0.isFinite && abs($0) < 100_000}) }) else { return nil }
         var best:[Int] = [],bestError = Double.infinity
         // Fixed hypotheses make identical evidence reproduce identical geometry.
@@ -29,16 +37,17 @@ enum ObservedPlaneFit {
             let normal = scale(n,1/size)
             let distances = points.map { abs(dot(subtract($0,a),normal)) }
             let inliers = points.indices.filter { distances[$0] <= tolerance }
-            let error = inliers.reduce(0) { $0+distances[$1]*distances[$1] }
+            let error = inliers.reduce(0) { $0+weights[$1]*distances[$1]*distances[$1] }
             if inliers.count > best.count || (inliers.count == best.count && error < bestError) { best = inliers;bestError = error }
         }
         guard best.count >= 3,Double(best.count)/Double(points.count) >= 0.8 else { return nil }
-        let count = Double(best.count)
-        let center = TechnicalPoint3(x:best.reduce(0){$0+points[$1].x}/count,y:best.reduce(0){$0+points[$1].y}/count,z:best.reduce(0){$0+points[$1].z}/count)
+        let weight = best.reduce(0) {$0+weights[$1]}
+        let center = TechnicalPoint3(x:best.reduce(0){$0+weights[$1]*points[$1].x}/weight,
+            y:best.reduce(0){$0+weights[$1]*points[$1].y}/weight,z:best.reduce(0){$0+weights[$1]*points[$1].z}/weight)
         var matrix = Array(repeating:0.0,count:9),vectors = [1.0,0,0,0,1,0,0,0,1]
         for index in best {
             let p = subtract(points[index],center),v = [p.x,p.y,p.z]
-            for row in 0..<3 { for column in 0..<3 { matrix[row*3+column] += v[row]*v[column]/count } }
+            for row in 0..<3 { for column in 0..<3 { matrix[row*3+column] += weights[index]*v[row]*v[column]/weight } }
         }
         // Jacobi diagonalisation of the symmetric 3x3 covariance matrix.
         for _ in 0..<40 {
