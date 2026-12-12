@@ -16,6 +16,40 @@ enum ObservedPlaneFit {
     static func dot(_ a:TechnicalPoint3,_ b:TechnicalPoint3) -> Double { a.x*b.x+a.y*b.y+a.z*b.z }
     private static func cross(_ a:TechnicalPoint3,_ b:TechnicalPoint3) -> TechnicalPoint3 { .init(x:a.y*b.z-a.z*b.y,y:a.z*b.x-a.x*b.z,z:a.x*b.y-a.y*b.x) }
     private static func length(_ p:TechnicalPoint3) -> Double { sqrt(dot(p,p)) }
+    /// Minimum displacement to consistent observed plane constraints, using an
+    /// orthonormal row basis. No angle snapping or missing-plane inference.
+    /// Movement/residual limits are numerical proposal gates, not accuracy.
+    static func closestIntersection(to seed:TechnicalPoint3,planes:[Plane],maximumMovement:Double) -> TechnicalPoint3? {
+        guard (1...256).contains(planes.count),maximumMovement.isFinite,(0.001...0.03).contains(maximumMovement),
+              [seed.x,seed.y,seed.z].allSatisfy(\.isFinite),
+              planes.allSatisfy({ plane in
+                  [plane.origin.x,plane.origin.y,plane.origin.z,plane.normal.x,plane.normal.y,plane.normal.z].allSatisfy(\.isFinite) && abs(dot(plane.normal,plane.normal)-1)<1e-6
+              }) else { return nil }
+        var basis:[TechnicalPoint3] = [],coefficients:[Double] = []
+        for plane in planes {
+            var direction = plane.normal,required = -plane.signedDistance(seed)
+            for (index,axis) in basis.enumerated() {
+                let component = dot(direction,axis)
+                direction = subtract(direction,scale(axis,component))
+                required -= component*coefficients[index]
+            }
+            let size = length(direction)
+            if size < 1e-6 {
+                guard abs(required) <= 0.0001 else { return nil }
+            } else {
+                guard basis.count < 3 else { return nil }
+                basis.append(scale(direction,1/size));coefficients.append(required/size)
+            }
+        }
+        var displacement = TechnicalPoint3(x:0,y:0,z:0)
+        for (index,axis) in basis.enumerated() {
+            displacement = subtract(displacement,scale(axis,-coefficients[index]))
+        }
+        let candidate = subtract(seed,scale(displacement,-1))
+        guard [candidate.x,candidate.y,candidate.z].allSatisfy(\.isFinite),length(displacement) <= maximumMovement,
+              planes.allSatisfy({abs($0.signedDistance(candidate)) <= 0.0001}) else { return nil }
+        return candidate
+    }
     static func fit(_ points:[TechnicalPoint3],tolerance:Double = 0.03) -> Plane? {
         guard (3...4000).contains(points.count) else { return nil }
         return fit(points,weights:Array(repeating:1,count:points.count),tolerance:tolerance)

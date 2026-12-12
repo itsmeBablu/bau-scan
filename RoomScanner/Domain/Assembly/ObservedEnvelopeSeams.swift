@@ -43,9 +43,12 @@ enum ObservedEnvelopeSeams {
         for members in clusters.values where members.count > 1 {
             let incident = faces.indices.filter { i in members.contains { $0 >= offsets[i] && $0 < offsets[i]+faces[i].vertices.count } }
             guard incident.count == members.count,incident.allSatisfy({planes[$0] != nil}) else { continue }
+            // A welded corner needs no further projection. Refitting incident
+            // planes must not introduce floating-point drift on repeated review.
+            if let first = members.first,members.allSatisfy({points[$0] == points[first]}) { continue }
             let count = Double(members.count)
-            var candidate = TechnicalPoint3(x:members.reduce(0){$0+points[$1].x}/count,y:members.reduce(0){$0+points[$1].y}/count,z:members.reduce(0){$0+points[$1].z}/count)
-            for _ in 0..<40 { for i in incident { if let plane = planes[i] { candidate = plane.project(candidate) } } }
+            let center = TechnicalPoint3(x:members.reduce(0){$0+points[$1].x}/count,y:members.reduce(0){$0+points[$1].y}/count,z:members.reduce(0){$0+points[$1].z}/count)
+            guard let candidate = ObservedPlaneFit.closestIntersection(to:center,planes:incident.compactMap {planes[$0]},maximumMovement:tolerance) else { continue }
             guard members.allSatisfy({ points[$0].distance(to:candidate) <= tolerance }),
                   incident.allSatisfy({ abs(planes[$0]!.signedDistance(candidate)) <= 0.0001 }) else { continue }
             for member in members { revised[member] = candidate }

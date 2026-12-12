@@ -2,6 +2,28 @@ import XCTest
 @testable import RoomScanner
 
 final class ObservedPlaneFitTests:XCTestCase {
+    func testClosestIntersectionRetainsObliquePlanesAndRejectsUnsupportedMovement() throws {
+        func plane(_ origin:TechnicalPoint3,_ normal:TechnicalPoint3) -> ObservedPlaneFit.Plane {
+            .init(origin:origin,normal:normal,maximumResidual:0,inlierCount:4)
+        }
+        let floor = plane(.init(x:0,y:0,z:0),.init(x:0,y:1,z:0))
+        let wall = plane(.init(x:0,y:0,z:0),.init(x:0,y:0,z:1))
+        let side = plane(.init(x:0.01,y:0,z:0),.init(x:1,y:0,z:0))
+        let point = try XCTUnwrap(ObservedPlaneFit.closestIntersection(to:.init(x:0,y:0.005,z:0.005),planes:[floor,wall,side],maximumMovement:0.02))
+        XCTAssertEqual(point,.init(x:0.01,y:0,z:0))
+        let repeated = try XCTUnwrap(ObservedPlaneFit.closestIntersection(to:.init(x:0,y:0.005,z:0.005),planes:[floor,wall,side,floor,wall],maximumMovement:0.02))
+        XCTAssertEqual(repeated,point)
+        XCTAssertNil(ObservedPlaneFit.closestIntersection(to:.init(x:1,y:1,z:1),planes:[floor,wall,side],maximumMovement:0.02))
+        let parallel = plane(.init(x:0,y:0.01,z:0),.init(x:0,y:1,z:0))
+        XCTAssertNil(ObservedPlaneFit.closestIntersection(to:.init(x:0,y:0.005,z:0),planes:[floor,parallel],maximumMovement:0.02))
+        let angle = 20 * Double.pi/180
+        let oblique = plane(.init(x:0,y:0,z:0),.init(x:sin(angle),y:0,z:cos(angle)))
+        let seed = TechnicalPoint3(x:0.1,y:0.005,z:-0.1*tan(angle))
+        let retained = try XCTUnwrap(ObservedPlaneFit.closestIntersection(to:seed,planes:[floor,oblique],maximumMovement:0.02))
+        XCTAssertEqual(retained.x,seed.x,accuracy:1e-10)
+        XCTAssertEqual(retained.z,seed.z,accuracy:1e-10)
+        XCTAssertEqual(retained.y,0,accuracy:1e-10)
+    }
     private func depthFrame(reference:UUID,time:Double,depthValue:Float = 2,translation:TechnicalPoint3 = .init(x:0,y:0,z:0),confidence:[UInt8]? = nil) throws -> RegisteredDepthPlaneRefinement.Frame {
         let pose:[Double] = [1,0,0,0,0,1,0,0,0,0,1,0,translation.x,translation.y,translation.z,1],k:[Double] = [4,0,0,0,4,0,4,4,1]
         let depth = TechnicalDepthSnapshot(timestamp:time,width:8,height:8,imageWidth:8,imageHeight:8,
