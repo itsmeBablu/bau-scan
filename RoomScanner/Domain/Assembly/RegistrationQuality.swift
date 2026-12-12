@@ -23,7 +23,21 @@ enum RegistrationQuality {
               [settings.warningResidual,settings.thicknessResidualLimit,settings.rejectionResidual,settings.minimumIndependentBaseline].allSatisfy({ $0.isFinite && $0 > 0 }),
               transform.translation.x.isFinite,transform.translation.y.isFinite,transform.rotation.isFinite,
               matches.allSatisfy({ [$0.local.x,$0.local.y,$0.floor.x,$0.floor.y].allSatisfy(\.isFinite) }) else { return nil }
-        let residuals = matches.map { transform.apply($0.local).distance(to:$0.floor) }
+        // Repeated taps on the same pair are one correspondence, not additional
+        // independent support. A source/target reused for a different counterpart
+        // is ambiguous and must not qualify a thickness registration.
+        var sourceToTarget:[Point2D:Point2D] = [:],targetToSource:[Point2D:Point2D] = [:]
+        var unique:[RoomFeatureAlignment.Match] = []
+        for match in matches {
+            if let target = sourceToTarget[match.local] {
+                guard target == match.floor else { return nil }
+                continue
+            }
+            if let source = targetToSource[match.floor],source != match.local { return nil }
+            sourceToTarget[match.local] = match.floor;targetToSource[match.floor] = match.local;unique.append(match)
+        }
+        guard unique.count >= 2 else { return nil }
+        let residuals = unique.map { transform.apply($0.local).distance(to:$0.floor) }
         let maximum = residuals.max() ?? .infinity
         // Use the longest baseline, not whichever two points happened to be
         // entered first. Both local and target features must span a plane.
@@ -37,9 +51,9 @@ enum RegistrationQuality {
             let d = (b-a).normalized
             return points.contains { p in let delta = p-a;return abs(delta.x*d.y-delta.y*d.x) >= settings.minimumIndependentBaseline }
         }
-        let redundant = matches.count >= 3 && spread(matches.map(\.local)) && spread(matches.map(\.floor))
+        let redundant = unique.count >= 3 && spread(unique.map(\.local)) && spread(unique.map(\.floor))
         let evidence:Evidence = maximum > settings.rejectionResidual+1e-10 ? .inconsistent : redundant ? .redundant : .weak
-        return .init(count:matches.count,rms:sqrt(residuals.reduce(0){$0+$1*$1}/Double(residuals.count)),maximum:maximum,evidence:evidence,
+        return .init(count:unique.count,rms:sqrt(residuals.reduce(0){$0+$1*$1}/Double(residuals.count)),maximum:maximum,evidence:evidence,
                      residualWarning:maximum > settings.warningResidual+1e-10,eligibleForThickness:redundant && maximum <= settings.thicknessResidualLimit+1e-10)
     }
     struct RoomReport:Identifiable {

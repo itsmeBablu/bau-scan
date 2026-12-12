@@ -2,6 +2,23 @@ import XCTest
 @testable import RoomScanner
 
 final class RegistrationQualityTests:XCTestCase {
+    func testRepeatedCorrespondencesCannotDiluteResidualsOrInflateEvidenceCount() throws {
+        let matches = [RoomFeatureAlignment.Match(local:.zero,floor:.zero),
+            .init(local:.init(x:2,y:0),floor:.init(x:2,y:0)),
+            .init(local:.init(x:0,y:2),floor:.init(x:0.06,y:2))]
+        let baseline = try XCTUnwrap(RegistrationQuality.report(matches:matches,transform:.identity))
+        let repeated = matches+Array(repeating:matches[0],count:100)
+        XCTAssertEqual(RegistrationQuality.report(matches:repeated,transform:.identity),baseline)
+        XCTAssertEqual(baseline.count,3)
+        XCTAssertEqual(baseline.rms,0.06/sqrt(3),accuracy:1e-10)
+        XCTAssertFalse(baseline.eligibleForThickness)
+    }
+    func testConflictingOneToManyFeatureAssociationsNeverQualifyForThickness() {
+        let matches = [Point2D.zero,.init(x:2,y:0),.init(x:0,y:2)].map {RoomFeatureAlignment.Match(local:$0,floor:$0)}
+        XCTAssertNil(RegistrationQuality.report(matches:matches+[.init(local:.zero,floor:.init(x:0.001,y:0))],transform:.identity))
+        XCTAssertNil(RegistrationQuality.report(matches:matches+[.init(local:.init(x:0.001,y:0),floor:.zero)],transform:.identity))
+        XCTAssertNil(RegistrationQuality.report(matches:Array(repeating:matches[0],count:10),transform:.identity))
+    }
     func testRigidRecoveryWithInjectedNoiseKeepsLengthsAndReportsActualResiduals() throws {
         let points:[Point2D] = [.zero,.init(x:4,y:0),.init(x:4,y:3),.init(x:0,y:3)]
         let transform = Transform2D(translation:.init(x:5,y:-2),rotation:0.35)
