@@ -12,13 +12,15 @@ struct SurveyPhoto: Codable, Equatable, Identifiable {
     var deviceValidationPending = true
     /// Nil for legacy evidence. Intrinsics describe sensor pixels, not displayPose.
     var calibration: SurveyPhotoCalibration?
+    var frameEvidence: CaptureFrameEvidence?
     var jpegPath: String { "survey-photos/\(id.uuidString).jpg" }
     var viewingPose: [Double] { displayPose ?? pose }
-    enum CodingKeys: String,CodingKey { case id,roomID,number,pose,displayPose,timestamp,capturedAt,deviceValidationPending,jpegPath,calibration }
-    init(id: UUID,roomID: UUID? = nil,number: Int,pose: [Double],displayPose: [Double]? = nil,timestamp: Double,capturedAt: Date? = nil,calibration:SurveyPhotoCalibration? = nil) {
+    enum CodingKeys: String,CodingKey { case id,roomID,number,pose,displayPose,timestamp,capturedAt,deviceValidationPending,jpegPath,calibration,frameEvidence }
+    init(id: UUID,roomID: UUID? = nil,number: Int,pose: [Double],displayPose: [Double]? = nil,timestamp: Double,capturedAt: Date? = nil,calibration:SurveyPhotoCalibration? = nil,frameEvidence:CaptureFrameEvidence? = nil) {
         self.id = id; self.roomID = roomID; self.number = number; self.pose = pose
         self.displayPose = displayPose; self.timestamp = timestamp; self.capturedAt = capturedAt
         self.calibration = calibration
+        self.frameEvidence = frameEvidence
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy:CodingKeys.self)
@@ -31,6 +33,7 @@ struct SurveyPhoto: Codable, Equatable, Identifiable {
         capturedAt = try c.decodeIfPresent(Date.self,forKey:.capturedAt)
         deviceValidationPending = try c.decodeIfPresent(Bool.self,forKey:.deviceValidationPending) ?? true
         calibration = try c.decodeIfPresent(SurveyPhotoCalibration.self,forKey:.calibration)
+        frameEvidence = try c.decodeIfPresent(CaptureFrameEvidence.self,forKey:.frameEvidence)
         if let path = try c.decodeIfPresent(String.self,forKey:.jpegPath),path != jpegPath { throw CocoaError(.fileReadCorruptFile) }
         try validate()
     }
@@ -42,10 +45,12 @@ struct SurveyPhoto: Codable, Equatable, Identifiable {
         try c.encodeIfPresent(capturedAt,forKey:.capturedAt); try c.encode(deviceValidationPending,forKey:.deviceValidationPending)
         try c.encode(jpegPath,forKey:.jpegPath)
         try c.encodeIfPresent(calibration,forKey:.calibration)
+        try c.encodeIfPresent(frameEvidence,forKey:.frameEvidence)
     }
 
     func validate() throws {
         try calibration?.validate()
+        try frameEvidence?.validate(timestamp:timestamp)
         func rigid(_ m: [Double]) -> Bool {
             guard m.count == 16,m.allSatisfy(\.isFinite),abs(m[3])+abs(m[7])+abs(m[11])+abs(m[15]-1) < 0.001 else { return false }
             let x = TechnicalPoint3(x:m[0],y:m[1],z:m[2]),y = TechnicalPoint3(x:m[4],y:m[5],z:m[6]),z = TechnicalPoint3(x:m[8],y:m[9],z:m[10])
@@ -78,6 +83,27 @@ struct SurveyPhoto: Codable, Equatable, Identifiable {
             result[col*4+2] = point.z - (col == 3 ? 0 : zero.z)
         }
         return result
+    }
+}
+
+/// Native acquisition facts, independent of geometry/photographic quality scores.
+/// A capture ID groups journal records; it never proves coordinate registration.
+struct CaptureFrameEvidence: Codable, Equatable {
+    enum Purpose:String,Codable { case surveyPhoto,reconstruction }
+    enum Tracking:String,Codable { case normal,initializing,excessiveMotion,insufficientFeatures,relocalizing,unavailable,unknown }
+    var version = 1
+    var captureID:UUID?
+    var timestamp:Double
+    var tracking:Tracking
+    var purpose:Purpose
+    var exposureDuration:Double?
+    var exposureOffset:Double?
+    var ambientIntensity:Double?
+    func validate(timestamp expected:Double) throws {
+        guard version == 1,timestamp.isFinite,timestamp >= 0,timestamp == expected,
+              exposureDuration.map({$0.isFinite && $0 > 0}) ?? true,
+              exposureOffset.map(\.isFinite) ?? true,
+              ambientIntensity.map({$0.isFinite && $0 >= 0}) ?? true else { throw CocoaError(.fileReadCorruptFile) }
     }
 }
 

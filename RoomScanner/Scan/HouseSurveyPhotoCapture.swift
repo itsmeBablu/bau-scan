@@ -35,7 +35,8 @@ import Observation
                   CVPixelBufferGetHeight(frame.capturedImage) == Int(resolution.height) else { throw CocoaError(.fileReadCorruptFile) }
             let calibration = try SurveyPhotoCalibration(sourceWidth:Int(resolution.width),sourceHeight:Int(resolution.height),
                 encodedWidth:encoded.width,encodedHeight:encoded.height,sourceIntrinsics:intrinsics,exifOrientation:encoded.orientation)
-            let photo = SurveyPhoto(id:UUID(),roomID:roomID,number:photos.count+1,pose:pose,timestamp:time,capturedAt:Date(),calibration:calibration)
+            let photo = SurveyPhoto(id:UUID(),roomID:roomID,number:photos.count+1,pose:pose,timestamp:time,capturedAt:Date(),calibration:calibration,
+                frameEvidence:TechnicalRoomKeyframeCollector.evidence(frame:frame,captureID:persistence?.id,purpose:.surveyPhoto))
             guard let persistence else { throw CocoaError(.fileWriteUnknown) }
             try await persistence.write(ScanPhotoMedia(photo:photo,jpeg:encoded.data,level:level),key:"photo-"+photo.id.uuidString,latest:false,media:true)
             photos.append(photo); assetBytes += encoded.data.count; completed += 1

@@ -355,8 +355,9 @@ final class TechnicalRoomScanCoordinator: NSObject, @preconcurrency ARSessionDel
         }
         takingPhoto = true
         let requestGeneration = generation
+        let captureID = persistence?.id
         photoTask = Task { @MainActor [weak self] in
-            let copied = await Task.detached(priority: .userInitiated) { TechnicalRoomKeyframeCollector.capture(frame: frame,depth: depth,maximumDimension: 1600,orientForDisplay:true) }.value
+            let copied = await Task.detached(priority: .userInitiated) { TechnicalRoomKeyframeCollector.capture(frame: frame,depth: depth,maximumDimension: 1600,orientForDisplay:true,captureID:captureID,purpose:.surveyPhoto) }.value
             guard let self else { return }
             defer { self.takingPhoto = false; self.photoTask = nil }
             guard self.generation == requestGeneration else { return }
@@ -388,8 +389,9 @@ final class TechnicalRoomScanCoordinator: NSObject, @preconcurrency ARSessionDel
             evidenceMessage = "Waiting for LiDAR depth."; return
         }
         let requestGeneration = generation
+        let captureID = persistence?.id
         evidenceTask = Task { @MainActor [weak self] in
-            let keyframe = await Task.detached(priority: .utility) { TechnicalRoomKeyframeCollector.capture(frame: frame, depth: depth) }.value
+            let keyframe = await Task.detached(priority: .utility) { TechnicalRoomKeyframeCollector.capture(frame: frame, depth: depth,captureID:captureID) }.value
             guard let self else { return }
             defer { self.evidenceTask = nil }
             guard self.generation == requestGeneration, let keyframe else { return }

@@ -73,8 +73,9 @@ final class TechnicalRoomPackageTests: XCTestCase {
             cameraTransform:pose,intrinsics:k,depthMetres:[1],confidence:[2],alignmentVerified:false)
         let calibration = try SurveyPhotoCalibration(sourceWidth:16,sourceHeight:12,encodedWidth:16,encodedHeight:12,
             sourceIntrinsics:k,exifOrientation:6)
+        let evidence = CaptureFrameEvidence(captureID:UUID(),timestamp:4,tracking:.normal,purpose:.surveyPhoto,exposureDuration:0.01)
         let frame = TechnicalCaptureKeyframe(id:UUID(),jpegData:Data([0xff,0xd8,0xff,0xd9]),jpegWidth:16,jpegHeight:12,
-            depth:depth,userPhoto:true,calibration:calibration)
+            depth:depth,userPhoto:true,calibration:calibration,frameEvidence:evidence)
         try value.evidence.append(frame)
         let url = root.appendingPathComponent("calibrated.technicalroom")
         try value.write(to:url)
@@ -82,6 +83,7 @@ final class TechnicalRoomPackageTests: XCTestCase {
         XCTAssertEqual(reopened.evidence.keyframes.first,frame)
         let image = try XCTUnwrap(SurveyPhotoStore.images(technical:reopened).first)
         XCTAssertEqual(image.photo.calibration,calibration)
+        XCTAssertEqual(image.photo.frameEvidence,evidence)
         XCTAssertEqual(image.photo.pose,pose);XCTAssertEqual(image.jpegData,frame.jpegData)
         // Gallery registration must not overwrite the original optical pose.
         XCTAssertEqual(image.photo.displayPose,pose)

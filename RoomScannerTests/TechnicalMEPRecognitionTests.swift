@@ -27,6 +27,15 @@ final class TechnicalMEPRecognitionTests: XCTestCase {
             sourceIntrinsics:frame.depth.intrinsics,exifOrientation:1)
         XCTAssertThrowsError(try frame.validate())
     }
+    func testFrameEvidenceMustDescribeThePairedDepthTimestamp() throws {
+        var frame = try keyframe()
+        frame.frameEvidence = .init(captureID:UUID(),timestamp:1,tracking:.insufficientFeatures,purpose:.reconstruction)
+        XCTAssertNoThrow(try frame.validate())
+        let decoded = try RoomPackage.decoder.decode(TechnicalCaptureKeyframe.self,from:RoomPackage.encoder.encode(frame))
+        XCTAssertEqual(decoded,frame)
+        frame.frameEvidence?.timestamp = 2
+        XCTAssertThrowsError(try frame.validate())
+    }
     private func cylinder(offset: Double = 0,lo: Double = 0,hi: Double = 1) -> [TechnicalMEPFitter.Sample] {
         (0...24).flatMap { y in
             (0..<24).map { angle in

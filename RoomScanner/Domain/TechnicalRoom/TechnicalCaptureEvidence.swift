@@ -12,11 +12,13 @@ struct TechnicalCaptureKeyframe: Codable, Equatable, Identifiable {
     var userPhoto: Bool? = nil
     var googlePhotosURL: URL? = nil
     var calibration: SurveyPhotoCalibration? = nil
+    var frameEvidence: CaptureFrameEvidence? = nil
 
     func validate() throws {
         var journal = TechnicalCaptureJournal()
         journal.append(depth)
         try journal.validate()
+        try frameEvidence?.validate(timestamp:depth.timestamp)
         if let calibration {
             try calibration.validate()
             guard calibration.sourceWidth == depth.imageWidth,calibration.sourceHeight == depth.imageHeight,

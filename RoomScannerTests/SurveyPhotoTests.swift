@@ -69,6 +69,26 @@ final class SurveyPhotoTests: XCTestCase {
         try .init(sourceWidth:4000,sourceHeight:3000,encodedWidth:1600,encodedHeight:1199,
             sourceIntrinsics:[2000,0,0,0,2100,0,1900,1400,1],exifOrientation:orientation)
     }
+    func testFrameEvidenceRoundTripLegacyAndInvalidTimestamp() throws {
+        var current = photo()
+        XCTAssertNil(try RoomPackage.decoder.decode(SurveyPhoto.self,from:RoomPackage.encoder.encode(current)).frameEvidence)
+        current.frameEvidence = .init(captureID:UUID(),timestamp:current.timestamp,tracking:.normal,purpose:.surveyPhoto,
+            exposureDuration:1.0/60,exposureOffset:-0.5,ambientIntensity:200)
+        let decoded = try RoomPackage.decoder.decode(SurveyPhoto.self,from:RoomPackage.encoder.encode(current))
+        XCTAssertEqual(decoded,current)
+        for value in [Double.nan,3] {
+            var invalid = current;invalid.frameEvidence?.timestamp = value
+            XCTAssertThrowsError(try invalid.validate())
+        }
+        var invalid = current;invalid.frameEvidence?.version = 2
+        XCTAssertThrowsError(try RoomPackage.decoder.decode(SurveyPhoto.self,from:RoomPackage.encoder.encode(invalid)))
+        invalid = current;invalid.frameEvidence?.exposureDuration = 0
+        XCTAssertThrowsError(try invalid.validate())
+        invalid = current;invalid.frameEvidence?.ambientIntensity = -1
+        XCTAssertThrowsError(try invalid.validate())
+        invalid = current;invalid.frameEvidence?.exposureOffset = .infinity
+        XCTAssertThrowsError(try invalid.validate())
+    }
     func testCalibrationRetainsSensorCoordinatesAndIndependentResizeAxes() throws {
         let c = try calibration()
         XCTAssertEqual(c.encodedIntrinsics[0],800,accuracy:1e-10)
