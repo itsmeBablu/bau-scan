@@ -44,6 +44,17 @@ enum MeshWriters {
 
     /// PLY ASCII : `vertex` (x y z nx ny nz), `face` (liste d'indices).
     static func ply(_ mesh: TriangleMesh, name: String) -> Data {
+        // Repeated coordinates and axis normals dominate scan meshes. Retain
+        // exact formatted bytes within this export only; bound memory for
+        // irregular clouds and never round keys or share mutable global state.
+        var formatted:[UInt32:String] = [:]
+        func number(_ value:Float) -> String {
+            let key = value == 0 ? Float.zero.bitPattern : value.bitPattern
+            if let cached = formatted[key] { return cached }
+            let result = f(value)
+            if formatted.count<4096 { formatted[key] = result }
+            return result
+        }
         var s = """
         ply
         format ascii 1.0
@@ -64,7 +75,7 @@ enum MeshWriters {
             "comment group \(group.name.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ")) faces \(group.triangles.lowerBound) \(group.triangles.upperBound)\n"
         }.joined()
         s = s.replacingOccurrences(of: "end_header\n", with: comments + "end_header\n")
-        for (p, n) in zip(mesh.positions, mesh.normals) { s += "\(f(p.x)) \(f(p.y)) \(f(p.z)) \(f(n.x)) \(f(n.y)) \(f(n.z))\n" }
+        for (p, n) in zip(mesh.positions, mesh.normals) { s += "\(number(p.x)) \(number(p.y)) \(number(p.z)) \(number(n.x)) \(number(n.y)) \(number(n.z))\n" }
         for t in mesh.triangles { s += "3 \(t.x) \(t.y) \(t.z)\n" }
         return Data(s.utf8)
     }

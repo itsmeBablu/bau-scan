@@ -2,6 +2,38 @@ import XCTest
 @testable import RoomScanner
 
 final class MeshWritersTests: XCTestCase {
+    func testPLYCacheSaturationRetainsUncachedValuesAndSignedZero() {
+        var m = TriangleMesh()
+        for i in 0..<5000 {
+            let value = Float(i)*0.125
+            m.positions.append(.init(value,-value,Float(i%7)*0.03125))
+            m.normals.append(.init(-Float.zero,Float.zero,1))
+        }
+        let output = String(decoding:MeshWriters.ply(m,name:"Distinct values"),as:UTF8.self)
+        let rows = output.components(separatedBy:"end_header\n")[1].split(separator:"\n")
+        XCTAssertEqual(rows.count,5000)
+        for i in [0,1,2048,4095,4096,4999] {
+            let p = m.positions[i]
+            let expected = [p.x,p.y,p.z].map { v in
+                String(format:"%.4f",locale:Locale(identifier:"en_US_POSIX"),v == 0 ? Double.zero : Double(v))
+            }.joined(separator:" ")+" 0.0000 0.0000 1.0000"
+            XCTAssertEqual(String(rows[i]),expected)
+        }
+        XCTAssertEqual(output,String(decoding:MeshWriters.ply(m,name:"Distinct values"),as:UTF8.self))
+    }
+    func testPLYVertexBytesMatchUncachedFormatting() {
+        let m = SyntheticWorkload.largeMesh(triangles:2000)
+        let output = String(decoding:MeshWriters.ply(m,name:"Cache equivalence"),as:UTF8.self)
+        let body = output.components(separatedBy:"end_header\n")[1].split(separator:"\n")
+        XCTAssertEqual(body.count,m.positions.count+m.triangles.count)
+        for (index,pair) in zip(m.positions,m.normals).enumerated() {
+            let (p,n) = pair
+            let expected = [p.x,p.y,p.z,n.x,n.y,n.z].map { value in
+                String(format:"%.4f",locale:Locale(identifier:"en_US_POSIX"),value == 0 ? Double.zero : Double(value))
+            }.joined(separator:" ")
+            XCTAssertEqual(String(body[index]),expected)
+        }
+    }
     private var mesh: TriangleMesh { PlanMeshBuilder().build(House(room: FloorPlanBuilder().build(from: SyntheticRooms.rectangularRoom().scan, name: "Salon"))) }
 
     func testOBJ() {
