@@ -45,5 +45,30 @@ class USDMetricTests(unittest.TestCase):
             polygon_area([(0, 0, 0), (1, 0, 0), (0, 1, math.inf)])
 
 
+class WindowPaneTests(unittest.TestCase):
+    def test_pane_boundary_excludes_only_shared_diagonal(self):
+        from inspect_project_usd import pane_edges
+        points = [(1, 7, 1), (2, 7, 1), (2, 8, 2), (1, 8, 2)]
+        check_edges(pane_edges(points, [3, 3], [0, 1, 2, 0, 2, 3]),
+                    [(points[i], points[(i+1)%4]) for i in range(4)])
+        for indices in ([0, 1, 2, 0, 1, 2], [0, 1, 2, 0, 1, 3]):
+            if indices == [0, 1, 2, 0, 1, 3]:
+                # This shares a boundary edge, so its exterior differs.
+                with self.assertRaises(ValueError):
+                    check_edges(pane_edges(points, [3, 3], indices),
+                                [(points[i], points[(i+1)%4]) for i in range(4)])
+            else:
+                with self.assertRaises(ValueError):
+                    pane_edges(points, [3, 3], indices)
+
+class PolygonPaneTests(unittest.TestCase):
+    def test_pentagon_keeps_five_observed_edges(self):
+        from inspect_project_usd import pane_edges
+        points = [(0, 0, 0), (2, 0, 0), (2, 2, 0), (1, 3, 0), (0, 2, 0)]
+        check_edges(pane_edges(points, [3, 3, 3], [0, 1, 2, 0, 2, 3, 0, 3, 4]),
+                    [(points[i], points[(i+1)%5]) for i in range(5)])
+        with self.assertRaises(ValueError):
+            pane_edges(points, [3, 3], [0, 1, 2, 0, 2, 3])
+
 if __name__ == "__main__":
     unittest.main()

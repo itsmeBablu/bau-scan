@@ -61,14 +61,27 @@ struct FloorPlanBuilder {
     private func makeOpening(_ s: ScanSurface, walls: [Wall], floorY: Double) -> Opening {
         let center = Point2D(projecting: s.transform.translation)
         let kind: Opening.Kind = switch s.category { case .door: .door; case .window: .window; default: .opening }
-        // RoomPlan provides parent wall; otherwise use nearest wall.
-        let wallID = s.parentID.flatMap { pid in walls.first { $0.id == pid }?.id }
-            ?? walls.min { $0.segment.distance(to: center) < $1.segment.distance(to: center) }?.id
         let bottom = Double(s.transform.translation.y) - Double(s.dimensions.y) / 2
         let sill = kind == .door ? 0 : max(0, bottom - floorY)
-        return Opening(id: s.id, kind: kind, wallID: wallID, center: center,
+        var opening = Opening(id: s.id, kind: kind, wallID: nil, center: center,
                        width: Double(s.dimensions.x), height: Double(s.dimensions.y),
                        sillHeight: sill, angle: planarDirection(of: s.transform).angle, confidence: s.confidence)
+        // Retain a unique native parent as observed evidence, even when later
+        // review flags its geometry. A missing parent must not attach an opening
+        // to an arbitrary nearest/perpendicular/distant wall.
+        let nativeHosts = walls.filter {$0.id == s.parentID}
+        if nativeHosts.count == 1 { opening.wallID = nativeHosts[0].id }
+        else if s.parentID == nil {
+            let supported = walls.filter { wall in
+                wall.confidence >= .medium && opening.confidence >= .medium &&
+                opening.width.isFinite && opening.width > 0 && wall.length >= opening.width &&
+                abs(cos(wall.segment.angle-opening.angle)) >= cos(3 * .pi/180) &&
+                wall.segment.distance(to:opening.segment.start)<=0.05 &&
+                wall.segment.distance(to:opening.segment.end)<=0.05
+            }
+            if supported.count == 1 { opening.wallID = supported[0].id }
+        }
+        return opening
     }
 
     private func makeObject(_ o: ScanObject) -> PlacedObject {

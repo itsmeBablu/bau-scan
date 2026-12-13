@@ -1,4 +1,5 @@
 import XCTest
+import SceneKit
 @testable import RoomScanner
 
 final class ExportServiceTests: XCTestCase {
@@ -14,6 +15,29 @@ final class ExportServiceTests: XCTestCase {
         house = House(room: plan)
     }
     override func tearDownWithError() throws { try? FileManager.default.removeItem(at: tmp) }
+    func testSingleRoomCorrectionUsesStableIdentityAcceptedGeometryAndUndo() throws {
+        let plan = try XCTUnwrap(house.allRooms.first)
+        let first = ExportSubject(record:record,plan:plan,packageURL:tmp)
+        let reopened = ExportSubject(record:record,plan:plan,packageURL:tmp)
+        XCTAssertEqual(first.house.id,plan.id);XCTAssertEqual(reopened.house.id,plan.id)
+        let wall = try XCTUnwrap(plan.walls.first)
+        let original = ProjectLayoutRevision.Floor(id:plan.id,name:plan.name,order:0,elevation:nil,house:first.house,sources:[])
+        var corrected = original
+        corrected.wallMeasurements = [.init(roomIDs:[plan.id],wallIDs:[wall.id],thickness:0.31,source:.manuallyVerified,locked:true)]
+        let before = ProjectLayoutRevision(projectID:plan.id,revision:1,floors:[original],unresolved:[])
+        let after = ProjectLayoutRevision(projectID:plan.id,revision:2,floors:[corrected],unresolved:[])
+        let rawURL = tmp.appendingPathComponent("scan.json"),raw = Data("retained-original-evidence".utf8)
+        try raw.write(to:rawURL)
+        try ProjectLayoutStore.begin(original:before,adjusted:after,root:tmp)
+        let resolved = try reopened.resolvingAcceptedLayout()
+        XCTAssertEqual(resolved.acceptedLayout?.revision,2)
+        XCTAssertEqual(try XCTUnwrap(resolved.house.allRooms[0].walls.first(where:{$0.id == wall.id})).thickness,0.31,accuracy:1e-10)
+        XCTAssertTrue(ExportService.availableFormats(for:reopened).contains(.usdzParametric))
+        try ProjectLayoutStore.undo(root:tmp,projectID:plan.id,expectedRevision:2)
+        let undone = try first.resolvingAcceptedLayout()
+        XCTAssertEqual(undone.house.allRooms[0].walls,plan.walls)
+        XCTAssertEqual(try Data(contentsOf:rawURL),raw)
+    }
 
     func testFileNameIsSanitized() {
         XCTAssertEqual(ExportService.fileName(for: record, format: .pdf), "Salon - Séjour- test.pdf")
@@ -109,4 +133,130 @@ final class ExportServiceTests: XCTestCase {
         }
         print("Export samples: \(dir.path)")
     }
+}
+
+
+extension ExportServiceTests {
+    private func acceptedHouseSubject() throws -> (ExportSubject,ProjectLayoutRevision,URL) {
+        let plan = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"Measured room")
+        let house = House(room:plan),record = HouseRecord(house:house)
+        let package = tmp.appendingPathComponent("accepted.housescan",isDirectory:true)
+        try HousePackage(record:record,house:house,rooms:[],usdzData:Data("original native model".utf8)).write(to:package)
+        let wall = try XCTUnwrap(plan.walls.first)
+        let thickness = SharedWallMeasurement(roomIDs:[plan.id],wallIDs:[wall.id],thickness:0.24,source:.manuallyVerified,locked:true)
+        let floor = ProjectLayoutRevision.Floor(id:UUID(),name:"Ground",order:0,elevation:0,house:house,sources:[],wallMeasurements:[thickness])
+        let revision = ProjectLayoutRevision(projectID:house.id,revision:1,floors:[floor],unresolved:[])
+        try ProjectLayoutStore.apply(revision,expectedRevision:nil,root:package)
+        return (ExportSubject(record:record,house:house,packageURL:package),revision,package)
+    }
+    func testAcceptedHouseModelUsesFrozenLayoutInsteadOfOriginalUSDZ() throws {
+        let (subject,revision,package) = try acceptedHouseSubject()
+        let frozen = try subject.resolvingAcceptedLayout()
+        XCTAssertEqual(frozen.acceptedLayout,revision)
+        XCTAssertEqual(frozen.house.allRooms[0].walls[0].thickness,0.24)
+        var next = revision;next.revision = 2;next.floors[0].wallMeasurements?[0].thickness = 0.30
+        try ProjectLayoutStore.apply(next,expectedRevision:1,root:package)
+        XCTAssertEqual(try frozen.resolvingAcceptedLayout().acceptedLayout,revision)
+        let output = try ExportService().export(frozen,format:.usdzParametric,to:tmp.appendingPathComponent("models"))
+        XCTAssertEqual(Array(try Data(contentsOf:output).prefix(4)),[0x50,0x4b,0x03,0x04])
+        let scene = try SCNScene(url:output,options:nil)
+        XCTAssertNotNil(scene.rootNode.childNode(withName:ProjectUSDCExporter.name("floor_"+revision.floors[0].id.uuidString),recursively:true))
+        XCTAssertNotNil(scene.rootNode.childNode(withName:ProjectUSDCExporter.name("room_"+revision.floors[0].house.allRooms[0].id.uuidString),recursively:true))
+        XCTAssertEqual(try Data(contentsOf:package.appendingPathComponent(FileLayout.HousePackageFile.usdz)),Data("original native model".utf8))
+        if let root = ProcessInfo.processInfo.environment["DWALK_LEGACY_EXPORT_FIXTURE"] {
+            let folder = URL(fileURLWithPath:root,isDirectory:true)
+            try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+            let target = folder.appendingPathComponent("accepted-house.usdz")
+            try Data(contentsOf:output).write(to:target,options:.atomic)
+            try RoomPackage.encoder.encode(revision).write(to:folder.appendingPathComponent("accepted-layout.json"),options:.atomic)
+            // Compare the public export route with the accepted pre-native mesh;
+            // this checks conversion consistency, not physical scan accuracy.
+            let expected:[[String:Any]] = revision.floors.flatMap { floor in
+                let mesh = ProjectArchitecturalMesh.build(floor)
+                return Array(Set(mesh.groups.map(\.name))).sorted().map { key -> [String:Any] in
+                    let parts = key.components(separatedBy:"/")
+                    let indices = mesh.groups.filter { $0.name == key }.flatMap { mesh.triangles[$0.triangles] }.flatMap { [$0.x,$0.y,$0.z] }
+                    let points = indices.map { mesh.positions[Int($0)] },elevation = Float(floor.elevation ?? 0)
+                    return ["floor":ProjectUSDCExporter.name("floor_"+floor.id.uuidString),
+                            "room":ProjectUSDCExporter.name("room_"+String(parts[1].dropFirst(5).prefix(36))),
+                            "element":ProjectUSDCExporter.name(parts[2]),"triangles":indices.count/3,
+                            "min":[points.map(\.x).min()!,points.map(\.y).min()!+elevation,points.map(\.z).min()!],
+                            "max":[points.map(\.x).max()!,points.map(\.y).max()!+elevation,points.map(\.z).max()!]]
+                }
+            }
+            try JSONSerialization.data(withJSONObject:expected,options:[.sortedKeys,.prettyPrinted]).write(to:folder.appendingPathComponent("expected.json"),options:.atomic)
+        }
+    }
+    func testAcceptedLayoutOffersModelEvenWithoutOriginalModelAndFailureKeepsDestination() throws {
+        var (subject,_,package) = try acceptedHouseSubject()
+        try FileManager.default.removeItem(at:package.appendingPathComponent(FileLayout.HousePackageFile.usdz))
+        subject.usdzURL = nil
+        XCTAssertTrue(ExportService.availableFormats(for:subject).contains(.usdzParametric))
+        let service = ExportService(),destination = tmp.appendingPathComponent(ExportService.fileName(for:subject,format:.usdzMesh))
+        let original = Data("last good export".utf8);try original.write(to:destination)
+        XCTAssertThrowsError(try service.export(subject,format:.usdzMesh,to:tmp))
+        XCTAssertEqual(try Data(contentsOf:destination),original)
+        XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath:tmp.path).contains(where:{$0.hasPrefix(".export-writing-")}))
+    }
+    func testExportDoesNotReplaceDirectoryAtFileDestination() throws {
+        let subject = ExportSubject(record:record,house:house,packageURL:nil)
+        let destination = tmp.appendingPathComponent(ExportService.fileName(for:subject,format:.json),isDirectory:true)
+        try FileManager.default.createDirectory(at:destination,withIntermediateDirectories:false)
+        let retained = destination.appendingPathComponent("keep.txt");try Data("keep".utf8).write(to:retained)
+        XCTAssertThrowsError(try ExportService().export(subject,format:.json,to:tmp))
+        XCTAssertEqual(try Data(contentsOf:retained),Data("keep".utf8))
+    }
+    func testAcceptedTypedEvidenceIsFrozenAndMissingEvidenceCannotReplaceExistingModel() throws {
+        let (subject,original,package) = try acceptedHouseSubject()
+        let floor = original.floors[0],room = floor.house.allRooms[0]
+        let empty = ElementMeasurement.Document(projectID:original.projectID)
+        let (snapshot,observation) = try ElementMeasurementEntry.make(document:empty,floor:floor,roomID:room.id,
+            elementID:room.openings[0].id,quantity:.openingHeight,source:.laser,values:[1.9])
+        let document = try ElementMeasurementStore.append(root:package,projectID:original.projectID,expectedRevision:0,
+            floor:floor,snapshots:[snapshot],observations:[observation])
+        var revision = original;revision.revision += 1
+        revision.floors[0] = try ElementDimensionOverride.propose(observation,document:document,floor:floor).adjusted
+        try ProjectLayoutStore.apply(revision,expectedRevision:1,root:package)
+        let frozen = try subject.resolvingAcceptedLayout()
+        XCTAssertEqual(frozen.acceptedLayout,revision);XCTAssertEqual(frozen.acceptedMeasurementEvidence,document)
+        try FileManager.default.removeItem(at:ElementMeasurementStore.url(root:package,projectID:original.projectID))
+        XCTAssertEqual(try frozen.resolvingAcceptedLayout().acceptedMeasurementEvidence,document)
+        #if os(macOS)
+        let zip = try ExportService().export(frozen,format:.zip,to:tmp.appendingPathComponent("frozen-evidence"))
+        let unpacked = tmp.appendingPathComponent("evidence-unpacked")
+        let unzip = Process();unzip.executableURL = URL(fileURLWithPath:"/usr/bin/unzip")
+        unzip.arguments = ["-q",zip.path,"-d",unpacked.path];try unzip.run();unzip.waitUntilExit()
+        XCTAssertEqual(unzip.terminationStatus,0)
+        let evidenceURL = unpacked.appendingPathComponent(ExportService.folderName(for:frozen)).appendingPathComponent("Data/element-measurements.json")
+        XCTAssertEqual(try JSONDecoder().decode(ElementMeasurement.Document.self,from:Data(contentsOf:evidenceURL)),document)
+        #endif
+        let destination = tmp.appendingPathComponent(ExportService.fileName(for:subject,format:.usdzParametric))
+        let old = Data("existing good model".utf8);try old.write(to:destination)
+        XCTAssertThrowsError(try ExportService().export(subject,format:.usdzParametric,to:tmp))
+        XCTAssertEqual(try Data(contentsOf:destination),old)
+    }
+    func testFrozenOriginalDoesNotAdoptALaterAcceptedModelAndRecoveryDirectoryIsKept() throws {
+        var (subject,_,_) = try acceptedHouseSubject()
+        subject.layoutSnapshot = .original;subject.usdzURL = nil
+        XCTAssertFalse(ExportService.availableFormats(for:subject).contains(.usdzParametric))
+        let destination = tmp.appendingPathComponent(ExportService.fileName(for:subject,format:.json))
+        let backup = PackageReplacement.backup(for:destination)
+        try FileManager.default.createDirectory(at:backup,withIntermediateDirectories:false)
+        let retained = backup.appendingPathComponent("keep.txt");try Data("keep recovery".utf8).write(to:retained)
+        XCTAssertThrowsError(try ExportService().export(subject,format:.json,to:tmp))
+        XCTAssertEqual(try Data(contentsOf:retained),Data("keep recovery".utf8))
+        XCTAssertFalse(FileManager.default.fileExists(atPath:destination.path))
+    }
+    #if os(macOS)
+    func testAcceptedArchiveIncludesOneFrozenRevision() throws {
+        let (subject,revision,_) = try acceptedHouseSubject()
+        let zip = try ExportService().export(subject,format:.zip,to:tmp.appendingPathComponent("delivery"))
+        let out = tmp.appendingPathComponent("unpacked")
+        let process = Process();process.executableURL = URL(fileURLWithPath:"/usr/bin/unzip")
+        process.arguments = ["-q",zip.path,"-d",out.path];try process.run();process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus,0)
+        let data = out.appendingPathComponent(ExportService.folderName(for:subject)).appendingPathComponent("Data/accepted-layout.json")
+        XCTAssertEqual(try RoomPackage.decoder.decode(ProjectLayoutRevision.self,from:Data(contentsOf:data)),revision)
+    }
+    #endif
 }

@@ -12,6 +12,7 @@ struct WallMeasurementEditor:View {
     @State private var reviewTask:Task<Void,Never>?
     @State private var reviewing = false
     @Environment(\.locale) private var locale
+    @AppStorage("measurementUnit") private var displayUnit:MeasurementUnit = .both
     @State private var correction:FieldLengthCorrection.Proposal?
     @State private var keepStart = true
     private var walls:[Wall] { LayoutWallInventory.items(floor.house).map(\.wall) }
@@ -48,9 +49,16 @@ struct WallMeasurementEditor:View {
                 }
                 ForEach(floor.fieldWallLengths ?? []) { field in
                     VStack(alignment:.leading) {
-                        Text(String(field.wallID.uuidString.prefix(8))+" · "+String(format:"%.3f",field.metres)+" m")
+                        Text(String(field.wallID.uuidString.prefix(8))+" · "+MeasurementFormat.length(field.metres,unit:displayUnit,locale:locale))
+                        if let evidence = floor.elementDimensionOverrides?.first(where:{$0.quantity == .wallLength && $0.targets.contains(where:{$0.elementID == field.wallID})}) {
+                            Text(AppLanguage.text(MeasurementEvidenceLabels.source(evidence.source),locale:locale)).font(.caption)
+                            Text("Physical accuracy unknown · device validation pending").font(.caption).foregroundStyle(.secondary)
+                        }
                         if field.locked { Label("Locked",systemImage:"lock").font(.caption) }
-                        Button("Remove field length") { floor.fieldWallLengths?.removeAll {$0.wallID == field.wallID} }
+                        Button("Remove field length") {
+                            floor.fieldWallLengths?.removeAll {$0.wallID == field.wallID}
+                            floor.elementDimensionOverrides?.removeAll {$0.quantity == .wallLength && $0.targets.contains(where:{$0.elementID == field.wallID})}
+                        }
                     }
                 }
                 ForEach(LayoutMeasurementResolution.lengthConflicts(floor)) { conflict in
@@ -129,6 +137,6 @@ struct WallMeasurementEditor:View {
         let roomIDs = floor.house.allRooms.filter { $0.walls.contains { $0.id == selected } }.map(\.id)
         let value = SharedWallMeasurement(roomIDs:roomIDs,wallIDs:[selected],thickness:thickness,spread:nil,source:.manuallyVerified,locked:true)
         do { floor = try LayoutMeasurementResolution.merging(value,into:floor) }
-        catch { error = AppLanguage.text("This value conflicts with a locked thickness. Review or remove the existing measurement before replacing it.") }
+        catch { self.error = AppLanguage.text("This value conflicts with a locked thickness. Review or remove the existing measurement before replacing it.") }
     }
 }

@@ -1,8 +1,8 @@
 import Foundation
 
 enum RevitHouseMapper {
-    static func map(_ house: House, model: IFCModel, options: RevitExportOptions,featuresByStory:[Int:[ArchitecturalFeature]] = [:]) throws {
-        if options.useResolvedArchitecture { try RevitResolvedHouseMapper.map(house,model:model,options:options,featuresByStory:featuresByStory); return }
+    static func map(_ house: House, model: IFCModel, options: RevitExportOptions,featuresByStory:[Int:[ArchitecturalFeature]] = [:],spaceShapes:[UUID:Int] = [:],spaceVolumes:[UUID:Double] = [:]) throws {
+        if options.useResolvedArchitecture { try RevitResolvedHouseMapper.map(house,model:model,options:options,featuresByStory:featuresByStory,spaceShapes:spaceShapes,spaceVolumes:spaceVolumes); return }
         let stories = house.stories.sorted { $0.index < $1.index }
         guard Set(stories.map(\.index)).count == stories.count else { throw RevitIFCExporter.Failure.invalid("Duplicate storey index") }
         var derivedElevation = 0.0
@@ -70,10 +70,13 @@ enum RevitHouseMapper {
                         ("ThicknessMethod","IFCLABEL('Presentation thickness; not a measured structural assembly')")])
                     let space = model.product("IFCSPACE",key:roomKey+"/space",name:room.name,
                         placement:model.placement(.init(x:0,y:0,z:elevation)),
-                        shape:model.extrusion(profile,length:room.ceilingHeight.upperBound),suffix:",.ELEMENT.,.INTERNAL.,$")
+                        shape:spaceShapes[room.id] ?? model.extrusion(profile,length:room.ceilingHeight.upperBound),suffix:",.ELEMENT.,.INTERNAL.,$")
+                    RevitEnvelopeMapper.spaceScope(space,key:roomKey,qualified:spaceShapes[room.id] != nil,model:model)
                     model.aggregate(parent:storey,children:[space],key:roomKey+"/space")
                     let quantity = model.writer.add("IFCQUANTITYAREA","'NetFloorArea',$,$,\(IFCWriter.number(Polygon2D.area(room.floorPolygon)))" + (options.schema == .ifc4 ? ",$" : ""))
-                    let quantities = model.writer.add("IFCELEMENTQUANTITY","\(IFCWriter.guid(roomKey+"/area")),#\(model.owner),'BaseQuantities',$,$,(#\(quantity))")
+                    var quantityIDs = [quantity]
+                    if let volume = spaceVolumes[room.id] { quantityIDs.append(model.writer.add("IFCQUANTITYVOLUME","'NetVolume',$,$,\(IFCWriter.number(volume))"+(options.schema == .ifc4 ? ",$" : ""))) }
+                    let quantities = model.writer.add("IFCELEMENTQUANTITY","\(IFCWriter.guid(roomKey+"/area")),#\(model.owner),'BaseQuantities',$,$,\(IFCWriter.refs(quantityIDs))")
                     model.writer.add("IFCRELDEFINESBYPROPERTIES","\(IFCWriter.guid(roomKey+"/areaRelation")),#\(model.owner),$,$,(#\(space)),#\(quantities)")
                 } else { model.warnings.append("Room \(room.name) has no usable floor polygon. Slab and space geometry omitted.") }
             }

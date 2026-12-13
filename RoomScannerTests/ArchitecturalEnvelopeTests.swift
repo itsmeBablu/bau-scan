@@ -10,6 +10,18 @@ final class ArchitecturalEnvelopeTests:XCTestCase {
         let faces = [f(.wall,[a,b,c,d,e]),f(.wall,[E,D,C,B,A]),f(.floor,[a,A,B,b]),f(.wall,[b,B,C,c]),f(.slope,[c,C,D,d]),f(.slope,[d,D,E,e]),f(.wall,[e,E,A,a])]
         let envelope = ArchitecturalEnvelope(faces:faces)
         XCTAssertEqual(try XCTUnwrap(envelope.analyze().volume),40,accuracy:1e-8)
+        // Raise both ridge ends through the same axis projection used by the
+        // 3D editor. Incident gables/slopes stay planar and share their corners.
+        let camera = EnvelopeCornerProjection(yaw:-Double.pi/4,pitch:.pi/6)
+        var roof = faces[4].vertices
+        for i in [2,3] {
+            let target = TechnicalPoint3(x:roof[i].x,y:roof[i].y+0.5,z:roof[i].z)
+            roof[i] = try XCTUnwrap(camera.moved(roof[i],by:camera.project(target)-camera.project(roof[i]),along:.y))
+        }
+        let raised = try envelope.replacing(faceID:faces[4].id,vertices:roof,openings:[])
+        XCTAssertEqual(try XCTUnwrap(raised.analyze().volume),45,accuracy:1e-8)
+        for i in [0,1,4,5] { XCTAssertEqual(raised.faces[i].originalVertices,faces[i].vertices) }
+        XCTAssertEqual(envelope.faces,faces)
         XCTAssertEqual(try XCTUnwrap(faces[4].slopeFromHorizontal),45,accuracy:1e-8)
         let junctions = envelope.junctionMeasurements()
         XCTAssertEqual(junctions.filter { $0.kind == "Wall-to-slope" }.count,2)

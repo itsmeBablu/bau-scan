@@ -69,7 +69,7 @@ struct SurveyPhotoThumbnailView: View {
                 ProgressView()
             }
         }
-        .task(id: data) {
+        .task(id:data,priority:.utility) {
             image = nil
             let decoded = try? await PhotoThumbnailCache.shared.image(data: data)
             guard !Task.isCancelled else { return }; image = decoded

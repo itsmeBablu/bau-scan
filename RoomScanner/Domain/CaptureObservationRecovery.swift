@@ -115,6 +115,12 @@ enum CaptureObservationRecovery {
         }
         let walls = report.surfaces.filter { $0.surface.category == .wall }
         let doors = report.surfaces.filter { $0.surface.category == .door }
+        guard doors.allSatisfy({ door in
+            !originalIDs.contains(door.surface.id) && !room.openings.contains { apertureMatches(door.surface,$0) }
+        }) else { throw CocoaError(.fileReadCorruptFile) }
+        guard walls.allSatisfy({Double($0.surface.dimensions.x)>=1 && missingLength($0.surface,among:room.walls)>=0.8}) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
         let wallIDs = Set(room.walls.map(\.id)+walls.map { $0.surface.id })
         guard doors.allSatisfy({ $0.surface.parentID.map(wallIDs.contains) == true }),
               walls.allSatisfy({ wall in doors.contains { door in

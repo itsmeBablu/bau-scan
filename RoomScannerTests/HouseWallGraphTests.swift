@@ -2,6 +2,48 @@ import XCTest
 @testable import RoomScanner
 
 final class HouseWallGraphTests: XCTestCase {
+    func testAbsorbedUnrelatedWallCannotBorrowAnotherSourcesSolid() throws {
+        var first = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"First")
+        first.id = UUID(uuidString:"00000000-0000-0000-0000-000000000001")!
+        var second = first;second.id = UUID(uuidString:"00000000-0000-0000-0000-000000000002")!
+        var replacements:[UUID:UUID] = [:]
+        for i in second.walls.indices {
+            let old = second.walls[i].id,new = UUID()
+            replacements[old] = new;second.walls[i].id = new
+        }
+        for i in second.openings.indices {
+            if let old = second.openings[i].wallID { second.openings[i].wallID = replacements[old] }
+        }
+        first.openings = []
+        let house = House(name:"Independent overlapping observations",stories:[.init(index:0,rooms:[first,second])])
+        let graph = HouseWallGraph(house:house)
+        for opening in second.openings {
+            let hosts = try XCTUnwrap(graph.openingHosts.first {$0.roomID == second.id && $0.openingID == opening.id})
+            XCTAssertFalse(hosts.wallIDs.isEmpty)
+            XCTAssertTrue(hosts.wallIDs.allSatisfy { id in graph.walls.contains {$0.id == id && $0.footprints.isEmpty} })
+        }
+        XCTAssertThrowsError(try RevitIFCExporter.export(house:house))
+    }
+    func testAbsorbedDuplicateSourceWallRetainsOpeningOnPhysicalOwner() throws {
+        var first = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"First region")
+        var second = first;second.id = UUID();second.name = "Repeated source region"
+        first.openings = []
+        let house = House(name:"Repeated source",stories:[.init(index:0,rooms:[first,second])])
+        let original = house,graph = HouseWallGraph(house:house)
+        XCTAssertTrue(graph.walls.contains {$0.footprints.isEmpty})
+        for opening in second.openings {
+            let hosts = try XCTUnwrap(graph.openingHosts.first {$0.roomID == second.id && $0.openingID == opening.id})
+            XCTAssertFalse(hosts.wallIDs.isEmpty)
+            for id in hosts.wallIDs {
+                let wall = try XCTUnwrap(graph.walls.first {$0.id == id})
+                XCTAssertFalse(wall.footprints.isEmpty)
+                XCTAssertTrue(wall.sourceWallIds.contains(try XCTUnwrap(opening.wallID)))
+            }
+        }
+        XCTAssertNoThrow(try RevitIFCExporter.export(house:house))
+        XCTAssertEqual(house,original)
+        XCTAssertEqual(second.openings,original.allRooms[1].openings)
+    }
     func testCoincidentStoreysNeverMergeWallsOrLoseFloors() {
         var lower = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"Lower")
         lower.openings = []; lower.objects = []

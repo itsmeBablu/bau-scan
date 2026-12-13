@@ -5,6 +5,9 @@ import Foundation
 enum ProjectFloorReview {
     static func messages(_ floor:ProjectLayoutRevision.Floor) -> [String] {
         var result:[String] = []
+        for record in floor.elementDimensionOverrides ?? [] where !record.matchesCurrentGeometry(floor) {
+            result.append(floor.name+": historical field-dimension association "+record.observationID.uuidString+"; target geometry requires review, original measurement evidence retained.")
+        }
         if !floor.areas.boundaryComplete { result.append(floor.name+": floor boundary requires review; areas are provisional.") }
         if let separation = floor.floorSeparation,!separation.unassignedElementIDs.isEmpty {
             result.append(floor.name+": floor separation retained "+String(separation.unassignedElementIDs.count)+" unassigned elements in original capture "+separation.sourceCaptureID.uuidString+"; consult accepted JSON/source evidence before treating this floor as complete.")

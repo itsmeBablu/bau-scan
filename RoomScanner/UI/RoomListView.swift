@@ -118,7 +118,7 @@ struct RoomListView: View {
                     let clean = pendingScanName.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !clean.isEmpty, let chosen = requestedScanMode else { return }
                     confirmedScanName = clean
-                    requestedScanName = nil
+                    requestedScanMode = nil
                     pendingScanName = ""
                     scanMode = chosen
                 }

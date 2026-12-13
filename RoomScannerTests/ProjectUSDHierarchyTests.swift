@@ -1,5 +1,8 @@
 import XCTest
 import SceneKit
+#if canImport(USDKit)
+import USDKit
+#endif
 @testable import RoomScanner
 
 final class ProjectUSDHierarchyTests:XCTestCase {
@@ -9,6 +12,7 @@ final class ProjectUSDHierarchyTests:XCTestCase {
         let window = InclinedOpening(id:UUID(),hostFaceID:face.id,corners:[.init(x:1,y:1,z:1),.init(x:2,y:1,z:1),.init(x:2,y:2,z:2),.init(x:1,y:2,z:2)],confirmed:true)
         let floor = ProjectLayoutRevision.Floor(id:UUID(),name:"Attic",order:2,elevation:6,house:House(room:room),sources:[],envelope:.init(faces:[face]),inclinedOpenings:[window])
         let revision = ProjectLayoutRevision(projectID:UUID(),revision:1,floors:[floor],unresolved:[])
+
         for ext in ["usdc","usdz"] {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+"."+ext)
             defer { try? FileManager.default.removeItem(at:url) }
@@ -140,5 +144,105 @@ final class ProjectUSDHierarchyTests:XCTestCase {
                 try JSONSerialization.data(withJSONObject:expected,options:[.sortedKeys,.prettyPrinted]).write(to:folder.appendingPathComponent("direct-hierarchy-expected.json"))
             }
         }
+    }
+}
+
+extension ProjectUSDHierarchyTests {
+    func testMultiPitchRoofAndSevenSidedGablesRetainPolygonWindowAcrossNativeExports() throws {
+        var floorBuilder = FloorPlanBuilder();floorBuilder.alignToLongestWall = false
+        let room = floorBuilder.build(from:SyntheticRooms.rectangularRoom(origin:.init(x:-2,y:-5),width:4,depth:5),name:"Training room")
+        let tops:[(Double,Double)] = [(-2,1),(-1,2.5),(0,3),(1,2.5),(2,1)]
+        func point(_ x:Double,_ y:Double,_ z:Double) -> TechnicalPoint3 { .init(x:x,y:y,z:z) }
+        func face(_ kind:ArchitecturalEnvelope.Face.Kind,_ p:[TechnicalPoint3]) -> ArchitecturalEnvelope.Face { .init(id:UUID(),kind:kind,vertices:p,inferred:false) }
+        let profile = [point(-2,0,0),point(2,0,0)]+tops.reversed().map { point($0.0,$0.1,0) }
+        var faces = [face(.floor,[point(-2,0,0),point(2,0,0),point(2,0,5),point(-2,0,5)]),
+                     face(.wall,Array(profile.reversed())),face(.wall,profile.map { point($0.x,$0.y,5) }),
+                     face(.wall,[point(-2,0,0),point(-2,0,5),point(-2,1,5),point(-2,1,0)]),
+                     face(.wall,[point(2,0,0),point(2,1,0),point(2,1,5),point(2,0,5)])]
+        for i in 0..<4 {
+            let a = tops[i],b = tops[i+1]
+            faces.append(face(.slope,[point(a.0,a.1,0),point(a.0,a.1,5),point(b.0,b.1,5),point(b.0,b.1,0)]))
+        }
+        let envelope = ArchitecturalEnvelope(faces:faces)
+        XCTAssertEqual(try XCTUnwrap(envelope.analyze().volume),45,accuracy:1e-8)
+        XCTAssertEqual(faces[1].vertices.count,7)
+        XCTAssertEqual(faces.filter {$0.kind == .slope}.count,4)
+        func pane(_ x:Double,_ z:Double) -> TechnicalPoint3 { point(x,1+1.5*(x+2),z) }
+        let opening = InclinedOpening(id:UUID(),hostFaceID:faces[5].id,corners:[pane(-1.85,1),pane(-1.25,1),pane(-1.25,2),pane(-1.55,2.3),pane(-1.85,2)],confirmed:true,polygonal:true)
+        _ = try opening.measure(host:faces[5])
+        let floor = ProjectLayoutRevision.Floor(id:UUID(),name:"Multi-pitch attic",order:2,elevation:6,house:House(room:room),sources:[],envelope:envelope,inclinedOpenings:[opening])
+        let revision = ProjectLayoutRevision(projectID:UUID(),revision:1,floors:[floor],unresolved:[])
+        // This complete four-slope envelope must drive the IFC space rather
+        // than a rectangular prism based on the room's wall-height surrogate.
+        if floor.name == "Multi-pitch attic" {
+            let model = IFCModel(options:.init(),key:"multipitch-space",name:"Test")
+            XCTAssertNotNil(RevitEnvelopeMapper.closedSpaceShape(floor,model:model))
+            for schema in [RevitExportOptions.Schema.ifc4,.ifc2x3] {
+                var options = RevitExportOptions();options.schema = schema
+                let data = try RevitIFCExporter.export(projectLayout:revision,projectName:"Multi-pitch",options:options)
+                XCTAssertTrue(String(decoding:data,as:UTF8.self).contains("IFCQUANTITYVOLUME('NetVolume',$,$,45."))
+            }
+        }
+        let scene = try ProjectUSDCExporter.makeScene(revision)
+        XCTAssertEqual(scene.rootNode.childNode(withName:ProjectUSDCExporter.name("roof_window_"+opening.id.uuidString),recursively:true)?.geometry?.elements.first?.primitiveCount,3)
+        if let inspection = ProcessInfo.processInfo.environment["DWALK_LAYOUT_INSPECTION"] {
+            let folder = URL(fileURLWithPath:inspection,isDirectory:true)
+            try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+            try JSONEncoder().encode(revision).write(to:folder.appendingPathComponent("multipitch-layout.json"))
+            for ext in ["usdc","usdz"] { try ProjectUSDCExporter.write(revision,to:folder.appendingPathComponent("multipitch."+ext)) }
+            try ProjectOBJExporter.data(revision,projectName:"Commercial attic").write(to:folder.appendingPathComponent("multipitch.obj"))
+            var expected:[[String:Any]] = [["floor":ProjectUSDCExporter.name("floor_"+floor.id.uuidString),"room":"interior_envelope","element":ProjectUSDCExporter.name("face_"+faces[5].id.uuidString),"area":(5-0.69)*sqrt(3.25),"min":[-2,7,0],"max":[-1,8.5,5]]]
+            let mesh = ProjectArchitecturalMesh.build(floor)
+            for group in mesh.groups {
+                let parts = group.name.components(separatedBy:"/")
+                let indices = mesh.triangles[group.triangles].flatMap { [$0.x,$0.y,$0.z] }
+                let vertices = indices.map { mesh.positions[Int($0)] }
+                expected.append(["floor":ProjectUSDCExporter.name("floor_"+floor.id.uuidString),"room":ProjectUSDCExporter.name("room_"+room.id.uuidString),"element":ProjectUSDCExporter.name(parts[2]),"triangles":indices.count/3,"min":[vertices.map(\.x).min()!,vertices.map(\.y).min()!+6,vertices.map(\.z).min()!],"max":[vertices.map(\.x).max()!,vertices.map(\.y).max()!+6,vertices.map(\.z).max()!]])
+            }
+            try JSONSerialization.data(withJSONObject:expected,options:[.sortedKeys]).write(to:folder.appendingPathComponent("multipitch-expected.json"))
+            for schema in [RevitExportOptions.Schema.ifc4,.ifc2x3] {
+                var options = RevitExportOptions();options.schema = schema
+                try RevitIFCExporter.export(projectLayout:revision,projectName:"Commercial attic",options:options).write(to:folder.appendingPathComponent(schema == .ifc4 ? "multipitch-ifc4.ifc" : "multipitch-ifc2x3.ifc"))
+            }
+        }
+    }
+}
+
+
+extension ProjectUSDHierarchyTests {
+    func testNativeFilesAuthorMaterialBindingSchemaAndMetreMetadata() throws {
+        #if canImport(USDKit)
+        guard #available(macOS 27.0,iOS 27.0,macCatalyst 27.0,*) else { throw XCTSkip("Public USDKit export is unavailable on this runtime") }
+        let room = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"Room")
+        let floor = ProjectLayoutRevision.Floor(id:UUID(),name:"Floor",order:1,elevation:3,house:House(room:room),sources:[])
+        let revision = ProjectLayoutRevision(projectID:UUID(),revision:1,floors:[floor],unresolved:[])
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:folder) }
+        for ext in ["usdc","usdz"] {
+            let url = folder.appendingPathComponent("Floor."+ext)
+            try ProjectUSDCExporter.write(revision,to:url)
+            let stage = try USDStage.open(url)
+            XCTAssertTrue(stage.hasAuthoredMetersPerUnit)
+            XCTAssertEqual(stage.metersPerUnit,1)
+            XCTAssertEqual(stage.upAxis,"Y")
+            let bound = stage.descendants.filter { $0.hasRelationship(named:"material:binding") }
+            XCTAssertFalse(bound.isEmpty)
+            for prim in bound { XCTAssertTrue(prim.hasAPISchema("MaterialBindingAPI")) }
+        }
+        #else
+        throw XCTSkip("Build SDK has no public USDKit")
+        #endif
+    }
+
+    func testUnsupportedNativeExtensionDoesNotTouchExistingDestination() throws {
+        let room = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"Room")
+        let floor = ProjectLayoutRevision.Floor(id:UUID(),name:"Ground",order:0,elevation:0,house:House(room:room),sources:[])
+        let revision = ProjectLayoutRevision(projectID:UUID(),revision:1,floors:[floor],unresolved:[])
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".obj")
+        defer { try? FileManager.default.removeItem(at:url) }
+        let bytes = Data("existing OBJ delivery".utf8);try bytes.write(to:url)
+        XCTAssertThrowsError(try ProjectUSDCExporter.write(revision,to:url))
+        XCTAssertEqual(try Data(contentsOf:url),bytes)
     }
 }

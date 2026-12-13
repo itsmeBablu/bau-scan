@@ -770,3 +770,110 @@ independent revision 2 edit. Removal completion must preserve an intervening pro
 note in memory and on disk. Retain ProjectScanRemovalTests for dependencies, stale
 catalogues and retained trash. Manually test root switches during these operations;
 the broader asynchronous duplication/root-switch review remains outstanding.
+
+## 11 December — native USD schema and material gate
+
+Read `docs/assembly/USD_EXPORT_CONFORMANCE.md`. On iOS/macOS 27 the writer now
+uses public USDKit to add missing MaterialBindingAPI declarations while retaining
+the accepted hierarchy, metre units and geometry. No third-party dependency was
+added. Older runtimes retain the explicit manifest limitation; do not claim their
+material conformance is fixed. Confirm USDKit is weak-linked in hardware builds.
+
+With an existing OpenUSD Python environment, run
+`python Scripts/test_check_project_usd_schema.py`, then independently run
+`python Scripts/check_project_usd_schema.py <actual-output.usdc> --strict-warnings --output <schema-report.json>`
+and the equivalent actual USDZ. Also run the existing inspect_project_usd.py
+geometry/ID/bounds/area gate. Missing readers/validators are unavailable, not
+passes. Passing tooling tests do not certify an app-generated file. Preserve the
+negative SceneKit-only fixture and the failed Model I/O/RealityKit trial results.
+Run ProjectUSDHierarchyTests and ProjectLayoutExporterTests on Mac/iOS, including
+the direct material-schema/metre assertions and unsupported-extension preservation.
+Do not replace a real native file with an asset bundle under a USD extension.
+
+## 11 December — aligned-capture evidence preservation
+
+Run ElementDimensionOverrideTests, ProjectFloorAssemblyTests, JointRoomPlacementTests
+and RegistrationQualityTests. Adding another aligned capture after an applied
+measurement must retain its lock/observation/snapshot, keep the old room and new
+local dimensions unchanged, Accept/reopen and Undo successfully, and leave the
+independent measurement companion byte-identical. Local/cloud copies of the same
+capture identity must reject. Retaining prior scoped jointPlacement is essential:
+clearing it must not revive old source residuals as independent thickness evidence.
+
+Physically edit the draft from another window while room matching is open, then
+try Add. It must reject, preserve the current floor and ask to reopen; a stale
+background proposal must not repopulate the invalidated matches. Rapid double Add
+while dismissing must not insert a capture twice. These are native UI acceptance
+gates, not proven by compiling or by the domain tests alone.
+
+## 11 December — mutually unique placement proposals
+
+Run RoomFeatureAlignmentTests, ProjectFloorAssemblyTests and JointRoomPlacementTests.
+Two nearby source corners competing for one target must require review; reversing
+the direction must also remain ambiguous. A unique counterpart must still yield
+a proposal. Distinct supported doorway placements must remain alternatives and
+input room/wall/opening permutation must not choose a different correspondence.
+Negative world coordinates and malformed nonfinite points must not trap grid
+indexing. On device verify the ambiguity caption, manual feature selection,
+combined preview and explicit Add; no proposal may move geometry by itself.
+Performance of large commercial layouts still needs representative measurement.
+
+
+## 11 December — joint connection evidence
+
+Run JointRoomPlacementTests and the complete Mac/iOS suites after changes to
+ProjectLayoutRevision validation. Invalid stored poses, false residuals,
+disconnected graph nodes and collapsed point pairs must reject. Reapplying the
+same supported constraints, including reverse direction and reordered pairs,
+must leave the floor exactly unchanged. Suggestions must only populate review
+points: Add connection, Preview, Apply to draft and Accept remain explicit.
+Manually verify stale-view cancellation, individual removal, rapid repeated
+confirmation and close-corner selection. The picker still needs zoom/pan before
+claiming close-corner interaction acceptance.
+
+Checkpoint: full Mac 924 tests / 2 skipped / 0 failures; full iOS simulator
+945 tests / 2 skipped / 0 failures. Logs:
+/tmp/dwalk-20261211-joint-full-mac.log and
+/tmp/dwalk-20261211-joint-full-ios.log. No device installation or physical replay.
+
+
+## 11 December — close-corner picker and repeatable endpoint repairs
+
+Run FeatureSelectionViewportTests, RoomFeatureAlignmentTests,
+JointRoomPlacementTests, ProjectFloorAssemblyTests, PlanAdjustmentEngineTests,
+OpeningHostRepairTests and AdjustedRoomBoundariesTests on both schemes (Mac test
+target is RoomScannerMacTests; iOS is RoomScannerTests). Verify 2 cm distinct
+corners and small unresolved endpoint gaps are not promoted to unique automatic
+matches. Enlarge and select actual points without changing source coordinates.
+Reordering walls must not choose a different compatible junction; applying the
+same supported repair twice must introduce no movement or repeated changes.
+Keep conflicting short returns, locks and door/window observations intact.
+
+On device: fit-view vertical scrolling; pinch about an off-centre corner;
+zoom/pan to two adjacent jambs, select/remove them individually; Fit; source
+switch; interrupted pinch; VoiceOver selection; same-order pair confirmation,
+Preview/Apply/Accept/Undo. Domain tests/builds do not certify these interactions.
+No installation is authorized now; preserve app data when later requested.
+
+
+## 11 December — shared GeometryKit integration
+
+Run `swift test --package-path Packages/GeometryKit` for the standalone public
+API and legacy wire fixtures. The package source must contain no Apple-only
+imports or external dependencies. App Geometry.swift aliases/re-exports these
+same types; Apple matrix helpers remain outside the package. Run both full app
+schemes after shared type extraction because serialization/builders/exports and
+all native adapters depend on it. Run SharedGeometryAdapterTests to prove actual
+assignment compatibility and historic geometry decoding (not a copied library).
+
+The first extraction passed 22 standalone checks, 932 Mac tests (2 skipped, zero
+failures), and signed iPhone compilation. iOS full suite was still running when
+this paragraph was written; consult the later result, not an earlier baseline.
+Build 3193 installed in place on the paired iPhone; locked-device launch refusal
+is not app startup acceptance. Verify scanner/media/saved-project behavior after
+unlocking and retain native source/field/device gates. Older-toolchain and Linux
+package execution are still unverified; no portability claim from imports alone.
+
+## IFC engineering length-unit gate
+
+In the existing independent IfcOpenShell environment, run `python Scripts/validate_ifc.py <app-generated.ifc> --require-metres` alongside expected `--storeys` and `--pipes` counts where known. Preserve input bytes. A disposable millimetre-prefixed copy must reject; schema/geometry validity alone does not establish intended units or physical accuracy. Missing reader is unavailable, not a pass. Review reported void/fill counts against the fixture inventory.

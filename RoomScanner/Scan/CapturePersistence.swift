@@ -56,6 +56,15 @@ import Observation
         try await write(value,key:"room-"+value.scan.id.uuidString)
         if !value.partial { completedRooms += 1 }
     }
+    /// Opaque RoomPlan recovery data is encoded before entering this method.
+    /// An unsupported Apple encoder must not poison ordinary checkpoint status.
+    func writeEncodedRecovery(_ data:Data,key:String) async throws {
+        do {
+            try await prepare()
+            guard let store else { throw CocoaError(.fileWriteUnknown) }
+            try await store.writeLatest(id,key:key,data:data)
+        } catch { failure = error.localizedDescription;throw error }
+    }
     func rooms() async throws -> [PersistedRoom] {
         guard let store else { throw CocoaError(.fileReadUnknown) }
         return try await store.latestValues(id,prefix:"room-").map { try JSONDecoder().decode(PersistedRoom.self,from:$0.data) }

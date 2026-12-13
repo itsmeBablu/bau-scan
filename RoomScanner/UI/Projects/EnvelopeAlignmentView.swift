@@ -26,15 +26,39 @@ struct EnvelopeAlignmentView:View {
             Section {
                 Text("Select at least three matching, non-collinear points in the same order. Coordinates are metres, Y up. Use observed corners at different heights.").font(.caption)
                 Text("Survey matches: \(survey.count) · Architectural matches: \(target.count)")
+                Text("Add matching points in pairs. Selected numbers show the correspondence order; each point can be used once.").font(.caption).foregroundStyle(.secondary)
+                Button("Undo last matching pair") {
+                    let count = max(0,max(survey.count,target.count)-1)
+                    survey = Array(survey.prefix(count));target = Array(target.prefix(count))
+                }.disabled(survey.isEmpty && target.isEmpty)
                 Button("Clear matches") { survey = [];target = [] }
             }
             if let envelope {
                 Section("Survey vertices") {
                     EnvelopeScenePreview(envelope:envelope)
-                    ForEach(Array(surveyPoints.enumerated()),id:\.offset) { i,p in Button("\(i+1): "+label(p)) { if survey.count < 12 { survey.append(p) } } }
+                    ForEach(Array(surveyPoints.enumerated()),id:\.offset) { i,p in
+                        Button { survey.append(p) } label: {
+                            HStack {
+                                Text("\(i+1): "+label(p));Spacer()
+                                if let selected = survey.firstIndex(of:p) { Text("#\(selected+1)").monospacedDigit() }
+                            }
+                        }.disabled(survey.contains(p) || survey.count >= 12 || survey.count > target.count)
+                    }
                 }
                 Section("Architectural corners") {
-                    ForEach(Array(floorPoints.enumerated()),id:\.offset) { i,p in Button("\(i+1): "+label(p)) { if target.count < 12 { target.append(p) } } }
+                    ForEach(Array(floorPoints.enumerated()),id:\.offset) { i,p in
+                        Button { target.append(p) } label: {
+                            HStack {
+                                Text("\(i+1): "+label(p));Spacer()
+                                if let selected = target.firstIndex(of:p) { Text("#\(selected+1)").monospacedDigit() }
+                            }
+                        }.disabled(target.contains(p) || target.count >= 12 || target.count > survey.count)
+                    }
+                }
+                if survey.count != target.count {
+                    Text("Choose the corresponding point on the other model to complete this pair.").font(.caption).foregroundStyle(.secondary)
+                } else if survey.count >= 3 && result == nil {
+                    Text("These matches cannot define a consistent rigid alignment. Check the pairing and use corners spread across the room.").font(.caption).foregroundStyle(.secondary)
                 }
                 if let result {
                     Section("Aligned preview") {

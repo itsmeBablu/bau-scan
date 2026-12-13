@@ -54,6 +54,7 @@ enum RegisteredDepthPlaneRefinement {
               frames.reduce(0,{$0+$1.keyframe.estimatedBytes}) <= 64*1_048_576 else { throw Failure.invalidInput }
         var points:[TechnicalPoint3] = [],weights:[Double] = [],counts:[UUID:Int] = [:],residuals:[UUID:Double] = [:]
         var frameKeys = Set<String>()
+        var frameRanges:[Range<Int>] = []
         for frame in frames.sorted(by:{$0.keyframe.id.uuidString < $1.keyframe.id.uuidString}) {
             try Task.checkCancellation()
             let photo = frame.keyframe,depth = photo.depth
@@ -72,6 +73,7 @@ enum RegisteredDepthPlaneRefinement {
             }
             guard eligible.count >= 16 else { throw Failure.insufficientSamples }
             let count = min(samplesPerFrame,eligible.count),m = depth.cameraTransform,k = depth.intrinsics
+            let start = points.count
             for i in 0..<count {
                 // Equal spatial-index quantiles, bounded per frame. Never fill
                 // missing depth or interpolate through an excluded obstruction.
@@ -85,9 +87,18 @@ enum RegisteredDepthPlaneRefinement {
                     z:m[2]*camera.x+m[6]*camera.y+m[10]*camera.z+m[14])
                 points.append(registration.apply(world));weights.append(frame.weight)
             }
+            frameRanges.append(start..<points.count)
             counts[photo.id] = count
         }
-        guard let plane = ObservedPlaneFit.fit(points,weights:weights) else { throw Failure.unsupportedPlane }
+        let tolerance = 0.03
+        guard let plane = ObservedPlaneFit.fit(points,weights:weights,tolerance:tolerance) else { throw Failure.unsupportedPlane }
+        // Global robust support can hide a whole contradictory viewpoint in an
+        // otherwise agreeing batch. Apply the same 80% support gate per frame;
+        // weights must not erase a registered frame's architectural conflict.
+        for range in frameRanges {
+            let supported = range.filter { abs(plane.signedDistance(points[$0])) <= tolerance }.count
+            guard Double(supported)/Double(range.count) >= 0.8 else { throw Failure.unsupportedPlane }
+        }
         try Task.checkCancellation()
         return .init(referenceID:frames[0].referenceID,plane:plane,sampleCount:points.count,samplesPerFrame:counts,registrationResiduals:residuals)
     }

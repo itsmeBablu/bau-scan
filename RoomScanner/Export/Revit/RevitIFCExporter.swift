@@ -55,7 +55,14 @@ enum RevitIFCExporter {
         if let house {
             var features:[Int:[ArchitecturalFeature]] = [:]
             for floor in acceptedFloors { features[floor.order] = floor.architecturalFeatures ?? [] }
-            try RevitHouseMapper.map(house,model:model,options:options,featuresByStory:features)
+            var spaceShapes:[UUID:Int] = [:]
+            var spaceVolumes:[UUID:Double] = [:]
+            for floor in acceptedFloors {
+                for (id,space) in RevitEnvelopeMapper.closedSpaces(floor,model:model) {
+                    spaceShapes[id] = space.shape;spaceVolumes[id] = space.volume
+                }
+            }
+            try RevitHouseMapper.map(house,model:model,options:options,featuresByStory:features,spaceShapes:spaceShapes,spaceVolumes:spaceVolumes)
         }
         if options.includeMEP {
             for input in technicalRooms.sorted(by: { $0.document.room.id.uuidString < $1.document.room.id.uuidString }) {

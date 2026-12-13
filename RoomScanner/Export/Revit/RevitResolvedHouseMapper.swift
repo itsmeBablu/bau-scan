@@ -2,7 +2,7 @@ import Foundation
 
 /// IFC Z-up architecture from the same per-storey graph as the cleaned plan/mesh.
 enum RevitResolvedHouseMapper {
-    static func map(_ house: House,model: IFCModel,options: RevitExportOptions,featuresByStory:[Int:[ArchitecturalFeature]] = [:]) throws {
+    static func map(_ house: House,model: IFCModel,options: RevitExportOptions,featuresByStory:[Int:[ArchitecturalFeature]] = [:],spaceShapes:[UUID:Int] = [:],spaceVolumes:[UUID:Double] = [:]) throws {
         guard Set(house.stories.map(\.index)).count == house.stories.count else { throw RevitIFCExporter.Failure.invalid("Duplicate storey index") }
         var nextElevation = 0.0
         for original in house.stories.sorted(by:{ $0.index < $1.index }) {
@@ -91,16 +91,20 @@ enum RevitResolvedHouseMapper {
                 let profile = model.polygon(room.floorPolygon.map(room.transform.apply))
                 let features = featuresByStory[story.index] ?? []
                 let spaceShape:Int?
-                if features.contains(where:{$0.kind == .stairOpening && $0.source == .manuallyConfirmed}) {
+                if let qualified = spaceShapes[room.id] { spaceShape = qualified }
+                else if features.contains(where:{$0.kind == .stairOpening && $0.source == .manuallyConfirmed}) {
                     let spacePieces = ArchitecturalFloorPieces.pieces(house:House(room:room),features:features)
                     spaceShape = spacePieces.isEmpty ? nil : model.extrusions(spacePieces.map { model.polygon($0.polygon) },length:room.ceilingHeight.upperBound)
                 } else { spaceShape = model.extrusion(profile,length:room.ceilingHeight.upperBound) }
                 let space = model.product("IFCSPACE",key:roomKey+"/space",name:room.name,placement:model.placement(.init(x:0,y:0,z:elevation)),shape:spaceShape,suffix:",.ELEMENT.,.INTERNAL.,$")
+                RevitEnvelopeMapper.spaceScope(space,key:roomKey,qualified:spaceShapes[room.id] != nil,model:model)
                 model.properties(space,key:roomKey+"/identity",name:"AcceptedLayoutIdentity",values:[("RoomID","IFCTEXT(\(IFCWriter.text(room.id.uuidString)))")])
                 model.aggregate(parent:storey,children:[space],key:roomKey+"/space")
                 let area = ArchitecturalFloorArea.net(boundary:room.floorPolygon.map(room.transform.apply),features:featuresByStory[story.index] ?? [])
                 let quantity = model.writer.add("IFCQUANTITYAREA","'NetFloorArea',$,$,\(IFCWriter.number(area))"+(options.schema == .ifc4 ? ",$" : ""))
-                let set = model.writer.add("IFCELEMENTQUANTITY","\(IFCWriter.guid(roomKey+"/area")),#\(model.owner),'BaseQuantities',$,$,(#\(quantity))")
+                var quantities = [quantity]
+                if let volume = spaceVolumes[room.id] { quantities.append(model.writer.add("IFCQUANTITYVOLUME","'NetVolume',$,$,\(IFCWriter.number(volume))"+(options.schema == .ifc4 ? ",$" : ""))) }
+                let set = model.writer.add("IFCELEMENTQUANTITY","\(IFCWriter.guid(roomKey+"/area")),#\(model.owner),'BaseQuantities',$,$,\(IFCWriter.refs(quantities))")
                 model.writer.add("IFCRELDEFINESBYPROPERTIES","\(IFCWriter.guid(roomKey+"/areaRelation")),#\(model.owner),$,$,(#\(space)),#\(set)")
             }
         }

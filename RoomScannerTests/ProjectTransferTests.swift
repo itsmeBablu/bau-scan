@@ -229,3 +229,52 @@ final class ProjectTransferTests:XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath:recipient.appendingPathComponent(ProjectPayload.path(project.references[0])).path))
     }
 }
+
+extension ProjectTransferTests {
+    func testMeasurementCompanionTransfersWithoutRewritingSenderOrNativeScan() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let source = root.appendingPathComponent("source"),recipient = root.appendingPathComponent("recipient")
+        let (project,index,entries,package) = try fixture(source)
+        let room = try RoomPackage.readPlan(from:package)
+        let floor = ProjectLayoutRevision.Floor(id:UUID(),name:"Ground",order:0,elevation:0,house:House(room:room),sources:project.references)
+        let snapshot = ElementReview.Snapshot(id:UUID(),floorID:floor.id,room:room)
+        let observation = ElementMeasurement.Observation(snapshotID:snapshot.id,roomID:room.id,elementID:room.walls[0].id,sources:floor.sources,quantity:.wallLength,metres:4,source:.laser,method:ElementMeasurement.Source.laser.method,repeats:[.init(metres:4,source:.laser,method:ElementMeasurement.Source.laser.method)])
+        let saved = try ElementMeasurementStore.append(root:source,projectID:project.id,expectedRevision:0,floor:floor,snapshots:[snapshot],observations:[observation])
+        let corrected = try ElementDimensionOverride.propose(observation,document:saved,floor:floor).adjusted
+        try ProjectLayoutStore.apply(.init(projectID:project.id,revision:1,floors:[corrected],unresolved:[]),expectedRevision:nil,root:source)
+        let layoutBytes = try Data(contentsOf:ProjectLayoutStore.url(root:source,projectID:project.id))
+        let original = try Data(contentsOf:ElementMeasurementStore.url(root:source,projectID:project.id)),scanFiles = try ProjectTransferPackage.inventory(package)
+        let transfer = root.appendingPathComponent("project.dwalkproject")
+        try ProjectTransferPackage.write(projectID:project.id,index:index,entries:entries,notesRoot:source,to:transfer)
+        XCTAssertEqual(try Data(contentsOf:ElementMeasurementStore.url(root:source,projectID:project.id)),original)
+        XCTAssertEqual(try ProjectTransferPackage.receive(transfer,root:recipient),project.id)
+        XCTAssertEqual(try ElementMeasurementStore.read(root:recipient,projectID:project.id),saved)
+        XCTAssertEqual(try Data(contentsOf:ProjectLayoutStore.url(root:source,projectID:project.id)),layoutBytes)
+        let receivedLayout = try XCTUnwrap(ProjectLayoutStore.read(root:recipient,projectID:project.id)?.current)
+        try ElementDimensionOverride.validateEvidence(receivedLayout,document:saved)
+        XCTAssertEqual(try ProjectTransferPackage.inventory(recipient.appendingPathComponent(ProjectPayload.path(project.references[0]))),scanFiles)
+        XCTAssertTrue(FileManager.default.fileExists(atPath:recipient.appendingPathComponent("Projects/\(project.id.uuidString)/measurement-compatibility.txt").path))
+    }
+    func testMalformedMeasurementCompanionWithMatchingInventoryCannotPublishAssets() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let source = root.appendingPathComponent("source"),recipient = root.appendingPathComponent("recipient")
+        let (project,index,entries,_) = try fixture(source)
+        let transfer = root.appendingPathComponent("project.dwalkproject")
+        try ProjectTransferPackage.write(projectID:project.id,index:index,entries:entries,notesRoot:source,to:transfer)
+        let payload = transfer.appendingPathComponent("Payload")
+        let file = ElementMeasurementStore.url(root:payload,projectID:project.id)
+        try FileManager.default.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true)
+        var bad = ElementMeasurement.Document(projectID:UUID());bad.schemaVersion = 2
+        try JSONEncoder().encode(bad).write(to:file)
+        let url = transfer.appendingPathComponent("manifest.json")
+        let manifest = try JSONDecoder().decode(ProjectTransferPackage.Manifest.self,from:Data(contentsOf:url))
+        let modified = ProjectTransferPackage.Manifest(id:manifest.id,index:manifest.index,files:try ProjectTransferPackage.inventory(payload))
+        try ProjectPayload.encode(modified).write(to:url)
+        XCTAssertThrowsError(try ProjectTransferPackage.receive(transfer,root:recipient))
+        XCTAssertTrue(try ProjectIndexStore.read(root:recipient).projects.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:recipient.appendingPathComponent(ProjectPayload.path(project.references[0])).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath:ElementMeasurementStore.url(root:recipient,projectID:project.id).path))
+    }
+}

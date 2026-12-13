@@ -108,11 +108,17 @@ enum ProjectLayoutStore {
         try validatePath(file,root:root)
         try FileManager.default.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true)
         var result:Journal?
-        try RoomPackage.coordinatedWrite(at:file,options:.forMerging) { target in
+        let evidenceFile = ElementMeasurementStore.url(root:root,projectID:projectID)
+        try validatePath(evidenceFile,root:root)
+        try RoomPackage.coordinatedWrites(at:file,and:evidenceFile,options:.forMerging) { target,evidenceURL in
             try validatePath(PackageReplacement.backup(for:target),root:root)
             try PackageReplacement.recover(target)
             try validatePath(target,root:root)
             let next = try change(decode(target,projectID:projectID))
+            try next.current.validate()
+            if next.current.floors.contains(where:{!($0.elementDimensionOverrides ?? []).isEmpty}) {
+                try ElementDimensionOverride.validateEvidence(next.current,document:ElementMeasurementStore.readCoordinated(at:evidenceURL,root:root,projectID:projectID))
+            }
             let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
             let data = try encoder.encode(next)
             guard data.count <= 64*1_048_576 else { throw Failure.invalid }

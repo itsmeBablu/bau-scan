@@ -6,7 +6,7 @@ enum RegisteredEnvelopeApplication {
         let registration = try EnvelopeRegistration.solve(matches)
         var result = floor
         let registered = registration.apply(envelope)
-        result.observedRoofWindows = registered.faces.filter { $0.kind == .window }
+        result.observedRoofWindows = registered.faces.filter { [.window,.door].contains($0.kind) }
         result.envelope = .init(faces:registered.faces.filter { $0.kind != .window && $0.kind != .door })
         result.envelopeRegistration = .init(source:source,matches:matches,maximumResidual:registration.maximumResidual)
         if !result.sources.contains(source) { result.sources.append(source) }

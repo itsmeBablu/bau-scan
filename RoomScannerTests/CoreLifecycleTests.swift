@@ -48,6 +48,27 @@ final class CoreLifecycleTests: XCTestCase {
     }
 
     #if os(iOS)
+    @MainActor func testOpaqueRecoveryBytesDoNotReplaceCompletedRoomCheckpoints() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let persistence = CapturePersistence(kind:.house,projectID:nil,root:root)
+        let room = PersistedRoom(scan:SyntheticRooms.rectangularRoom().scan,raw:Data("completed room".utf8),partial:false)
+        try await persistence.room(room)
+        let raw = Data("{\"opaque\":\"retained exactly\"}".utf8)
+        try await persistence.writeEncodedRecovery(raw,key:"roomplan-final-test")
+        let store = try XCTUnwrap(persistence.store)
+        let retained = try await store.latestValues(persistence.id,prefix:"roomplan-final-")
+        XCTAssertEqual(retained.count,1);XCTAssertEqual(retained[0].data,raw)
+        let rooms = try await persistence.rooms()
+        XCTAssertEqual(rooms.count,1);XCTAssertEqual(rooms[0].raw,room.raw)
+        do { try await persistence.writeEncodedRecovery(raw,key:"not/a/key");XCTFail("Invalid recovery key must reject") } catch { }
+        XCTAssertNotNil(persistence.failure)
+        let afterFailure = try await store.latestValues(persistence.id,prefix:"roomplan-final-")
+        XCTAssertEqual(afterFailure.count,1)
+        try await persistence.room(room)
+        XCTAssertNil(persistence.failure)
+    }
+
     @MainActor func testCompletionIsIdempotentAndUnresolvedRecoveryCannotBecomeSuccess() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:root) }

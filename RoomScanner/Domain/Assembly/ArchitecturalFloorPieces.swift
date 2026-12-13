@@ -41,7 +41,7 @@ enum ArchitecturalFloorPieces {
         return HouseFloorGeometry.pieces(house:house).flatMap { piece in
             var fragments = [piece.polygon]
             for clip in clips { fragments = fragments.flatMap { WallJunctions.subtract($0,convex:clip) } }
-            return fragments.map { .init(roomID:piece.roomID,polygon:$0) }
+            return fragments.map { HouseFloorGeometry.Piece(roomID:piece.roomID,polygon:$0) }
         }
     }
 }

@@ -1,0 +1,197 @@
+dWalkScan updates — 11 December 2026 (Europe/Berlin)
+
+SCOPE
+Net committed diff 43e84f7..308d670, four local commits authored today.
+Counts include relocated code, tests and documentation; they are not all new
+functional code. Older accumulated dirty goal work is not attributed to today.
+The report itself is excluded from all counts below.
+
+COMMITTED TOTAL
+34 files: +1995 / -442 lines.
+Code/config only: 23 files, +1132 / -442 lines.
+
+UPDATES
+- Added prioritized product backlog to the same goal and created tracking docs.
+- Extracted production GeometryKit as a dependency-free local Swift package.
+- Preserved existing geometry/rigid-transform Codable shapes and calculations.
+- Fixed missing scene manifest during XcodeGen regeneration; tested actual scenes.
+- Added native iOS photo paging, zoom ownership and separate viewer/thumbnail cache.
+- Preserved saved-house thickness/locks/findings through Adjust Plan and Undo.
+- Applied accepted thickness in House plan/model/measurements/Studio/export views.
+- Kept source scan geometry/data and separate v1 app; no push.
+
+COMMITS
+308d670 2026-12-11T14:29:08+01:00 docs: record GeometryKit verification and iPhone build 3194
+87d1ff0 2026-12-11T14:27:32+01:00 Use native photo paging and retain accepted wall thickness
+f9fd570 2026-12-11T14:25:33+01:00 Extract production geometry into local GeometryKit package
+4a24a1b 2026-12-11T13:30:24+01:00 docs: extend assembly goal with professional product backlog
+
+COMMITTED FILES (added / removed)
++41 / -0  BLOCKERS.md
++69 / -0  DECISIONS.md
++108 / -0  PROGRESS.md
++11 / -0  Packages/GeometryKit/Package.swift
++44 / -0  Packages/GeometryKit/README.md
++333 / -0  Packages/GeometryKit/Sources/GeometryKit/PlanGeometry.swift
++69 / -0  Packages/GeometryKit/Sources/GeometryKit/PolygonUnion.swift
++17 / -0  Packages/GeometryKit/Sources/GeometryKit/Transform2D.swift
++207 / -0  Packages/GeometryKit/Tests/GeometryKitTests/GeometryTests.swift
++0 / -15  RoomScanner/Domain/FloorPlan.swift
++10 / -327  RoomScanner/Domain/Geometry.swift
++1 / -1  RoomScanner/Domain/HouseWallGraph.swift
++11 / -0  RoomScanner/Domain/PhotoPagingGesture.swift
++3 / -69  RoomScanner/Domain/PolygonUnion.swift
++10 / -4  RoomScanner/Storage/PhotoThumbnailCache.swift
++18 / -0  RoomScanner/Storage/ProjectLayoutStore.swift
++3 / -9  RoomScanner/UI/AdjustPlanView.swift
++13 / -6  RoomScanner/UI/HouseDetailView.swift
++106 / -0  RoomScanner/UI/NativePhotoPager.swift
++118 / -0  RoomScanner/UI/PhotoZoomScrollView.swift
++45 / -11  RoomScanner/UI/SurveyPhotoGallery.swift
++10 / -0  RoomScannerTests/CoreLifecycleTests.swift
++19 / -0  RoomScannerTests/GeometryTests.swift
++22 / -0  RoomScannerTests/HousePackageTests.swift
++19 / -0  RoomScannerTests/PhotoPagingGestureTests.swift
++78 / -0  RoomScannerTests/PhotoZoomScrollViewTests.swift
++80 / -0  docs/CURRENT_STATE.md
++76 / -0  docs/DEVICE_TESTS.md
++58 / -0  docs/ENGINE_ARCHITECTURE.md
++126 / -0  docs/GAP_ANALYSIS.md
++16 / -0  docs/assembly/CONTINUE_ON_OTHER_DEVICE.md
++144 / -0  docs/assembly/GOAL_AMENDMENT_2026-12-11.md
++101 / -0  docs/assembly/PRODUCT_BACKLOG_SOURCE_2026-12-11.txt
++9 / -0  project.yml
+
+LATEST FOLLOW-UP: UNCOMMITTED / NOT INSTALLED
+5 files: +94 / -6 lines.
+- Gallery disposal now releases paging, cancels stale zoom events and ignores
+  closed-page actions; hosted image pages use an explicit dark appearance.
+- Library house export now takes accepted thickness/provenance, rather than raw
+  default values, without modifying original house.json.
++12 / -1  RoomScanner/Storage/RoomStore.swift
++5 / -3  RoomScanner/UI/NativePhotoPager.swift
++16 / -2  RoomScanner/UI/PhotoZoomScrollView.swift
++25 / -0  RoomScannerTests/LibraryItemOperationTests.swift
++36 / -0  RoomScannerTests/PhotoZoomScrollViewTests.swift
+
+VERIFICATION
+- GeometryKit standalone: 22 tests passed.
+- Full Mac after extraction: 932 tests, 2 skipped, zero failures.
+- Full iOS for installed build 3194: 956 tests, 2 skipped, zero failures.
+- Final shared Mac checks for 3194: 52 passed.
+- Latest uninstalled gallery lifecycle fixes: 8 focused iOS tests passed.
+- Latest uninstalled library-thickness export: 23 focused Mac tests passed.
+- Reproduced failures were retained in logs before fixes; they were not skipped.
+- Native scan replay, physical accuracy and swipe feel are not certified by these
+  test counts. Raw native source packages remain unavailable for actual replay.
+
+PHONE AND GOAL
+Build 3194 installed in place; app inventory confirmed 3194 and separate v1 at 1.
+Automatic launch was refused by device lock. Latest follow-up changes above are
+newer than 3194 and have not been installed. Nothing pushed. Full goal unfinished.
+
+LOGS
+/tmp/dwalk-20261211-geometrykit-final-swift-test.log
+/tmp/dwalk-20261211-geometrykit-full-mac-fixed.log
+/tmp/dwalk-20261211-photo-thickness-full-ios.log
+/tmp/dwalk-20261211-photo-thickness-mac.log
+/tmp/dwalk-20261211-photo-lifecycle-fixed.log
+/tmp/dwalk-20261211-library-thickness-fixed-mac.log
+
+LATER VERIFIED CHECKPOINT — 11 December, 17:05
+The earlier counts are a snapshot at 308d670, not current HEAD totals.
+Gallery follow-up is now committed locally as 1f83bc7: three files, +57/-5.
+Accepted-export/storage follow-up remains uncommitted in the preserved worktree.
+Full current Mac: 940 tests / 2 skipped / 0 failures.
+Full current iOS: 964 tests / 2 skipped / 0 failures.
+Public-route accepted-house USDZ independently verified: eight semantic elements,
+160 triangles, correct accepted IDs/bounds/metres/Y-up and 30 strict OpenUSD
+validators, zero errors/warnings. Synthetic consistency, not field accuracy.
+New export fixture generation is in RoomScannerTests/ExportServiceTests.swift.
+Logs: /tmp/dwalk-20261211-export-storage-full-mac.log and
+/tmp/dwalk-20261211-export-storage-full-ios.log.
+Build 3195 is being prepared for the available iPhone; installation is unconfirmed
+until the device result and app inventory are checked. No push.
+
+
+## Installation checkpoint — 11 December, build 3195
+
+Signed iPhone build and in-place installation succeeded. App inventory confirms
+io.github.itsmebablu.dwalkscan.t1 at 3195 and separate localtest/v1 still at 1.
+No uninstall/reset/push. Launch was refused by the locked phone, not observed as
+an app crash. Physical launch, gallery feel, scanning and thickness accuracy remain
+unverified. Logs: /tmp/dwalk-20261211-export-storage-iphone-build.log,
+/tmp/dwalk-20261211-export-storage-install.log,
+/tmp/dwalk-20261211-export-storage-apps.json and
+/tmp/dwalk-20261211-export-storage-launch.log.
+
+Local follow-up commits: 1f83bc7 gallery lifecycle, 1636abc library accepted thickness.
+The full tested worktree contains additional uncommitted approved goal changes;
+3195 is not a clean-release claim for either SHA. Mac 940 / iOS 964 tests passed
+(two skipped each), and synthetic public-route USDZ passed independent geometry
+and 30 strict OpenUSD validators. The full goal remains unfinished.
+
+
+## Build 3196 — numeric thickness dimensions installed, 11 December
+
+Latest user request: wall thickness as two face lines/cross-wall dimension with
+only the numeric value, no Thickness/source text beside it. The earlier inline
+label prototype is superseded. Shared WallThicknessDimension uses resolved wall
+geometry and actual solid anchors outside opening cuts; length labels remain
+separate. Two parallel witness lines and ticks show the displayed width. Source
+provenance remains in model/details. No new automatic measurement or physical
+accuracy is established by this display change. Dimension margins were increased
+to avoid corner-label clipping; print scale selection includes that extra lane.
+
+Final checks: 48 focused iOS tests passed, zero failures,
+/tmp/dwalk-20261211-thickness-numeric-final-ios.log; final Mac 36 tests passed,
+zero failures, /tmp/dwalk-20261211-thickness-numeric-verified-mac.log. The earlier
+Mac text-count/scale/viewBox failures are retained and superseded by this verified
+rerun, not skipped. PDF was rendered/visually inspected at
+/tmp/dwalk-20261211-thickness-numeric/spaced-preview.png. Locale audit: 2271 keys,
+no missing German/unextracted literals; git diff --check passed.
+
+Signed build 3196 and in-place installation succeeded. Device app inventory
+confirms t1 at 3196 and separate localtest/v1 still at 1. No reset/uninstall/push.
+Logs: /tmp/dwalk-20261211-thickness-numeric-iphone-build.log,
+/tmp/dwalk-20261211-thickness-numeric-install.log and
+/tmp/dwalk-20261211-thickness-numeric-apps.json. User will check on the phone;
+physical thickness and gesture acceptance remain open. Local cleanup checkpoint
+b774f4f is committed; additional authorized goal/export/display work remains
+uncommitted. The full assembly/expanded goal is still unfinished.
+
+
+## Build 3197 — reject assumed thickness dimensions
+
+User physically reported every wall still showing 100 mm in 3196. Inspection of
+the actual saved corpus explains it: 440 stored wall widths all equal 0.1 m with
+no provenance; 417 original wall surface depths are zero; accepted journals have
+zero thickness records. Private evidence: native-replay/thickness-source-audit.json.
+These widths were drawing fallbacks, not measurements. Do not claim automatic
+wall-thickness acquisition is fixed or change the default to another guessed size.
+
+RoomMeasurements.supportedThickness now centralizes measurement eligibility.
+WallThicknessDimension requires a matching explicitly supported source wall; raw
+legacy values, nil/assumed/unknown sources do not produce numeric thickness labels.
+Explicit entered/estimated values equal to 100 mm remain valid and are tested.
+No raw scan geometry or persisted source value is rewritten by this display policy.
+Automatic opposing-face/reveal evidence integration remains unfinished; single
+visible wall faces cannot establish physical thickness.
+
+59 focused Mac and 59 iOS checks passed, zero failures:
+/tmp/dwalk-20261211-no-assumed-thickness-mac.log and
+/tmp/dwalk-20261211-no-assumed-thickness-ios.log. Signed build/install succeeded;
+phone inventory confirms t1 at 3197 and v1/localtest still at 1. Launch succeeded
+without terminating an existing process. Logs: no-assumed-thickness-iphone-build.log,
+no-assumed-thickness-install.log, no-assumed-thickness-apps.json and
+no-assumed-thickness-launch.log under /tmp/dwalk-20261211-. No reset/push.
+3197 contains the current estimator evidence fixes as well as the numeric filter;
+prior statements that those fixes are uninstalled are superseded. User field
+accuracy/interaction acceptance and the full goal remain open.
+
+Private native source recovery also includes 15 Studio JSON designs / 491,074
+bytes, inventory-checked and hashed in studio-baseline-manifest.json. The project
+index has seven projects and 42 unique local references: 25 houses, two Technik,
+14 House designs and one Technik design. All these source categories are copied
+locally; complete native project/export replay is still to be implemented/verified.
+Keep private snapshots outside git; the optional replay test checkpoint is faa15db.

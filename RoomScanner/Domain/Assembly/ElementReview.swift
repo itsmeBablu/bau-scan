@@ -47,13 +47,24 @@ enum ElementReview {
                   Set(snapshots.map(\.id)).count == snapshots.count,Set(events.map(\.id)).count == events.count else { throw Failure.invalid }
             for snapshot in snapshots {
                 let room = snapshot.room
+                func number(_ value:Double) -> Bool { value.isFinite && abs(value) < 100_000 }
+                func point(_ value:Point2D) -> Bool { number(value.x) && number(value.y) }
                 guard room.walls.count <= 500,room.openings.count <= 500,room.objects.count <= 1000,room.floorPolygon.count <= 256,
+                      room.name.utf8.count <= 16_000,
+                      point(room.transform.translation),room.transform.rotation.isFinite,
+                      room.floorPolygon.allSatisfy(point),
+                      number(room.ceilingHeight.lowerBound),number(room.ceilingHeight.upperBound),
+                      room.floorSlabThickness.map(number) ?? true,
+                      room.walls.allSatisfy({point($0.start) && point($0.end) && number($0.height) && number($0.thickness)}),
+                      room.openings.allSatisfy({point($0.center) && number($0.width) && number($0.height) && number($0.sillHeight) && $0.angle.isFinite}),
+                      room.objects.allSatisfy({point($0.center) && number($0.size.width) && number($0.size.depth) && number($0.height) && $0.angle.isFinite && $0.category.utf8.count <= 1000}),
                       Set(room.walls.map(\.id)+room.openings.map(\.id)+room.objects.map(\.id)).count == room.walls.count+room.openings.count+room.objects.count else { throw Failure.invalid }
             }
             for event in events {
                 guard let snapshot = snapshots.first(where:{$0.id == event.snapshotID}),event.roomID == snapshot.room.id,
                       event.note.utf8.count <= 16_000,event.sources.count <= 200,event.noteIDs.count <= 100,event.unresolvedSourceIDs.count <= 100,
-                      Set(event.noteIDs).count == event.noteIDs.count,
+                      Set(event.noteIDs).count == event.noteIDs.count,Set(event.sources).count == event.sources.count,
+                      Set(event.unresolvedSourceIDs).count == event.unresolvedSourceIDs.count,
                       event.accuracyMm == nil,event.deviceValidationPending,event.method == "savedSnapshotExactID",
                       event.createdAt.timeIntervalSince1970.isFinite,
                       event.sourceCaptureID == snapshot.room.sourceCaptureID,

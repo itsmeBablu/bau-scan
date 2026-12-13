@@ -3,6 +3,15 @@ import ARKit
 import UIKit
 
 enum CaptureSurfacePoint {
+    static func viewRay(_ location:CGPoint,size:CGSize,orientation:UIInterfaceOrientation,frame:ARFrame) -> (origin:SIMD3<Float>,direction:SIMD3<Float>)? {
+        guard size.width > 0,size.height > 0 else { return nil }
+        let image = CGPoint(x:location.x/size.width,y:location.y/size.height).applying(frame.displayTransform(for:orientation,viewportSize:size).inverted())
+        guard (0..<1).contains(image.x),(0..<1).contains(image.y) else { return nil }
+        let camera = frame.camera,k = camera.intrinsics
+        let local = SIMD4<Float>((Float(image.x*camera.imageResolution.width)-k[2][0])/k[0][0],-(Float(image.y*camera.imageResolution.height)-k[2][1])/k[1][1],-1,0)
+        let direction = camera.transform*local,p = camera.transform.columns.3
+        return (.init(p.x,p.y,p.z),.init(direction.x,direction.y,direction.z))
+    }
     static func center(session: ARSession) -> TechnicalPoint3? {
         guard let frame = session.currentFrame else { return nil }
         return hit(frame: frame, session: session, image: CGPoint(x: 0.5, y: 0.5), scan: nil)?.point

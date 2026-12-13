@@ -13,14 +13,14 @@ struct DXFExporter {
     enum Layer: String, CaseIterable {
         case walls = "WALLS", doors = "DOORS", windows = "WINDOWS", openings = "OPENINGS"
         case floor = "FLOOR", objects = "OBJECTS", dimensions = "DIMENSIONS", text = "TEXT"
-        case roofWindows = "ROOF_WINDOWS",overhead = "OVERHEAD",stairs = "STAIRS"
+        case roofWindows = "ROOF_WINDOWS",overhead = "OVERHEAD",stairs = "STAIRS",columns = "COLUMNS"
         func name(locale: Locale) -> String {
             guard locale.identifier.hasPrefix("de") else { return rawValue }
             switch self {
             case .walls: return "WAENDE"; case .doors: return "TUEREN"; case .windows: return "FENSTER"
             case .openings: return "OEFFNUNGEN"; case .floor: return "BODEN"; case .objects: return "OBJEKTE"
             case .dimensions: return "BEMASSUNG"; case .text: return "TEXT"
-            case .roofWindows:return "DACHFENSTER";case .overhead:return "UEBERKOPF";case .stairs:return "TREPPEN"
+            case .roofWindows:return "DACHFENSTER";case .overhead:return "UEBERKOPF";case .stairs:return "TREPPEN";case .columns:return "STUETZEN"
             }
         }
         /// ACI color index.
@@ -28,7 +28,7 @@ struct DXFExporter {
             switch self {
             case .walls: 7; case .doors: 3; case .windows: 5; case .openings: 8
             case .floor: 254; case .objects: 8; case .dimensions: 4; case .text: 2
-            case .roofWindows:5;case .overhead:8;case .stairs:7
+            case .roofWindows:5;case .overhead:8;case .stairs:7;case .columns:7
             }
         }
     }
@@ -36,11 +36,12 @@ struct DXFExporter {
     func dxf(for house: House,architecturalFeatures:[ArchitecturalFeature] = [],roofWindows:[InclinedOpening] = []) -> String {
         var e = Entities(fmt:fmt,locale:locale)
         let graph = HouseWallGraph(house: house)
-        for opening in roofWindows where opening.confirmed && opening.corners.count == 4 {
-            e.polyline(opening.corners.map { Point2D(x:$0.x,y:-$0.z) },layer:.roofWindows)
+        for opening in roofWindows where opening.confirmed && opening.corners.count >= 3 {
+            e.polyline(opening.corners.map { Point2D(x:$0.x,y:-$0.z) },layer:opening.isDoor ? .doors : .roofWindows)
         }
         for feature in architecturalFeatures {
-            if feature.kind == .overheadBeam { e.polyline(feature.footprint,layer:.overhead) }
+            if let column = ArchitecturalFeatureGeometry.column(feature) { e.polyline(column.footprint,layer:.columns) }
+            else if feature.kind == .overheadBeam { e.polyline(feature.footprint,layer:.overhead) }
             else if [.stairFlight,.landing,.stairOpening].contains(feature.kind) { e.polyline(feature.footprint,layer:.stairs) }
         }
         for solid in ResolvedWallGeometry.solids(house: house, graph: graph,planCut:true) where solid.bottom == 0 {
@@ -65,7 +66,7 @@ struct DXFExporter {
                 e.line(t.apply(a - d - nn), t.apply(a + d + nn), layer: .dimensions)
                 e.line(t.apply(b - d - nn), t.apply(b + d + nn), layer: .dimensions)
                 let pos = t.apply(seg.midpoint + outward * (PlanRenderer.dimensionOffset + 0.10))
-                e.text(MeasurementFormat.length(wall.length, unit: unit, locale: locale), at: pos, angle: readable(seg.angle + t.rotation), height: textHeight, layer: .dimensions)
+                e.text(MeasurementFormat.length(wall.length,unit:unit,locale:locale), at: pos, angle: readable(seg.angle + t.rotation), height: textHeight, layer: .dimensions)
             }
             for (index, o) in room.openings.enumerated() where !(hiddenDoors[room.id]?.contains(index) ?? false) {
                 let seg = PlanOpeningPlacement.window(o,in:room,graph:graph).segment
@@ -121,6 +122,13 @@ struct DXFExporter {
                     e.text(ObjectNaming.localizedName(o.category), at: t.apply(o.center), angle: readable(o.angle + t.rotation), height: textHeight * 0.8, layer: .text)
                 }
             }
+        }
+        for item in WallThicknessDimension.items(house:house,graph:graph) {
+            for segment in item.witnesses+[item.span]+item.ticks {
+                e.line(segment.start,segment.end,layer:.dimensions)
+            }
+            e.text(WallThicknessDimension.label(item,unit:unit,locale:locale),at:item.textPosition,
+                angle:readable(item.span.angle),height:textHeight*0.85,layer:.dimensions)
         }
         let b = house.bounds.insetBy(PlanRenderer.dimensionMargin)
         var out = ""

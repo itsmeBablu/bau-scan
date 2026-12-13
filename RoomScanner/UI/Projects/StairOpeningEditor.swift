@@ -5,7 +5,8 @@ struct StairOpeningEditor:View {
     @State private var points:[Point2D] = [.zero,.init(x:1,y:0),.init(x:1,y:2),.init(x:0,y:2)]
     @State private var error:String?
     @State private var kind = ArchitecturalFeature.Kind.stairOpening
-    @State private var lowerHeight = 0.0,upperHeight = 3.0
+    @State private var lowerHeight = 0.0
+    @State private var upperHeight = 3.0
     private var valid:Bool { points.allSatisfy { $0.x.isFinite && $0.y.isFinite } && Polygon2D.area(points) > 0.01 && Polygon2D.triangulation(points).complete }
     var body:some View {
         Form {

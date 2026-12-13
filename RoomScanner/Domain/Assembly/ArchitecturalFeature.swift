@@ -14,7 +14,7 @@ struct ArchitecturalFeature:Codable,Equatable,Identifiable {
     var sourceElementIDs:[UUID]
     var uncertainty:String?
     /// Overhead outlines and voids never partition the room at walking height.
-    var partitionsRoom:Bool { [.partition,.column,.shaft].contains(kind) }
+    var partitionsRoom:Bool { [.partition,.shaft].contains(kind) }
     static func classifyVertical(id:UUID,footprint:[Point2D],bottom:Double?,top:Double?,continuousSpaceBelowObserved:Bool,sourceIDs:[UUID]) -> Self {
         let finite = bottom?.isFinite == true && top?.isFinite == true && (top ?? 0) > (bottom ?? 0)
         let overhead = finite && (bottom ?? 0) >= 1.8 && continuousSpaceBelowObserved
@@ -46,5 +46,21 @@ enum ArchitecturalFloorArea {
             removed += Polygon2D.unionArea(clipped)
         }
         return max(0,Polygon2D.area(boundary)-removed)
+    }
+}
+
+extension ArchitecturalFeature.Kind {
+    var titleKey:String {
+        switch self {
+        case .unresolved:return "Unresolved feature"
+        case .partition:return "Partition"
+        case .column:return "Pillar"
+        case .shaft:return "Shaft"
+        case .overheadBeam:return "Overhead beam"
+        case .stairFlight:return "Stair flight"
+        case .landing:return "Landing"
+        case .stairOpening:return "Stair opening"
+        case .roofWindow:return "Roof window"
+        }
     }
 }

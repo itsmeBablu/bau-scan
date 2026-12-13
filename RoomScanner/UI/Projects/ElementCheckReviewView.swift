@@ -4,7 +4,7 @@ import SwiftUI
 struct ElementCheckReviewView:View {
     @Binding var floor:ProjectLayoutRevision.Floor
     var allowsMeasurements = true
-    struct Context { var root:URL;var projectID:UUID }
+    struct Context { var root:URL;var projectID:UUID;var onRescanRoom:(() -> Void)? = nil }
     var context:Context?
     @State private var settings = ElementCheckEngine.Settings()
     @State private var flags:[ElementCheckEngine.Flag] = []
@@ -19,6 +19,11 @@ struct ElementCheckReviewView:View {
                 if !checking && flags.isEmpty { Text("No flags from these checks; this does not certify completeness or accuracy.").font(.caption) }
                 if let context {
                     NavigationLink("Saved review history") { ElementReviewHistoryView(floor:floor,context:context) }
+                    NavigationLink("Record measurement evidence") { ElementMeasurementRoomListView(floor:$floor,context:context,allowsApplying:allowsMeasurements) }
+                    NavigationLink("Saved measurement evidence") { ElementMeasurementHistoryView(floor:$floor,context:context,allowsApplying:allowsMeasurements) }
+#if os(iOS)
+                    if allowsMeasurements { NavigationLink("Tap measurement") { TapMeasurementView(floor:floor,context:context) } }
+#endif
                 }
             }
             ForEach(flags) { flag in
@@ -140,6 +145,7 @@ private struct ElementCheckDetailView:View {
     @State private var busy = false
     @State private var error:String?
     @State private var reload = UUID()
+    @State private var confirmingRescan = false
     @Environment(\.locale) private var locale
     var body:some View {
         List {
@@ -157,7 +163,20 @@ private struct ElementCheckDetailView:View {
                     }
                     Text("Choose the host wall when reviewing an opening. A wall length is not an opening dimension.").font(.caption)
                 }
-                Text("Tap re-measure and rescan actions are not available in this review yet. Use the existing scan flow for a new capture; the original is retained.").font(.caption)
+                if let context {
+                    NavigationLink("Record measurement evidence") {
+                        ElementMeasurementEntryView(floor:$floor,context:context,roomID:room.id,initialElementID:flag.elementID,allowsApplying:allowsMeasurements)
+                    }
+                }
+                if context?.onRescanRoom != nil {
+                    Button("Rescan room") { confirmingRescan = true }.disabled(busy)
+                }
+#if os(iOS)
+                if allowsMeasurements,let context {
+                    NavigationLink("Tap measurement") { TapMeasurementView(floor:floor,context:context) }
+                    Text("These readings are not linked to a saved wall or opening and cannot change the layout. Physical accuracy is unknown.").font(.caption)
+                }
+#endif
                 if !allowsMeasurements { Text("Open Project layouts to record locked field measurements in a reviewable layout draft.").font(.caption) }
                 if context != nil {
                     Section("Review note") {
@@ -198,6 +217,12 @@ private struct ElementCheckDetailView:View {
                 }
             } else { Text("The saved element is no longer in this draft. Run checks again.") }
         }.navigationTitle(AppLanguage.text(flag.reason.title,locale:locale))
+            .confirmationDialog("Start a separate room scan?",isPresented:$confirmingRescan,titleVisibility:.visible) {
+                Button("Start new room scan") { context?.onRescanRoom?() }
+                Button("Cancel",role:.cancel) {}
+            } message: {
+                Text("The original scan and this layout draft are retained. The new scan is saved separately in this project. Match or choose observations in Project layouts before accepting changes.")
+            }
             .task(id:reload) {
                 guard let context else { return }
                 let sources = floor.sources

@@ -13,6 +13,8 @@ def main():
     parser.add_argument("file")
     parser.add_argument("--storeys", type=int)
     parser.add_argument("--pipes", type=int)
+    parser.add_argument("--require-metres", action="store_true",
+                        help="Require each project to declare unprefixed SI metres")
     args = parser.parse_args()
     try:
         import ifcopenshell
@@ -24,6 +26,19 @@ def main():
     logger = ifcopenshell.validate.json_logger()
     ifcopenshell.validate.validate(model, logger)
     failures = list(logger.statements)
+    units = []
+    for project in model.by_type("IfcProject"):
+        assignment = project.UnitsInContext
+        length_units = [unit for unit in assignment.Units if getattr(unit, "UnitType", None) == "LENGTHUNIT"] if assignment else []
+        units.append({"project": project.id(), "lengthUnits": [str(unit) for unit in length_units]})
+        if args.require_metres and (len(length_units) != 1 or
+                not length_units[0].is_a("IfcSIUnit") or
+                length_units[0].Name != "METRE" or length_units[0].Prefix is not None):
+            failures.append({"message": "Project does not declare exactly one unprefixed SI metre length unit", "entity": project.id()})
+    if args.require_metres and not units:
+        failures.append({"message": "No project unit assignment"})
+    relationships = {name: len(model.by_type(name)) for name in
+                     ["IfcRelVoidsElement", "IfcRelFillsElement"]}
     counts = {name: len(model.by_type(name)) for name in
               ["IfcBuildingStorey", "IfcWall", "IfcSpace", "IfcDistributionPort"]}
     segment_class = "IfcPipeSegment" if model.schema == "IFC4" else "IfcFlowSegment"
@@ -39,7 +54,8 @@ def main():
                 ifcopenshell.geom.create_shape(settings, product)
             except Exception as error:
                 failures.append({"message": str(error), "entity": product.id()})
-    print(json.dumps({"schema": model.schema, "counts": counts, "issues": failures}, default=str, indent=2))
+    print(json.dumps({"schema": model.schema, "counts": counts, "units": units,
+                      "relationships": relationships, "issues": failures}, default=str, indent=2))
     return 1 if failures else 0
 
 

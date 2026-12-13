@@ -2,7 +2,7 @@ import Foundation
 
 enum LayoutMeasurementResolution {
     static func lockedWalls(_ floor:ProjectLayoutRevision.Floor) -> Set<UUID> {
-        Set((floor.wallMeasurements ?? []).filter(\.locked).flatMap(\.wallIDs)+(floor.fieldWallLengths ?? []).filter(\.locked).map(\.wallID))
+        Set((floor.wallMeasurements ?? []).filter(\.locked).flatMap(\.wallIDs)+(floor.fieldWallLengths ?? []).filter(\.locked).map(\.wallID)+(floor.elementDimensionOverrides ?? []).filter {$0.locked && $0.quantity == .wallLength}.flatMap {$0.targets.compactMap(\.elementID)})
     }
     static func adjusting(_ floor:ProjectLayoutRevision.Floor) -> ProjectLayoutRevision.Floor {
         var result = floor

@@ -28,3 +28,42 @@ extension InclinedOpeningTests {
         XCTAssertTrue(InclinedOpening.proposals(observations:[furniture],envelope:.init(faces:[host])).isEmpty)
     }
 }
+
+extension InclinedOpeningTests {
+    func testConcavePolygonWindowRetainsEveryCornerAndCutsOnlyItsArea() throws {
+        let host = ArchitecturalEnvelope.Face(id:UUID(),kind:.ceiling,vertices:[.init(x:0,y:3,z:0),.init(x:4,y:3,z:0),.init(x:4,y:3,z:4),.init(x:0,y:3,z:4)],inferred:false)
+        let corners:[TechnicalPoint3] = [.init(x:1,y:3,z:1),.init(x:3,y:3,z:1),.init(x:3,y:3,z:2),.init(x:2,y:3,z:2),.init(x:2,y:3,z:3),.init(x:1,y:3,z:3)]
+        let window = InclinedOpening(id:UUID(),hostFaceID:host.id,corners:corners,confirmed:true,polygonal:true)
+        let measurement = try window.measure(host:host)
+        XCTAssertTrue(measurement.usesBoundingSpans)
+        XCTAssertEqual(measurement.width,2,accuracy:1e-8);XCTAssertEqual(measurement.height,2,accuracy:1e-8)
+        let remaining = try EnvelopeOpeningCuts.polygons(face:host,openings:[window])
+        let area = remaining.reduce(0.0) { $0+ArchitecturalEnvelope.Face(id:UUID(),kind:.ceiling,vertices:$1,inferred:false).area }
+        XCTAssertEqual(area,13,accuracy:1e-8)
+        let decoded = try JSONDecoder().decode(InclinedOpening.self,from:JSONEncoder().encode(window))
+        XCTAssertEqual(decoded,window)
+        let obj = String(decoding:try EnvelopeOBJWriter.data(.init(faces:[host]),openings:[window]),as:UTF8.self)
+        let line = try XCTUnwrap(obj.split(separator:"\n").last(where:{$0.hasPrefix("l ")}))
+        XCTAssertEqual(line.split(separator:" ").count,8)
+        var legacy = window;legacy.polygonal = nil
+        XCTAssertThrowsError(try legacy.measure(host:host))
+        var crossed = window;crossed.corners = [.init(x:1,y:3,z:1),.init(x:3,y:3,z:3),.init(x:1,y:3,z:3),.init(x:3,y:3,z:1)]
+        XCTAssertThrowsError(try crossed.measure(host:host))
+    }
+    func testPolygonDoorRequiresVerticalObservedHostAndExplicitShape() throws {
+        let host = ArchitecturalEnvelope.Face(id:UUID(),kind:.wall,vertices:[.init(x:0,y:0,z:0),.init(x:4,y:0,z:0),.init(x:4,y:3,z:0),.init(x:0,y:3,z:0)],inferred:false)
+        let corners:[TechnicalPoint3] = [.init(x:1,y:0,z:0),.init(x:2,y:0,z:0),.init(x:2,y:2,z:0),.init(x:1.5,y:2.5,z:0),.init(x:1,y:2,z:0)]
+        let door = InclinedOpening(id:UUID(),hostFaceID:host.id,corners:corners,confirmed:true,polygonal:true,elementKind:.door)
+        XCTAssertTrue(door.isDoor);XCTAssertNoThrow(try door.measure(host:host))
+        for start in corners.indices {
+            var reordered = door;reordered.corners = Array(corners[start...])+Array(corners[..<start])
+            let value = try reordered.measure(host:host)
+            XCTAssertEqual(value.width,1,accuracy:1e-8);XCTAssertEqual(value.height,2.5,accuracy:1e-8)
+        }
+        let observed = ArchitecturalEnvelope.Face(id:door.id,kind:.door,vertices:corners,inferred:false)
+        let proposals = InclinedOpening.proposals(observations:[observed],envelope:.init(faces:[host]),includeVerticalHosts:true)
+        XCTAssertEqual(proposals.count,1);XCTAssertTrue(try XCTUnwrap(proposals.first).isDoor)
+        var falseHost = host;falseHost.kind = .slope
+        XCTAssertThrowsError(try door.measure(host:falseHost))
+    }
+}

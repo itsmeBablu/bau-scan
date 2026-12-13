@@ -548,13 +548,14 @@ struct ProjectChatWorkspace: View {
     }
     @ViewBuilder private func workspacePage(_ index:Int) -> some View {
         switch index {
-        case 0: projectStack("Project",index:0) { RenovationProjectPage(projectID:projectID,onScan:startScan) }
+        case 0: projectStack("Project",index:0) { RenovationProjectPage(projectID:projectID,onScan:startScan,onRescanRoom:{ onCapture(.room) }) }
         case 1: projectStack("House",index:1) { scanCards(mode:.house) }
         case 2: projectStack("Technik",index:2) { scanCards(mode:.technicalRoom) }
         case 3:
             projectStack("Studio",index:3) {
                 ScrollView {
                     VStack(alignment:.leading,spacing:DS.Spacing.l) {
+                        NavigationLink("Building 3D model") { AcceptedProjectBuildingView(root:workspace.notesRoot,projectID:projectID) }
                         ForEach([false,true],id:\.self) { technical in
                             let designs = entries.filter { $0.isDesign && ($0.reference.kind == .designTechnical) == technical }
                             let sources = studioSources.filter { ($0.reference.kind == .technicalRoom) == technical }

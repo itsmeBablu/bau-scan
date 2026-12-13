@@ -59,6 +59,7 @@ public enum DS {
         public static let xl: CGFloat = 24
     }
     public enum Radius {
+        public static let photoGrid: CGFloat = 2
         public static let compact: CGFloat = 6
         public static let small: CGFloat = 8
         public static let thumbnail: CGFloat = 10
@@ -108,6 +109,7 @@ public enum DS {
         public init() {}
     }
     public enum Typography {
+        public static let planMarker = Font.system(size:10,weight:.bold)
         public static let largeTitle = Font.largeTitle
         public static let title = Font.title
         public static let title2 = Font.title2

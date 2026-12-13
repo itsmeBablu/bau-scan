@@ -5,19 +5,29 @@ independent implementation when an external input is missing.
 
 ## Original house/attic failure replay
 
-Original native .housescan/.roomscan/.technicalroom packages for the reported
-failures have not been provided to this continuation. Prior reviewed ZIPs held
-exports/screenshots rather than the needed source geometry. A folder path was
-requested; it remains unresolved at this checkpoint.
-Workaround: labelled synthetic fixtures, never claimed actual house measurements.
-Unblocked action: continue portable engine/command work and bounded regressions.
+File access became available on 11 December. A read-only local copy now contains
+25 .housescan packages (342 files, 24,504,713 bytes) and two Technik packages
+(20 files, 17,106,667 bytes). Private root:
+/tmp/dwalk-20261211-native-replay (mode 0700), outside the repository. Phone house
+file sizes/modification times stayed unchanged during copying; local SHA-256
+manifests and inventory checks match. Do not commit/upload these private sources.
+
+The opt-in production-reader replay passed all 25 houses on disposable copies,
+including source/companion preservation and deterministic rebuilds. This does not
+prove physical geometry, live capture or Apple-native object decoding on iPhone.
+The December combined-room case remains unresolved despite successful loading;
+its native replay still yields two regions, versus four in the November reference
+scan. Trace the observed divider/corridor network; do not invent partitions merely
+to match a count. Technik archives are copied but their attic mesh/envelope
+contents are not yet inspected. Field references/physical gates remain open.
 
 ## Physical device acceptance
 
 No current physical result proves the latest native scanner, picker, photo
 gestures, field accuracy or two-device transfer. The user subsequently authorized
-installation: latest build 3194 installed in place, but automatic launch was refused
-because the phone was locked. Pushing remains unauthorized. Installation is not
+installation: latest build 3197 installed in place and launched successfully.
+The user reported the assumed-100-mm display defect in 3196; 3197 corrects that
+presentation, not automatic thickness acquisition. Field accuracy remains open. Pushing remains unauthorized. Installation is not
 physical acceptance. Earlier connectivity failure no longer blocks installation.
 Workaround: simulator/Mac builds and domain/reader fixtures; retain manual scripts
 in docs/DEVICE_TESTS.md. They do not substitute for physical acceptance.

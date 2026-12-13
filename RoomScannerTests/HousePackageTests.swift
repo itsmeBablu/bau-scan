@@ -226,6 +226,63 @@ final class HousePackageTests: XCTestCase {
 }
 
 extension HousePackageTests {
+    func testPrivateConnectedDividerVisualReviewRetainsSourceBytes() throws {
+        guard let input = ProcessInfo.processInfo.environment["DWALK_NATIVE_HOUSE_REPLAY"],
+              let output = ProcessInfo.processInfo.environment["DWALK_NATIVE_TOPOLOGY_REVIEW"] else {
+            throw XCTSkip("Private native topology review paths absent; no native visual acceptance")
+        }
+        let source = URL(fileURLWithPath:input),destination = URL(fileURLWithPath:output)
+        guard !destination.standardizedFileURL.path.hasPrefix(source.standardizedFileURL.path+"/") else { throw CocoaError(.fileWriteNoPermission) }
+        try FileManager.default.createDirectory(at:destination,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        let packages = try FileManager.default.contentsOfDirectory(at:source,includingPropertiesForKeys:nil).filter {$0.pathExtension == FileLayout.housePackageExtension}
+        XCTAssertFalse(packages.isEmpty)
+        var report:[[String:Any]] = []
+        for package in packages.sorted(by:{$0.lastPathComponent < $1.lastPathComponent}) {
+            let file = package.appendingPathComponent("structure.json"),bytes = try Data(contentsOf:file)
+            let structure = try RoomPackage.decoder.decode(StructureInput.self,from:bytes)
+            var builder = FloorPlanBuilder();builder.alignToLongestWall = false
+            var baseline:[FloorPlan] = [],trial:[FloorPlan] = [],repairedTrial:[FloorPlan] = []
+            var repairCount = 0
+            for scan in structure.rooms {
+                let plan = builder.build(from:scan,name:"")
+                baseline += RoomRegionBuilder.rooms(from:plan,scan:scan)
+                trial += RoomRegionBuilder.rooms(from:plan,scan:scan,useConnectedDividers:true)
+                let sourceHouse = House(id:scan.id,name:"",stories:[.init(index:scan.story,rooms:[plan])])
+                let proposal = PlanAdjustmentEngine.propose(sourceHouse,tolerance:0.05)
+                repairCount += proposal.changes.count
+                for repaired in proposal.adjusted.allRooms {
+                    repairedTrial += RoomRegionBuilder.rooms(from:repaired,scan:scan,useConnectedDividers:true)
+                }
+                XCTAssertEqual(proposal.original,sourceHouse)
+                XCTAssertTrue(proposal.changes.allSatisfy {
+                    $0.before.start.distance(to:$0.after.start)<=0.05+1e-8 &&
+                    $0.before.end.distance(to:$0.after.end)<=0.05+1e-8
+                })
+            }
+            var renderer = PlanRenderer();renderer.options.showDimensions = false
+            let id = structure.id.uuidString
+            let observedHouse = House(id:structure.id,name:"Observed native replay",stories:[.init(index:0,rooms:baseline)])
+            let observedGraph = HouseWallGraph(house:observedHouse)
+            for wall in observedGraph.walls where wall.footprints.isEmpty {
+                print("NATIVE_IFC_EMPTY_FOOTPRINT case=\(id) wall=\(wall.id) sources=\(wall.sourceWallIds.sorted {$0.uuidString<$1.uuidString}) segment=\(wall.segment) hosts=\(observedGraph.openingHosts.filter {$0.wallIDs.contains(wall.id)}.map(\.openingID))")
+            }
+            let nativeOptions = try RevitScanEvidence.options(house:observedHouse,structureData:bytes)
+            try RevitIFCExporter.export(house:observedHouse,options:nativeOptions)
+                .write(to:destination.appendingPathComponent(id+"-observed.ifc"),options:.atomic)
+            for (name,rooms) in [("baseline",baseline),("trial",trial),("repaired-trial",repairedTrial)] {
+                let house = House(id:structure.id,name:name,stories:[.init(index:0,rooms:rooms)])
+                let image = try XCTUnwrap(renderer.pngData(house,pixels:.init(width:1600,height:1600)))
+                try image.write(to:destination.appendingPathComponent(id+"-"+name+".png"),options:.atomic)
+            }
+            report.append(["id":id,"baseline":baseline.count,"trial":trial.count,
+                "repairedTrial":repairedTrial.count,"proposedWallRepairs":repairCount,
+                "repairedAreas":repairedTrial.map {Polygon2D.area($0.floorPolygon)},
+                "regions":trial.map { room -> [String:Any] in ["label":room.label.rawValue,"area":Polygon2D.area(room.floorPolygon),
+                    "vertices":room.floorPolygon.map {["x":$0.x,"y":$0.y]},"walls":room.walls.map {$0.id.uuidString}] }])
+            XCTAssertEqual(try Data(contentsOf:file),bytes)
+        }
+        try JSONSerialization.data(withJSONObject:report,options:[.sortedKeys,.prettyPrinted]).write(to:destination.appendingPathComponent("topology.json"),options:.atomic)
+    }
     func testSavedHouseAdjustmentRetainsThicknessEvidenceAndRejectsStalePreview() throws {
         let package = housePackage(),url = location.housePackageURL(for:package.house.id)
         try package.write(to:url)

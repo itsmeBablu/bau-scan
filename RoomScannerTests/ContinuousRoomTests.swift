@@ -3,6 +3,145 @@ import simd
 @testable import RoomScanner
 
 final class ContinuousRoomTests:XCTestCase {
+    func testBentDividerJunctionGraphFindsThreeSupportedCells() throws {
+        let capture = scan(partitionLength:1)
+        var plan = FloorPlanBuilder().build(from:capture,name:"Branched corridor")
+        plan.transform = .identity;plan.floorOutlineSource = .wallBoundary
+        plan.floorPolygon = [.zero,.init(x:6,y:0),.init(x:6,y:6),.init(x:0,y:6)]
+        plan.openings = [];plan.objects = []
+        let edges:[Segment2D] = [.init(start:.init(x:0,y:2),end:.init(x:3,y:2)),
+            .init(start:.init(x:3,y:2),end:.init(x:3,y:4)),
+            .init(start:.init(x:3,y:4),end:.init(x:6,y:4)),
+            .init(start:.init(x:3,y:3),end:.init(x:5,y:3)),
+            .init(start:.init(x:5,y:3),end:.init(x:5,y:0))]
+        plan.walls = edges.map {Wall(id:UUID(),segment:$0,height:2.5,thickness:0.1,confidence:.high)}
+        let original = plan
+        let rooms = RoomRegionBuilder.rooms(from:plan,scan:capture,useConnectedDividers:true)
+        XCTAssertEqual(rooms.count,3)
+        XCTAssertEqual(rooms.reduce(0){$0+Polygon2D.area($1.floorPolygon)},36,accuracy:1e-8)
+        XCTAssertTrue(rooms.allSatisfy {Polygon2D.triangulation($0.floorPolygon).complete})
+        XCTAssertTrue(rooms.flatMap(\.walls).allSatisfy {original.walls.contains($0)})
+        XCTAssertEqual(plan,original)
+        var extended = plan
+        extended.walls[0].segment.start.x = -1
+        extended.walls[2].segment.end.x = 7
+        extended.walls[4].segment.end.y = -1
+        let clipped = RoomRegionBuilder.rooms(from:extended,scan:capture,useConnectedDividers:true)
+        XCTAssertEqual(clipped.count,3)
+        XCTAssertEqual(clipped.reduce(0){$0+Polygon2D.area($1.floorPolygon)},36,accuracy:1e-8)
+        XCTAssertTrue(clipped.flatMap(\.walls).allSatisfy {extended.walls.contains($0)})
+        // A wall shared with an adjacent region can extend well beyond this
+        // contour. Its midpoint is outside, but its interior interval still
+        // completes the observed divider. Source segments must remain whole.
+        var spanning = plan
+        spanning.walls[0].segment.start.x = -10
+        spanning.walls[2].segment.end.x = 16
+        spanning.walls[4].segment.end.y = -10
+        let spanningBefore = spanning
+        let spanningRooms = RoomRegionBuilder.rooms(from:spanning,scan:capture,useConnectedDividers:true)
+        XCTAssertEqual(spanningRooms.count,3)
+        XCTAssertEqual(spanningRooms.reduce(0){$0+Polygon2D.area($1.floorPolygon)},36,accuracy:1e-8)
+        XCTAssertTrue(spanningRooms.flatMap(\.walls).allSatisfy {spanning.walls.contains($0)})
+        XCTAssertEqual(spanning,spanningBefore)
+        var reordered = plan;reordered.walls.reverse()
+        let reversedRooms = RoomRegionBuilder.rooms(from:reordered,scan:capture,useConnectedDividers:true)
+        XCTAssertEqual(reversedRooms.map(\.floorPolygon),rooms.map(\.floorPolygon))
+        XCTAssertEqual(reversedRooms.map(\.id),rooms.map(\.id))
+        XCTAssertEqual(reversedRooms.map {Set($0.walls.map(\.id))},rooms.map {Set($0.walls.map(\.id))})
+        // A missing branch junction cannot create a third cell; the original
+        // complete bent divider still supports its two rooms.
+        plan.walls[3].segment.start.x += 0.02
+        XCTAssertEqual(RoomRegionBuilder.rooms(from:plan,scan:capture,useConnectedDividers:true).count,2)
+    }
+    func testCapturedDoorThresholdSupportsBentBoundaryWithoutCreatingWallSolid() throws {
+        let capture = scan(partitionLength:1)
+        var plan = FloorPlanBuilder().build(from:capture,name:"Doorway divider")
+        plan.transform = .identity;plan.floorOutlineSource = .wallBoundary
+        plan.floorPolygon = [.zero,.init(x:4,y:0),.init(x:4,y:4),.init(x:0,y:4)]
+        let edges:[Segment2D] = [.init(start:.init(x:0,y:1),end:.init(x:0.7,y:1)),
+            .init(start:.init(x:1.3,y:1),end:.init(x:2,y:1)),
+            .init(start:.init(x:2,y:1),end:.init(x:2,y:3)),.init(start:.init(x:2,y:3),end:.init(x:4,y:3))]
+        plan.walls = edges.map {Wall(id:UUID(),segment:$0,height:2.5,thickness:0.1,confidence:.high)}
+        plan.objects = [];plan.openings = [.init(id:UUID(),kind:.door,wallID:plan.walls[0].id,
+            center:.init(x:1,y:1),width:0.6,height:2,sillHeight:0,angle:0,confidence:.high)]
+        let before = plan,rooms = RoomRegionBuilder.rooms(from:plan,scan:capture,useConnectedDividers:true)
+        XCTAssertEqual(rooms.count,2)
+        XCTAssertEqual(rooms.reduce(0){$0+Polygon2D.area($1.floorPolygon)},16,accuracy:1e-8)
+        XCTAssertEqual(plan,before)
+        XCTAssertTrue(rooms.flatMap(\.walls).allSatisfy {before.walls.contains($0)})
+        XCTAssertTrue(rooms.flatMap(\.openings).allSatisfy {before.openings.contains($0)})
+        // A jamb can terminate at an observed wall interior, without extending
+        // that wall or relocating its original endpoints.
+        var junction = plan
+        junction.walls[1].segment.start = .init(x:1.3,y:0)
+        junction.walls[1].segment.end = .init(x:1.3,y:4)
+        let junctionRooms = RoomRegionBuilder.rooms(from:junction,scan:capture,useConnectedDividers:true)
+        XCTAssertEqual(junctionRooms.count,3)
+        XCTAssertEqual(junctionRooms.reduce(0){$0+Polygon2D.area($1.floorPolygon)},16,accuracy:1e-8)
+        XCTAssertTrue(junctionRooms.flatMap(\.walls).allSatisfy {junction.walls.contains($0)})
+        var unsupportedJunction = junction
+        unsupportedJunction.walls[1].segment.start.x += 0.02
+        unsupportedJunction.walls[1].segment.end.x += 0.02
+        XCTAssertLessThan(RoomRegionBuilder.rooms(from:unsupportedJunction,scan:capture,useConnectedDividers:true).count,3)
+        for invalid in 0..<4 {
+            var changed = plan
+            switch invalid {
+            case 0:changed.openings[0].wallID = nil
+            case 1:changed.openings[0].kind = .window
+            case 2:changed.openings[0].sillHeight = 1
+            default:changed.openings[0].width = 0.5
+            }
+            XCTAssertEqual(RoomRegionBuilder.rooms(from:changed,scan:capture,useConnectedDividers:true).count,1)
+        }
+    }
+    func testConnectedBentDividerSeparatesWithoutExtendingObservedWalls() throws {
+        let capture = scan(partitionLength:1)
+        var plan = FloorPlanBuilder().build(from:capture,name:"Bent corridor")
+        plan.transform = .identity;plan.floorOutlineSource = .wallBoundary
+        plan.floorPolygon = [.zero,.init(x:4,y:0),.init(x:4,y:4),.init(x:0,y:4)]
+        plan.openings = [];plan.objects = []
+        let vertices:[Point2D] = [.init(x:0,y:1),.init(x:2,y:1),.init(x:2,y:3),.init(x:4,y:3)]
+        plan.walls = zip(vertices,vertices.dropFirst()).map {Wall(id:UUID(),segment:.init(start:$0,end:$1),height:2.5,thickness:0.1,confidence:.high)}
+        let before = plan,rooms = RoomRegionBuilder.rooms(from:plan,scan:capture,useConnectedDividers:true)
+        XCTAssertEqual(rooms.count,2)
+        XCTAssertEqual(rooms.reduce(0){$0+Polygon2D.area($1.floorPolygon)},16,accuracy:1e-8)
+        XCTAssertEqual(plan,before)
+        XCTAssertEqual(Set(rooms.flatMap(\.walls).map(\.id)),Set(plan.walls.map(\.id)))
+        XCTAssertTrue(rooms.flatMap(\.walls).allSatisfy {plan.walls.contains($0)})
+        var reversed = plan;reversed.walls.reverse()
+        XCTAssertEqual(RoomRegionBuilder.rooms(from:reversed,scan:capture,useConnectedDividers:true).map(\.floorPolygon),rooms.map(\.floorPolygon))
+        for branch in [Segment2D(start:.init(x:1,y:2),end:.init(x:3,y:2)),
+                       .init(start:.init(x:2,y:2),end:.init(x:3,y:2))] {
+            var ambiguous = plan
+            ambiguous.walls.append(Wall(id:UUID(),segment:branch,height:2.5,thickness:0.1,confidence:.high))
+            let retained = RoomRegionBuilder.rooms(from:ambiguous,scan:capture,useConnectedDividers:true)
+            XCTAssertEqual(retained.count,2)
+            XCTAssertEqual(retained.reduce(0){$0+Polygon2D.area($1.floorPolygon)},16,accuracy:1e-8)
+            XCTAssertTrue(retained.flatMap(\.walls).contains(where:{$0.segment == branch}))
+        }
+        plan.walls[1].segment.start.y += 0.02
+        XCTAssertEqual(RoomRegionBuilder.rooms(from:plan,scan:capture,useConnectedDividers:true).count,1)
+    }
+    func testSupportedSmallCompartmentIsNotDiscardedByOneSquareMetreCutoff() throws {
+        let capture = scan(partitionLength:3)
+        var plan = FloorPlanBuilder().build(from:capture,name:"Small room")
+        plan.transform = .identity;plan.floorOutlineSource = .wallBoundary
+        plan.floorPolygon = [.zero,.init(x:2,y:0),.init(x:2,y:2),.init(x:0,y:2)]
+        let divider = Wall(id:UUID(),segment:.init(start:.init(x:0.4,y:0),end:.init(x:0.4,y:2)),height:2.5,thickness:0.1,confidence:.high)
+        plan.walls = [divider];plan.openings = [];plan.objects = []
+        let before = plan,rooms = RoomRegionBuilder.rooms(from:plan,scan:capture,minimumRegionArea:0.1)
+        XCTAssertEqual(RoomRegionBuilder.rooms(from:plan,scan:capture).count,1)
+        XCTAssertEqual(rooms.count,2)
+        let areas = rooms.map {Polygon2D.area($0.floorPolygon)}.sorted()
+        XCTAssertEqual(try XCTUnwrap(areas.first),0.8,accuracy:1e-8)
+        XCTAssertEqual(areas.reduce(0,+),4,accuracy:1e-8)
+        XCTAssertEqual(plan,before)
+        XCTAssertTrue(rooms.allSatisfy {$0.walls == [divider]})
+        XCTAssertEqual(rooms,RoomRegionBuilder.rooms(from:plan,scan:capture,minimumRegionArea:0.1))
+        // A freestanding wall and labels still cannot invent this compartment.
+        plan.walls[0].segment = .init(start:.init(x:0.4,y:0.5),end:.init(x:0.4,y:1.5))
+        XCTAssertEqual(RoomRegionBuilder.rooms(from:plan,scan:capture,minimumRegionArea:0.1).count,1)
+    }
     func testOutsidePinDisplayStaysInsideRoomWithoutChangingObservation() {
         let room = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"Room")
         let original = TechnicalPoint3(x:100,y:100,z:100)

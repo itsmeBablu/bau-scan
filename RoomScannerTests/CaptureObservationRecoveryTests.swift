@@ -3,6 +3,17 @@ import simd
 @testable import RoomScanner
 
 final class CaptureObservationRecoveryTests:XCTestCase {
+    func testLoadedRecoveryCannotDuplicateFinalCapturedAperture() throws {
+        let (original,snapshots) = fixture()
+        let report = CaptureObservationRecovery.recover(original,snapshots:snapshots).1
+        var retained = try XCTUnwrap(report.surfaces.first {$0.surface.category == .door}).surface
+        retained.id = UUID()
+        var final = original;final.rooms[0].surfaces.append(retained)
+        let before = final
+        XCTAssertThrowsError(try CaptureObservationRecovery.applying(report,to:final))
+        XCTAssertEqual(final,before)
+        XCTAssertTrue(CaptureObservationRecovery.recover(final,snapshots:snapshots).1.surfaces.isEmpty)
+    }
     private func fixture() -> (StructureInput,[ScanInput]) {
         var scan = SyntheticRooms.rectangularRoom(origin:.zero,width:4,depth:3)
         if let floor = scan.surfaces.firstIndex(where:{ $0.category == .floor }) {
@@ -25,6 +36,12 @@ final class CaptureObservationRecoveryTests:XCTestCase {
         var disabled = report;disabled.applied = false
         XCTAssertEqual(try CaptureObservationRecovery.applying(disabled,to:original),original)
         XCTAssertEqual(CaptureObservationRecovery.recover(original,snapshots:snapshots.reversed()).1,report)
+        var short = report
+        let index = try XCTUnwrap(short.surfaces.firstIndex {$0.surface.category == .wall})
+        let evidence = short.surfaces[index]
+        var surface = evidence.surface;surface.dimensions.x = 0.5
+        short.surfaces[index] = .init(roomID:evidence.roomID,surface:surface,snapshots:evidence.snapshots,highConfidenceSnapshots:evidence.highConfidenceSnapshots)
+        XCTAssertThrowsError(try CaptureObservationRecovery.applying(short,to:original))
     }
     func testRejectsSingleSnapshotDuplicatesDriftAndUnsupportedWalls() {
         let (original,snapshots) = fixture()

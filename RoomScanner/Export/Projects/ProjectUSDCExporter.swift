@@ -1,6 +1,9 @@
 import Foundation
 import SceneKit
 import simd
+#if canImport(USDKit)
+import USDKit
+#endif
 
 /// Direct native USD hierarchy; no lossy OBJ / material-subset bridge.
 enum ProjectUSDCExporter {
@@ -8,13 +11,54 @@ enum ProjectUSDCExporter {
     static func name(_ value:String) -> String {
         value.replacingOccurrences(of:"-",with:"_").replacingOccurrences(of:"+",with:"_plus_")
     }
+    static var usesNativeMaterialSchemaWriter:Bool {
+        #if canImport(USDKit)
+        if #available(macOS 27.0,iOS 27.0,macCatalyst 27.0,*) { return true }
+        #endif
+        return false
+    }
     static func write(_ revision:ProjectLayoutRevision,to destination:URL) throws {
+        guard ["usdc","usdz"].contains(destination.pathExtension.lowercased()) else { throw Failure.invalidOutput }
         let scene = try makeScene(revision)
+        #if canImport(USDKit)
+        if #available(macOS 27.0,iOS 27.0,macCatalyst 27.0,*) {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("project-usd-"+UUID().uuidString,isDirectory:true)
+            try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+            defer { try? FileManager.default.removeItem(at:folder) }
+            let source = folder.appendingPathComponent(destination.deletingPathExtension().lastPathComponent).appendingPathExtension("usdc")
+            guard scene.write(to:source,options:nil,delegate:nil,progressHandler:nil) else { throw Failure.invalidOutput }
+            try writeMaterialSchemas(from:source,to:destination)
+        } else {
+            guard scene.write(to:destination,options:nil,delegate:nil,progressHandler:nil) else { throw Failure.invalidOutput }
+        }
+        #else
         guard scene.write(to:destination,options:nil,delegate:nil,progressHandler:nil) else { throw Failure.invalidOutput }
+        #endif
         let handle = try FileHandle(forReadingFrom:destination);defer { try? handle.close() }
         let header = try handle.read(upToCount:8) ?? Data()
         guard destination.pathExtension.lowercased() == "usdz" ? header.starts(with:[0x50,0x4b,0x03,0x04]) : header == Data("PXR-USDC".utf8) else { throw Failure.invalidOutput }
     }
+    #if canImport(USDKit)
+    /// SceneKit's generated single-layer scene has correct geometry/units but
+    /// omits MaterialBindingAPI. Author only that declaration using public USD
+    /// APIs; no geometry conversion, rescaling or source-scan edits are involved.
+    @available(macOS 27.0,iOS 27.0,macCatalyst 27.0,*)
+    private static func writeMaterialSchemas(from source:URL,to destination:URL) throws {
+        let stage = try USDStage.open(source)
+        guard stage.hasAuthoredMetersPerUnit,abs(stage.metersPerUnit-1) < 1e-10,stage.upAxis == "Y" else { throw Failure.invalidOutput }
+        for prim in stage.descendants where prim.hasRelationship(named:"material:binding") {
+            if !prim.hasAPISchema("MaterialBindingAPI") { try prim.applyAPISchema("MaterialBindingAPI") }
+            guard prim.hasAPISchema("MaterialBindingAPI") else { throw Failure.invalidOutput }
+        }
+        if destination.pathExtension.lowercased() == "usdz" {
+            try stage.exportPackage(to:destination)
+        } else {
+            // This stage is authored by makeScene with no variants, references,
+            // payloads or source layers; flattening preserves its named hierarchy.
+            try stage.exportFlattened(to:destination)
+        }
+    }
+    #endif
     static func makeScene(_ revision:ProjectLayoutRevision) throws -> SCNScene {
         try revision.validate()
         let scene = SCNScene()
@@ -58,10 +102,17 @@ enum ProjectUSDCExporter {
                 }
                 for opening in floor.inclinedOpenings ?? [] where opening.confirmed {
                     let points = opening.corners.map { SCNVector3(Float($0.x),Float($0.y+(floor.elevation ?? 0)),Float($0.z)) }
-                    let indices:[UInt32] = [0,1,1,2,2,3,3,0]
-                    let element = SCNGeometryElement(data:indices.withUnsafeBytes { Data($0) },primitiveType:.line,primitiveCount:4,bytesPerIndex:4)
+                    // SceneKit's native USD writer drops line primitives. An
+                    // observed window pane preserves all four reveal corners
+                    // without inventing reveal depth or widening the opening.
+                    let face = ArchitecturalEnvelope.Face(id:opening.id,kind:opening.isDoor ? .door : .window,vertices:opening.corners,inferred:false)
+                    guard let projection = EnvelopeFaceProjection(face) else { throw Failure.invalidMesh }
+                    let triangulation = Polygon2D.triangulation(opening.corners.map(projection.project))
+                    guard triangulation.complete else { throw Failure.invalidMesh }
+                    let indices:[UInt32] = triangulation.triangles.flatMap { [UInt32($0.0),UInt32($0.1),UInt32($0.2)] }
+                    let element = SCNGeometryElement(data:indices.withUnsafeBytes { Data($0) },primitiveType:.triangles,primitiveCount:indices.count/3,bytesPerIndex:4)
                     let child = SCNNode(geometry:SCNGeometry(sources:[SCNGeometrySource(vertices:points)],elements:[element]))
-                    child.name = name("roof_window_"+opening.id.uuidString);parent.addChildNode(child)
+                    child.name = name((opening.isDoor ? "polygon_door_" : "roof_window_")+opening.id.uuidString);parent.addChildNode(child)
                 }
                 node.addChildNode(parent)
             }

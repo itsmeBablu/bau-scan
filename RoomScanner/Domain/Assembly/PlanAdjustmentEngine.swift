@@ -37,7 +37,7 @@ enum PlanAdjustmentEngine {
                         explanation:"Wall endpoints joined at a supported intersection"))
                 }
                 result.stories[si].rooms[ri] = AdjustedRoomBoundaries.followingRepairs(original:room,adjusted:result.stories[si].rooms[ri],lockedWalls:lockedWalls,tolerance:tolerance)
-                result.stories[si].rooms[ri] = OpeningHostRepair.repairing(result.stories[si].rooms[ri],original:room,tolerance:tolerance)
+                result.stories[si].rooms[ri] = OpeningHostRepair.repairing(result.stories[si].rooms[ri],original:room,tolerance:tolerance,lockedWalls:lockedWalls)
                 if rebuildUnsupportedContours,let rebuilt = ObservedRoomBoundary.rebuilding(result.stories[si].rooms[ri],lockedWalls:lockedWalls) {
                     result.stories[si].rooms[ri] = rebuilt;boundaryRoomIDs.append(room.id)
                 }

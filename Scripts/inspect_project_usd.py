@@ -2,7 +2,7 @@
 """Inspect native USD with an existing OpenUSD Python environment. No install.
 
 Usage: python3 Scripts/inspect_project_usd.py scene.usdc accepted-layout.json --expected expected.json
-Run usdchecker separately; this tool does not certify material conformance.
+Run check_project_usd_schema.py (or usdchecker) separately; this tool does not certify material conformance.
 """
 import argparse
 import json
@@ -43,6 +43,36 @@ def curve_edges(points, counts, periodic=False):
             edges.append((segment[-1], segment[0]))
         offset += count
     return edges
+
+
+def pane_edges(points, counts, indices):
+    """A simply connected observed polygon pane, with no hidden extra corners."""
+    count = len(set(tuple(p) for p in points))
+    if not 3 <= count <= 128 or list(counts) != [3]*(count-2) or len(indices) != 3*(count-2):
+        raise ValueError("Expected a triangulated observed opening polygon")
+    triangle_metrics(points, counts, indices)
+    edges = {}
+    for i in range(0, len(indices), 3):
+        corners = [tuple(points[indices[i+j]]) for j in range(3)]
+        for a, b in zip(corners, corners[1:]+corners[:1]):
+            key = tuple(sorted((a, b)))
+            edges[key] = edges.get(key, 0)+1
+    boundary = [edge for edge, count in edges.items() if count == 1]
+    if len(boundary) != count or len(edges) != 2*count-3 or any(n not in (1, 2) for n in edges.values()):
+        raise ValueError("Invalid observed window pane boundary")
+    vertices = {point for edge in boundary for point in edge}
+    if len(vertices) != count or any(sum(p in edge for edge in boundary) != 2 for p in vertices):
+        raise ValueError("Opening pane has extra or missing corners")
+    visited, pending = set(), [next(iter(vertices))]
+    while pending:
+        point = pending.pop()
+        if point in visited:
+            continue
+        visited.add(point)
+        pending.extend(p for edge in boundary if point in edge for p in edge if p not in visited)
+    if visited != vertices:
+        raise ValueError("Disconnected opening boundary")
+    return boundary
 
 
 def check_edges(actual, expected, tolerance=0.0001):
@@ -109,6 +139,9 @@ def inspect(scene_file, revision_file, expected_file):
                 n, value = triangle_metrics(points, counts, indices)
                 triangles += n
                 area += value
+                if "segments" in record:
+                    edges += pane_edges(points, counts, indices)
+                    segments = len(edges)
             elif prim.IsA(UsdGeom.BasisCurves):
                 curves = UsdGeom.BasisCurves(prim)
                 if curves.GetTypeAttr().Get() != UsdGeom.Tokens.linear:
@@ -124,9 +157,11 @@ def inspect(scene_file, revision_file, expected_file):
             world_points += points
         check_bounds(world_points, record)
         if "segments" in record:
-            if triangles or segments != record["segments"]:
+            if triangles not in (0, record["segments"]-2) or segments != record["segments"]:
                 raise ValueError(f"Opening outline segment count differs: {identity}")
             check_edges(edges, record["edges"])
+            if triangles and abs(area-polygon_area([edge[0] for edge in record["edges"]])) > 0.0001:
+                raise ValueError("Observed window pane area differs")
         else:
             if segments or not triangles or ("triangles" in record and triangles != record["triangles"]):
                 raise ValueError(f"Triangle count differs: {identity}")
@@ -197,10 +232,10 @@ def inspect(scene_file, revision_file, expected_file):
                 if identity in expected:
                     checked.add(identity)
             for opening in openings:
-                element_name = "roof_window_" + opening["id"].replace("-", "_")
+                element_name = ("polygon_door_" if opening.get("elementKind") == "door" else "roof_window_") + opening["id"].replace("-", "_")
                 required.add(element_name)
                 points = world(opening["corners"])
-                record = {"segments": 4, "edges": [(points[i], points[(i+1)%4]) for i in range(4)],
+                record = {"segments": len(points), "edges": [(points[i], points[(i+1)%len(points)]) for i in range(len(points))],
                           "min": [min(p[a] for p in points) for a in range(3)],
                           "max": [max(p[a] for p in points) for a in range(3)]}
                 if element_name not in actual:
@@ -217,7 +252,7 @@ def inspect(scene_file, revision_file, expected_file):
     if seen != all_geometry:
         raise ValueError("Unexpected geometry exists outside the checked hierarchy")
     return {"units": "metres", "upAxis": "Y", "rooms": records,
-            "materialConformance": "not checked; run usdchecker"}
+            "materialConformance": "not checked; run check_project_usd_schema.py or usdchecker"}
 
 
 def main():

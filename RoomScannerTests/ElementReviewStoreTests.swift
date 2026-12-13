@@ -2,6 +2,28 @@ import XCTest
 @testable import RoomScanner
 
 final class ElementReviewStoreTests:XCTestCase {
+    func testMalformedSnapshotGeometryRejectsReadTransferAndAppendWithoutReplacingBytes() throws {
+        let directory = root();defer { try? FileManager.default.removeItem(at:directory) }
+        let id = UUID(),value = floor(),valid = try append(value,directory,id)
+        var malformed = valid
+        malformed.snapshots[0].room.walls[0].segment.end.x = 1e200
+        XCTAssertThrowsError(try malformed.validate())
+        XCTAssertThrowsError(try ElementReviewTransfer.localize(malformed,availableSources:[]))
+        let bytes = try JSONEncoder().encode(malformed),file = ElementReviewStore.url(root:directory,projectID:id)
+        try bytes.write(to:file)
+        XCTAssertThrowsError(try ElementReviewStore.read(root:directory,projectID:id))
+        XCTAssertThrowsError(try append(value,directory,id,revision:1))
+        XCTAssertEqual(try Data(contentsOf:file),bytes)
+        malformed = valid;malformed.snapshots[0].room.transform.translation.y = .nan
+        XCTAssertThrowsError(try malformed.validate())
+        malformed = valid;malformed.snapshots[0].room.openings[0].height = .infinity
+        XCTAssertThrowsError(try malformed.validate())
+        malformed = valid;malformed.snapshots[0].room.objects[0].size.depth = 1e200
+        XCTAssertThrowsError(try malformed.validate())
+        malformed = valid;malformed.events[0].unresolvedSourceIDs = [id,id]
+        XCTAssertThrowsError(try malformed.validate())
+        XCTAssertNoThrow(try valid.validate())
+    }
     private func floor() -> ProjectLayoutRevision.Floor {
         let room = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"Room")
         return .init(id:UUID(),name:"Ground",order:0,elevation:0,house:House(room:room),sources:[])

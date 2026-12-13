@@ -18,7 +18,7 @@ struct ProjectPhotoThumbnail: View {
             }
             else if failed { Image(systemName:"photo.badge.exclamationmark") }
             else { ProgressView() }
-        }.clipped().task(id:asset.id+asset.root.path) {
+        }.clipped().task(id:asset.id+asset.root.path,priority:.utility) {
             image = nil; failed = false
             do {
                 let decoded = try await PhotoThumbnailCache.shared.image(asset)
@@ -204,7 +204,7 @@ struct ProjectPhotosView: View {
                 guard !Task.isCancelled else { return }
                 assets = result.0; warning = result.1.isEmpty ? nil : result.1.joined(separator:"\n"); loading = false
             }
-            .sheet(item:$selected) { asset in ProjectPhotoGallery(assets:filtered,initial:asset.id) }
+            .photoGalleryPresentation(item:$selected) { asset in ProjectPhotoGallery(assets:filtered,initial:asset.id) }
             .onChange(of:referenceID) { _,_ in building = nil; level = nil; zone = nil; room = nil }
             .onChange(of:building) { _,_ in level = nil; zone = nil; room = nil }
             .onChange(of:level) { _,_ in zone = nil; room = nil }
@@ -250,21 +250,25 @@ struct ProjectPhotoGallery: View {
     var compactPresentation = false
     @State private var selected = ""
     @State private var chromeVisible = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var savingPhoto = false
     @State private var saveError:String?
     @Environment(\.dismiss) private var dismiss
+    init(assets:[ProjectPhotoAsset],initial:String,flyTo:((ProjectPhotoAsset)->Void)? = nil,compactPresentation:Bool = false) {
+        self.assets = assets;self.initial = initial;self.flyTo = flyTo;self.compactPresentation = compactPresentation
+        _selected = State(initialValue:assets.contains(where:{$0.id == initial}) ? initial : assets.first?.id ?? "")
+    }
     private var index:Int { assets.firstIndex { $0.id == selected } ?? 0 }
     private var current:ProjectPhotoAsset? { assets.indices.contains(index) ? assets[index] : nil }
     var body:some View {
         NavigationStack {
             ZStack {
-                (chromeVisible ? DS.ColorToken.surface.color : DS.ColorToken.onBrand.color)
-                    .ignoresSafeArea()
+                Color.black.ignoresSafeArea()
                 TabView(selection:$selected) {
                     ForEach(Array(assets.enumerated()),id:\.element.id) { offset,asset in
                         Group {
                             if abs(offset-index) <= 1 {
-                                ProjectPhotoPage(asset:asset) {
+                                ProjectPhotoPage(asset:asset,active:asset.id == selected,onSwipeDown:{ dismiss() }) {
                                     withAnimation(.easeInOut(duration:DS.Motion.transition)) { chromeVisible.toggle() }
                                 }
                             }
@@ -275,9 +279,9 @@ struct ProjectPhotoGallery: View {
                 #if os(iOS)
                 .tabViewStyle(.page(indexDisplayMode:.never))
                 #endif
-                .ignoresSafeArea(edges:chromeVisible ? [] : .all)
+                .ignoresSafeArea()
             }
-            .safeAreaInset(edge:.bottom) {
+            .overlay(alignment:.bottom) {
                 if chromeVisible {
                     bottomChrome
                         .transition(.move(edge:.bottom).combined(with:.opacity))
@@ -304,7 +308,8 @@ struct ProjectPhotoGallery: View {
             .alert("Photo export",isPresented:Binding(get:{ saveError != nil },set:{ if !$0 { saveError = nil } })) {
                 Button("OK") { saveError = nil }
             } message: { Text(saveError ?? "") }
-        }.onAppear { selected = initial }
+        }.environment(\.colorScheme,.dark)
+
         .modifier(EvidenceGalleryPresentation(compact:compactPresentation))
     }
 
@@ -317,7 +322,7 @@ struct ProjectPhotoGallery: View {
                             ForEach(assets) { asset in
                                 let active = asset.id == (current?.id ?? "")
                                 Button {
-                                    selected = asset.id
+                                    withAnimation(reduceMotion ? nil : .easeInOut(duration:0.25)) { selected = asset.id }
                                 } label: {
                                     ProjectPhotoThumbnail(asset:asset,contentMode:.fill)
                                         .frame(width:active ? 48 : 34,height:48)
@@ -329,6 +334,9 @@ struct ProjectPhotoGallery: View {
                                         )
                                 }
                                 .buttonStyle(.plain)
+                                .frame(minWidth:44,minHeight:52)
+                                .accessibilityLabel(asset.title)
+                                .accessibilityAddTraits(active ? .isSelected : [])
                                 .id(asset.id)
                             }
                         }
@@ -373,12 +381,15 @@ private struct EvidenceGalleryPresentation: ViewModifier {
 
 private struct ProjectPhotoPage: View {
     let asset:ProjectPhotoAsset
+    var active = true
+    var onZoomChanged:((Bool)->Void)? = nil
+    var onSwipeDown:(()->Void)? = nil
     var onSingleTap: (() -> Void)? = nil
     @State private var bytes:Data?
     @State private var error:String?
     var body:some View {
         Group {
-            if let bytes { SurveyPhotoCanvas(data:bytes,cameraPose:asset.photo.pose,onSingleTap:onSingleTap) }
+            if let bytes { SurveyPhotoCanvas(data:bytes,cameraPose:asset.photo.pose,active:active,onZoomChanged:onZoomChanged,onSwipeDown:onSwipeDown,onSingleTap:onSingleTap) }
             else if let error { ContentUnavailableView("Photo unavailable",systemImage:"photo.badge.exclamationmark",description:Text(error)) }
             else { ProgressView("Loading photo…") }
         }.task(id:asset.id) {

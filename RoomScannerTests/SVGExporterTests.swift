@@ -2,6 +2,35 @@ import XCTest
 @testable import RoomScanner
 
 final class SVGExporterTests: XCTestCase {
+    func testAcceptedStairVoidRoofWindowAndBeamSurviveSVGWithoutChangingSource() throws {
+        let room = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"Room")
+        let house = House(room:room),before = house,center = room.transform.apply(room.floorBounds.center)
+        let footprint:[Point2D] = [.init(x:center.x-0.5,y:center.y-0.5),.init(x:center.x+0.5,y:center.y-0.5),.init(x:center.x+0.5,y:center.y+0.5),.init(x:center.x-0.5,y:center.y+0.5)]
+        let void = ArchitecturalFeature(id:UUID(),kind:.stairOpening,source:.manuallyConfirmed,footprint:footprint,sourceElementIDs:[])
+        var beam = void;beam.id = UUID();beam.kind = .overheadBeam
+        let window = InclinedOpening(id:UUID(),hostFaceID:UUID(),corners:footprint.map { .init(x:$0.x,y:2+$0.y*0.2,z:-$0.y) },confirmed:true)
+        var candidate = window;candidate.id = UUID();candidate.confirmed = false
+        let svg = SVGExporter(locale:Locale(identifier:"en")).svg(for:house,architecturalFeatures:[void,beam],roofWindows:[window,candidate])
+        let parser = XMLParser(data:Data(svg.utf8)),floorPolygons = FloorPolygonReader();parser.delegate = floorPolygons
+        XCTAssertTrue(parser.parse())
+        XCTAssertEqual(floorPolygons.area/1_000_000,ArchitecturalFloorArea.net(room:room,features:[void]),accuracy:0.001)
+        for id in [void.id,beam.id,window.id] { XCTAssertTrue(svg.contains(id.uuidString)) }
+        XCTAssertFalse(svg.contains(candidate.id.uuidString))
+        for group in ["roof-windows","stairs","overhead"] { XCTAssertTrue(svg.contains("<g id=\""+group+"\">")) }
+        XCTAssertEqual(house,before)
+    }
+
+    private final class FloorPolygonReader:NSObject,XMLParserDelegate {
+        var area = 0.0
+        func parser(_ parser:XMLParser,didStartElement elementName:String,namespaceURI:String?,qualifiedName qName:String?,attributes:[String:String]) {
+            guard elementName == "polygon",attributes["data-role"] == "room-floor",let text = attributes["points"] else { return }
+            let points = text.split(separator:" ").compactMap { pair -> Point2D? in
+                let values = pair.split(separator:",").compactMap { Double($0) }
+                guard values.count == 2 else { return nil };return .init(x:values[0],y:values[1])
+            }
+            area += Polygon2D.area(points)
+        }
+    }
     func testUnnamedRoomLabelAndAreaUseTheRequestedLocaleWithoutChangingTheScan() {
         var plan = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:" \n")
         plan.label = .unidentified
@@ -25,9 +54,9 @@ final class SVGExporterTests: XCTestCase {
 
     func testMillimetreViewBoxMatchesBounds() throws {
         let svg = SVGExporter().svg(for: house)
-        // 4 m × 3 m + 2 × 0.6 m de marge → 5200 × 4200 mm.
-        XCTAssertTrue(svg.contains("width=\"5200mm\" height=\"4200mm\""), svg.prefix(300).description)
-        XCTAssertTrue(svg.contains("viewBox=\"0 0 5200 4200\""))
+        // 4 x 3 m + two 0.85 m dimension lanes, in actual millimetres.
+        XCTAssertTrue(svg.contains("width=\"5700mm\" height=\"4700mm\""), svg.prefix(300).description)
+        XCTAssertTrue(svg.contains("viewBox=\"0 0 5700 4700\""))
     }
 
     func testLayersAndEntities() {

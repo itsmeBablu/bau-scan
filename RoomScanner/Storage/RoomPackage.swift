@@ -163,6 +163,19 @@ struct RoomPackage {
         return try result.get()
     }
 
+    /// One access claim for sibling files, including inside a document package.
+    /// A second coordinator nested inside an accessor can deadlock on the same
+    /// package even when the child filenames differ.
+    static func coordinatedWrites(at first:URL,and second:URL,options:NSFileCoordinator.WritingOptions,
+                                  _ body:(URL,URL)throws->Void) throws {
+        var coordinationError:NSError?,bodyError:Error?
+        NSFileCoordinator().coordinate(writingItemAt:first,options:options,writingItemAt:second,options:options,error:&coordinationError) { firstURL,secondURL in
+            do { try body(firstURL,secondURL) } catch { bodyError = error }
+        }
+        if let coordinationError { throw coordinationError }
+        if let bodyError { throw bodyError }
+    }
+
     static func coordinatedWrite(at url: URL, options: NSFileCoordinator.WritingOptions, _ body: (URL) throws -> Void) throws {
         var coordError: NSError?
         var bodyError: Error?

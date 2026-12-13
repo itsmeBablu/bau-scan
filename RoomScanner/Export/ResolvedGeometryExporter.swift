@@ -8,7 +8,7 @@ enum ResolvedGeometryExporter {
               Set(house.stories.map(\.index)).count == house.stories.count,
               storeyElevations.values.allSatisfy(\.isFinite) else { throw CocoaError(.fileReadCorruptFile) }
         func point(_ p: Point2D,y: Double = 0) -> [String:Double] { ["x":p.x,"y":y,"z":-p.y] }
-        func number(_ value: Double) -> String { String(format:"%.9f",locale:Locale(identifier:"en_US_POSIX"),value == 0 ? 0 : value) }
+        func number(_ value: Double) -> String { String(format:"%.9f",locale:Locale(identifier:"en_US_POSIX"),value == 0 ? Double.zero : value) }
         let stories: [[String:Any]] = try house.stories.sorted { $0.index < $1.index }.map { original in
             var story = original
             story.rooms.sort { $0.id.uuidString < $1.id.uuidString }

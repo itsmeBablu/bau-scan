@@ -11,9 +11,9 @@ enum RoomLabelPlacement {
         var height:Double
     }
     struct Result { var centers:[UUID:Point2D];var unresolved:Set<UUID> }
-    static func place(_ requests:[Request],spacing:Double = 2) -> Result {
-        guard requests.count <= 200,Set(requests.map(\.id)).count == requests.count,spacing.isFinite,spacing >= 0 else { return .init(centers:[:],unresolved:Set(requests.map(\.id))) }
-        var centers:[UUID:Point2D] = [:],occupied:[Rect2D] = [],unresolved = Set<UUID>()
+    static func place(_ requests:[Request],spacing:Double = 2,obstacles:[Rect2D] = []) -> Result {
+        guard requests.count <= 200,obstacles.count <= 20000,obstacles.allSatisfy({[$0.minX,$0.minY,$0.maxX,$0.maxY].allSatisfy(\.isFinite) && $0.maxX >= $0.minX && $0.maxY >= $0.minY}),Set(requests.map(\.id)).count == requests.count,spacing.isFinite,spacing >= 0 else { return .init(centers:[:],unresolved:Set(requests.map(\.id))) }
+        var centers:[UUID:Point2D] = [:],occupied:[Rect2D] = obstacles,unresolved = Set<UUID>()
         // Small rooms have fewer alternatives. UUID breaks ties independently
         // of capture/dictionary iteration order.
         let valid = requests.filter { request in

@@ -9,6 +9,7 @@ enum ProjectLayoutExporter {
         case svg = "SVG"
         case dxf = "DXF"
         case usdz = "USDZ"
+        case usdc = "USDC"
         case obj = "OBJ"
         case ifc = "IFC (Revit)"
         case json = "JSON"
@@ -32,7 +33,7 @@ enum ProjectLayoutExporter {
             switch self {
             case .ifc, .photos: return .quick
             case .pdf, .png, .svg, .dxf: return .twoD
-            case .usdz, .obj, .json: return .threeD
+            case .usdz, .usdc, .obj, .json: return .threeD
             case .reports: return .reports
             }
         }
@@ -43,6 +44,7 @@ enum ProjectLayoutExporter {
             case .svg: return "SVG"
             case .dxf: return "DXF"
             case .usdz: return "USDZ"
+            case .usdc: return "USDC"
             case .obj: return "OBJ"
             case .ifc: return "IFC"
             case .json: return "JSON"
@@ -56,7 +58,7 @@ enum ProjectLayoutExporter {
             case .png: return "photo"
             case .svg: return "pencil.and.outline"
             case .dxf: return "ruler"
-            case .usdz: return "cube.transparent"
+            case .usdz, .usdc: return "cube.transparent"
             case .obj: return "square.stack.3d.up"
             case .ifc: return "building.2"
             case .json: return "curlybraces"
@@ -77,7 +79,7 @@ enum ProjectLayoutExporter {
         var id: String { rawValue }
         var items: Set<ExportItem> {
             switch self {
-            case .allLayouts: return [.pdf,.png,.svg,.dxf,.usdz,.obj,.ifc,.json,.reports]
+            case .allLayouts: return [.pdf,.png,.svg,.dxf,.usdz,.usdc,.obj,.ifc,.json,.reports]
             case .allPDFs: return [.pdf]
             case .pdfDXF: return [.pdf,.dxf]
             case .allUSDZ: return [.usdz]
@@ -96,7 +98,7 @@ enum ProjectLayoutExporter {
         var report:Bool { self == .everything || self == .reports || self == .pdf }
         var items: Set<ExportItem> {
             switch self {
-            case .everything: return [.pdf,.reports,.usdz,.obj,.dxf,.ifc,.json]
+            case .everything: return [.pdf,.reports,.usdz,.usdc,.obj,.dxf,.ifc,.json]
             case .pdf: return [.pdf,.reports]
             case .jsonUSDZ: return [.json,.usdz]
             case .cad: return [.dxf]
@@ -137,7 +139,7 @@ enum ProjectLayoutExporter {
         var areas:ProjectLayoutRevision.Floor.Areas? = nil
     }
 
-    static func write(_ revision:ProjectLayoutRevision,projectName:String,locale:Locale,unit:MeasurementUnit,preset:ProjectSheetPreset = .init(),floorFolders:Bool = false,selection:Selection = .everything,savedReports:[SavedProjectReports.Report] = [],sourceMeshes:ProjectSourceMeshes.Snapshot? = nil,to destination:URL) throws {
+    static func write(_ revision:ProjectLayoutRevision,projectName:String,locale:Locale,unit:MeasurementUnit,preset:ProjectSheetPreset = .init(),floorFolders:Bool = false,selection:Selection = .everything,savedReports:[SavedProjectReports.Report] = [],sourceMeshes:ProjectSourceMeshes.Snapshot? = nil,measurementEvidence:ElementMeasurement.Document? = nil,to destination:URL) throws {
         try writeCustom(
             revision,
             projectName:projectName,
@@ -150,6 +152,7 @@ enum ProjectLayoutExporter {
             includeCombinedRootUSDAndIFC:selection == .everything,
             savedReports:savedReports,
             sourceMeshes:sourceMeshes,
+            measurementEvidence:measurementEvidence,
             photoBundle:nil,
             to:destination
         )
@@ -169,6 +172,7 @@ enum ProjectLayoutExporter {
         includeCombinedRootUSDAndIFC:Bool = true,
         savedReports:[SavedProjectReports.Report] = [],
         sourceMeshes:ProjectSourceMeshes.Snapshot? = nil,
+        measurementEvidence:ElementMeasurement.Document? = nil,
         photoBundle:PhotoBundle? = nil,
         to destination:URL
     ) throws {
@@ -177,6 +181,10 @@ enum ProjectLayoutExporter {
         if needsFloors {
             guard let revision, !revision.floors.isEmpty else { throw CocoaError(.fileWriteInvalidFileName) }
             try revision.validate()
+            if revision.floors.contains(where:{!($0.elementDimensionOverrides ?? []).isEmpty}) {
+                guard let measurementEvidence else { throw ElementDimensionOverride.Failure.invalid }
+                try ElementDimensionOverride.validateEvidence(revision,document:measurementEvidence)
+            }
         }
         if items.contains(.photos) {
             guard photoBundle != nil else { throw CocoaError(.fileNoSuchFile) }
@@ -198,16 +206,17 @@ enum ProjectLayoutExporter {
         )
         manifest.drawingUnits = unit.rawValue
         manifest.isAcceptedLayout = needsFloors ? acceptedRevision : nil
+        var revisionSnapshotPath:String?
 
         if needsFloors, let revision {
             if !floorFolders && !groupByFormatFolder {
                 try FileManager.default.createDirectory(at:root.appendingPathComponent("Layouts",isDirectory:true),withIntermediateDirectories:true)
             }
-            if items.contains(.usdz) {
+            if (items.contains(.usdz) || items.contains(.usdc)) && !ProjectUSDCExporter.usesNativeMaterialSchemaWriter {
                 manifest.formatLimitations["usdMaterials"] = "Direct scene writer material/schema conformance is unverified. Earlier native writer output failed material-binding checks; run usdchecker on this delivery before relying on material interoperability."
             }
             if items.contains(.dxf) || items.contains(.pdf) || items.count > 1 {
-                manifest.formatLimitations["dwg"] = "Unavailable: no verified native writer. DXF is supplied."
+                manifest.formatLimitations["dwg"] = "Unavailable: no verified native writer. Select DXF for CAD exchange."
             }
             if items.contains(.ifc), revision.floors.contains(where:{ $0.envelope != nil }) {
                 manifest.formatLimitations["ifc"] = "Attic geometry represents observed interior surfaces. Roof slabs and confirmed roof-window relationships are semantic; structural thickness and exterior roof construction remain unknown."
@@ -215,6 +224,11 @@ enum ProjectLayoutExporter {
             for floor in revision.floors { manifest.unresolved += ProjectFloorReview.messages(floor) }
 
             var used = Set<String>()
+            // The accepted revision has a stable JSON entry point. A floor with
+            // that name must receive a suffix rather than overwrite its snapshot.
+            if groupByFormatFolder && items.contains(.json) {
+                _ = ArchivePath.unique("accepted-layout",used:&used)
+            }
             var exportFormats:[ExportFormat] = []
             if items.contains(.pdf) { exportFormats.append(.pdf) }
             if items.contains(.png) { exportFormats.append(.png) }
@@ -257,16 +271,9 @@ enum ProjectLayoutExporter {
                         var sheet = revision; sheet.floors = [floor]; sheet.stairLinks = nil
                         data = try ProjectDrawingSet.pdf(sheet,projectName:projectName,preset:preset,locale:locale,unit:unit)
                     } else if format == .png {
-                        var renderer = PlanRenderer()
-                        renderer.options.locale = locale
-                        renderer.options.unit = unit
-                        renderer.options.showNorthCompass = true
-                        renderer.options.northAngleRadians = -(UserDefaults.standard.object(forKey:"plan.north."+floor.id.uuidString) as? Double ?? 0)
-                        let size = CGSize(width:preset.widthPoints,height:preset.heightPoints)
-                        guard let rendered = renderer.pngData(house,pageSize:size,pixelScale:4) else { throw ExportError.missingSource("png") }
-                        data = rendered
+                        data = try ProjectDrawingSet.png(revision,floorID:floor.id,projectName:projectName,preset:preset,locale:locale,unit:unit)
                     } else if format == .svg {
-                        data = SVGExporter(locale:locale,unit:unit).data(for:house)
+                        data = SVGExporter(locale:locale,unit:unit).data(for:house,architecturalFeatures:floor.architecturalFeatures ?? [],roofWindows:floor.inclinedOpenings ?? [])
                     } else if format == .dxf {
                         let localDXF = DXFExporter(locale:locale,unit:unit).dxf(for:house,architecturalFeatures:floor.architecturalFeatures ?? [],roofWindows:floor.inclinedOpenings ?? [])
                         data = DXFTextEncoding.data(try DXFFloorElevation.applying(floor.elevation,to:localDXF))
@@ -288,12 +295,12 @@ enum ProjectLayoutExporter {
                     try RevitIFCExporter.export(projectLayout:singleFloor,projectName:projectName,options:options).write(to:dir.appendingPathComponent(ifcName),options:.atomic)
                     files.append(rel+"/"+ifcName)
                 }
-                if items.contains(.usdz) {
-                    let (dir,rel) = try targetDirectoryAndRelative(for:"USDZ",defaultRelative:defaultRelative)
+                for model in [ExportItem.usdz,.usdc] where items.contains(model) {
+                    let (dir,rel) = try targetDirectoryAndRelative(for:model.folderName,defaultRelative:defaultRelative)
                     var single = revision; single.floors = [floor]; single.stairLinks = nil
-                    let usdzName = stem+".usdz"
-                    try ProjectUSDCExporter.write(single,to:dir.appendingPathComponent(usdzName))
-                    files.append(rel+"/"+usdzName)
+                    let filename = stem+"."+model.rawValue.lowercased()
+                    try ProjectUSDCExporter.write(single,to:dir.appendingPathComponent(filename))
+                    files.append(rel+"/"+filename)
                 }
                 if items.contains(.reports) {
                     let (dir,rel) = try targetDirectoryAndRelative(for:"Reports",defaultRelative:defaultRelative)
@@ -318,13 +325,29 @@ enum ProjectLayoutExporter {
                 manifest.floors.append(.init(id:floor.id,name:floor.name,order:floor.order,elevation:floor.elevation,files:files,areas:floor.areas))
             }
 
+            // Raw meshes keep scan/session coordinates. Even a model-only
+            // bundle needs the exact revision containing their registrations.
+            let needsEvidenceSnapshot = items.contains(.usdc) || !(sourceMeshes?.meshes.isEmpty ?? true)
+                || revision.floors.contains(where:{!($0.elementDimensionOverrides ?? []).isEmpty})
+            if !groupByFormatFolder || items.contains(.json) || needsEvidenceSnapshot {
+                let rel = !groupByFormatFolder ? "accepted-layout.json"
+                    : items.contains(.json) ? "JSON/accepted-layout.json" : "Evidence/accepted-layout.json"
+                let file = root.appendingPathComponent(rel)
+                try FileManager.default.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true)
+                let encoder = JSONEncoder();encoder.outputFormatting = [.prettyPrinted,.sortedKeys]
+                let data = try encoder.encode(revision)
+                guard data.count <= 64*1_048_576 else { throw CocoaError(.fileReadTooLarge) }
+                try data.write(to:file,options:.atomic)
+                manifest.files.append(rel);revisionSnapshotPath = rel
+            }
             if let sourceMeshes {
+                let allowedSources = Set(revision.floors.flatMap(\.sources)+revision.floors.compactMap { $0.envelopeRegistration?.source })
                 let directory = root.appendingPathComponent("SourceMeshes",isDirectory:true)
                 try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
                 var paths:[String:String] = [:], names = Set<String>(), total = 0
                 for mesh in sourceMeshes.meshes {
                     try Task.checkCancellation()
-                    guard ["usdz","obj"].contains(mesh.fileExtension) else { throw CocoaError(.fileReadCorruptFile) }
+                    guard ["usdz","obj"].contains(mesh.fileExtension),allowedSources.contains(mesh.source),let snapshotPath = revisionSnapshotPath else { throw CocoaError(.fileReadCorruptFile) }
                     total += mesh.data.count
                     guard mesh.data.count <= 128*1_048_576, total <= 256*1_048_576 else { throw CocoaError(.fileReadTooLarge) }
                     let digest = ExportChecksum.digest(mesh.data), key = mesh.fileExtension+digest
@@ -337,23 +360,40 @@ enum ProjectLayoutExporter {
                         paths[key] = path; manifest.files.append(path)
                     }
                     if manifest.sourceMeshes == nil { manifest.sourceMeshes = [] }
-                    manifest.sourceMeshes?.append(.init(path:path,source:mesh.source,roomID:mesh.roomID,sha256:digest,coordinates:"Original scan/session coordinates, metres, Y up. Not transformed into the accepted layout; consult source registrations in accepted-layout.json.",validationStatus:"device validation pending"))
+                    manifest.sourceMeshes?.append(.init(path:path,source:mesh.source,roomID:mesh.roomID,sha256:digest,coordinates:"Original scan/session coordinates, metres, Y up. Not transformed into the layout; consult available source registrations in "+snapshotPath+". Missing registrations remain unresolved.",validationStatus:"device validation pending"))
                 }
                 manifest.unresolved += sourceMeshes.unavailable
             }
+            func combinedFilename(_ base:String,extension ext:String,in directory:URL) throws -> String {
+                var names = Set<String>()
+                // ArchivePath uses normalized, case-insensitive collision keys.
+                let existing = try FileManager.default.contentsOfDirectory(atPath:directory.path)
+                for file in existing where (file as NSString).pathExtension.lowercased() == ext.lowercased() {
+                    _ = ArchivePath.unique((file as NSString).deletingPathExtension,used:&names)
+                }
+                return ArchivePath.unique(base,used:&names)+"."+ext
+            }
             if includeCombinedRootUSDAndIFC {
-                if items.contains(.usdz) && (items.contains(.ifc) || items.contains(.pdf) || revision.floors.count > 1) {
-                    let dir = groupByFormatFolder ? root.appendingPathComponent("USDZ",isDirectory:true) : root
+                if items.contains(.obj) {
+                    let dir = groupByFormatFolder ? root.appendingPathComponent("OBJ",isDirectory:true) : root
                     try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
-                    let name = ArchivePath.component(projectName)+".usdc"
-                    let rel = groupByFormatFolder ? "USDZ/"+name : name
+                    let name = try combinedFilename(ArchivePath.component(projectName)+"-Building",extension:"obj",in:dir)
+                    try ProjectOBJExporter.data(revision,projectName:projectName).write(to:dir.appendingPathComponent(name),options:.atomic)
+                    manifest.files.append(groupByFormatFolder ? "OBJ/"+name : name)
+                }
+                for model in [ExportItem.usdz,.usdc] where items.contains(model) {
+                    let dir = groupByFormatFolder ? root.appendingPathComponent(model.folderName,isDirectory:true) : root
+                    try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+                    let base = ArchivePath.component(projectName)+(model == .usdz ? "-Building" : "")
+                    let name = try combinedFilename(base,extension:model.rawValue.lowercased(),in:dir)
+                    let rel = groupByFormatFolder ? model.folderName+"/"+name : name
                     try ProjectUSDCExporter.write(revision,to:dir.appendingPathComponent(name))
                     manifest.files.append(rel)
                 }
                 if items.contains(.ifc) {
                     let dir = groupByFormatFolder ? root.appendingPathComponent("IFC",isDirectory:true) : root
                     try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
-                    let name = ArchivePath.component(projectName)+".ifc"
+                    let name = try combinedFilename(ArchivePath.component(projectName),extension:"ifc",in:dir)
                     let rel = groupByFormatFolder ? "IFC/"+name : name
                     try RevitIFCExporter.export(projectLayout:revision,projectName:projectName).write(to:dir.appendingPathComponent(name),options:.atomic)
                     manifest.files.append(rel)
@@ -362,7 +402,7 @@ enum ProjectLayoutExporter {
             if items.contains(.pdf) {
                 let dir = groupByFormatFolder ? root.appendingPathComponent("PDF",isDirectory:true) : root
                 try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
-                let name = ArchivePath.component(projectName)+"-Drawings.pdf"
+                let name = try combinedFilename(ArchivePath.component(projectName)+"-Drawings",extension:"pdf",in:dir)
                 let rel = groupByFormatFolder ? "PDF/"+name : name
                 try ProjectDrawingSet.pdf(revision,projectName:projectName,preset:preset,locale:locale,unit:unit).write(to:dir.appendingPathComponent(name),options:.atomic)
                 manifest.files.append(rel)
@@ -382,16 +422,23 @@ enum ProjectLayoutExporter {
                     manifest.savedReports?.append(.init(path:path,sha256:report.sha256,requestID:report.requestID,historical:true))
                 }
             }
-            if !groupByFormatFolder || items.contains(.json) {
-                let dir = groupByFormatFolder ? root.appendingPathComponent("JSON",isDirectory:true) : root
-                try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
-                let rel = groupByFormatFolder ? "JSON/accepted-layout.json" : "accepted-layout.json"
-                let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted,.sortedKeys]
-                try encoder.encode(revision).write(to:root.appendingPathComponent(rel),options:.atomic)
-                manifest.files.append(rel)
-            }
         } else {
             manifest.files = ["manifest.json"]
+        }
+
+        if needsFloors,let revision,revision.floors.contains(where:{!($0.elementDimensionOverrides ?? []).isEmpty}),let measurementEvidence {
+            let folder = root.appendingPathComponent("Evidence",isDirectory:true)
+            try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+            try ProjectPayload.encode(measurementEvidence).write(to:folder.appendingPathComponent("element-measurements.json"),options:.atomic)
+            guard let layoutPath = revisionSnapshotPath else { throw ElementDimensionOverride.Failure.invalid }
+            let notice = "Field-dimension associations in "+layoutPath+" reference element-measurements.json. Original target snapshots and repeats are retained; physical accuracy remains unknown. Older app versions may omit this companion or optional override fields on resave."
+            try Data(notice.utf8).write(to:folder.appendingPathComponent("README.txt"),options:.atomic)
+            manifest.files += ["Evidence/element-measurements.json","Evidence/README.txt"]
+            for record in revision.floors.flatMap({$0.elementDimensionOverrides ?? []}) {
+                if let reason = measurementEvidence.observations.first(where:{$0.id == record.observationID})?.unresolvedReason {
+                    manifest.unresolved.append("Field-dimension evidence "+record.observationID.uuidString+": "+reason)
+                }
+            }
         }
 
         if items.contains(.photos), let photoBundle {

@@ -52,12 +52,12 @@ final class DXFExporterTests: XCTestCase {
     func testEntitiesAndUnits() throws {
         let p = try pairs(DXFExporter(locale: Locale(identifier: "en_US")).dxf(for: house))
         XCTAssertEqual(p.filter { $0 == (0, "ARC") }.count, 1)
-        XCTAssertEqual(p.filter { $0 == (0, "TEXT") }.count, 12, "4 wall dimensions + 1 object + 2 room labels + 4 opening dimensions + 1 sill height")
+        XCTAssertEqual(p.filter { $0 == (0, "TEXT") }.count, 12, "4 wall lengths + 1 object + 2 room labels + 4 opening dimensions + 1 sill height; assumed widths are not measurement text")
         XCTAssertTrue(p.contains { $0.0 == 1 && ($0.1.contains("400") || $0.1.contains("4,000") || $0.1.contains("4 000") || $0.1.contains("4000") || $0.1.contains("4.00")) })
-        // Extents in meters: room 4 x 3 m centered at origin + dimension margin 0.55.
+        // Extents include the numeric thickness dimension lane as well as length.
         let extmaxIndex = try XCTUnwrap(p.firstIndex { $0 == (9, "$EXTMAX") })
-        XCTAssertEqual(try XCTUnwrap(Double(p[extmaxIndex + 1].1)), 2.55, accuracy: 0.001)
-        XCTAssertEqual(try XCTUnwrap(Double(p[extmaxIndex + 2].1)), 2.05, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(Double(p[extmaxIndex + 1].1)), 2.85, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(Double(p[extmaxIndex + 2].1)), 2.35, accuracy: 0.001)
         XCTAssertFalse(p.contains { $0.1.contains(",") && [10, 20, 11, 21, 40, 50, 51].contains($0.0) }, "décimales avec virgule")
     }
 

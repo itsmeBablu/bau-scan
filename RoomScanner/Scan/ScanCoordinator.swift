@@ -4,12 +4,11 @@ import Observation
 import ARKit
 import RoomPlan
 import AVFoundation
-import RealityKit
 
 /// Continuous House capture uses the November 23 RoomPlan session path.
 /// Checkpoints, notes and recovery observe that world; they never replace the
-/// final RoomBuilder result with a live snapshot. Custom presentation only;
-/// RoomPlan still owns capture and processes the complete one-Finish result.
+/// final RoomBuilder result with a live snapshot. Native RoomCaptureView keeps
+/// its original coaching, furniture graphics and one-Finish final processing.
 @Observable
 @MainActor
 final class ScanCoordinator {
@@ -59,25 +58,50 @@ final class ScanCoordinator {
     private var trackingStarted = false
     private let checkpointObserver = RoomCheckpointObserver()
     private var latestRoom: CapturedRoom?
-    var architecturalEdges:[(SIMD3<Float>,SIMD3<Float>,UUID)] {
-        guard let room = latestRoom else { return [] }
-        return liveCoverage.meshEdges + (room.walls+room.doors+room.windows+room.openings).flatMap { surface in
-            let x = surface.dimensions.x/2,y = surface.dimensions.y/2
-            let points = [SIMD4<Float>(-x,-y,0,1),SIMD4<Float>(x,-y,0,1),SIMD4<Float>(x,y,0,1),SIMD4<Float>(-x,y,0,1)].map { surface.transform*$0 }.map { SIMD3($0.x,$0.y,$0.z) }
-            return points.indices.map { (points[$0],points[($0+1)%points.count],LiveArchitecturalCoverage.edgeID(surface.identifier,index:$0)) }
-        }
+    @ObservationIgnored private var roomLoop = RoomLoopProgress()
+    private(set) var loopCompleted = false
+    private(set) var inspectedElement:LiveElementInspection?
+    private(set) var inspectionHint:String?
+    func clearInspection() { inspectedElement = nil;inspectionHint = nil }
+    func inspect(at point:CGPoint,size:CGSize,orientation:UIInterfaceOrientation) {
+        guard state == .scanning,let room = latestRoom,let frame = arSession.currentFrame,
+              frame.camera.trackingState == .normal,(-0.1...0.5).contains(ProcessInfo.processInfo.systemUptime-frame.timestamp),
+              let ray = CaptureSurfacePoint.viewRay(point,size:size,orientation:orientation,frame:frame) else { return }
+        let observed = CaptureSurfacePoint.tapped(point,size:size,orientation:orientation,session:arSession,scan:nil)?.point
+        let scan = CapturedRoomAdapter.scanInput(from:room)
+        if let element = LiveElementInspection.select(origin:ray.origin,direction:ray.direction,scan:scan,observed:observed) {
+            inspectedElement = element;inspectionHint = nil
+        } else { inspectionHint = "No detected element at this point" }
     }
     private let liveCoverage = LiveArchitecturalCoverage()
     private(set) var reviewEvidence:RoomReviewReadiness.Evidence?
     private(set) var coachingKey:String?
     var reviewStatus:RoomReviewReadiness.Status {
+        let stable = arSession.currentFrame.map { if case .normal = $0.camera.trackingState { return true };return false } ?? false
+        if loopCompleted && stable {
+            return .init(ready:true,text:"Room loop complete",focusedFeature:nil,instruction:nil)
+        }
         if var reviewEvidence {
             if coachingKey != nil { reviewEvidence.trackingStable = false }
-            return RoomReviewReadiness.evaluate(reviewEvidence)
+            var status = RoomReviewReadiness.evaluate(reviewEvidence)
+            status.ready = false;status.text = "Scanning"
+            status.instruction = coachingKey
+            return status
         }
         // RoomPlan alone does not establish ceiling/slope/window-edge coverage.
         // Until registered coverage evidence is available, never claim ready.
-        return RoomReviewReadiness.evaluate(.init(trackingStable:arSession.currentFrame.map { if case .normal = $0.camera.trackingState { return true };return false } ?? false,boundaryConsistent:false,architecturalInventoryComplete:false,features:[]))
+        return .init(ready:false,text:"Scanning",focusedFeature:nil,instruction:coachingKey)
+    }
+
+    /// Camera-only presentation progress. Never reconfigures RoomPlan or changes
+    /// saved coverage evidence. The latest user rule makes green a loop milestone.
+    func updateCapturePresentation() {
+        guard state == .scanning,let frame = arSession.currentFrame else { return }
+        let stable = frame.camera.trackingState == .normal
+        let transform = frame.camera.transform,p = transform.columns.3,forward = transform.columns.2
+        roomLoop.observe(position:.init(x:Double(p.x),y:Double(p.y),z:Double(p.z)),heading:atan2(Double(-forward.x),Double(-forward.z)),trackingStable:stable,hasRoomGeometry:latestRoom?.walls.isEmpty == false)
+        if loopCompleted != roomLoop.completed { loopCompleted = roomLoop.completed }
+        captureView.tintColor = loopCompleted ? .systemGreen : .systemOrange
     }
 
     private var checkpointPolicy = ScanCheckpointPolicy()
@@ -87,17 +111,13 @@ final class ScanCoordinator {
     private(set) var thermalState = ProcessInfo.processInfo.thermalState.rawValue
     private(set) var residentBytes: UInt64 = 0
     let arSession: ARSession
-    let captureSession: RoomCaptureSession
+    let captureView:RoomCaptureView
+    var captureSession:RoomCaptureSession { captureView.captureSession }
+    private let delegateProxy = CaptureViewDelegateProxy()
+    private var rawArchiveTask:Task<Void,Never>?
     private var resultTask:Task<Void,Never>?
     @ObservationIgnored private var resultGeneration = UUID()
     @ObservationIgnored private var pendingFinalData:CapturedRoomData?
-    /// Camera only; never configures/reruns RoomPlan's shared ARSession.
-    @ObservationIgnored private(set) lazy var captureViewport:ARView = {
-        let view = ARView(frame:.zero,cameraMode:.ar,automaticallyConfigureSession:false)
-        view.session = arSession
-        return view
-    }()
-
     static var isSupported: Bool { RoomCaptureSession.isSupported }
 
     var prepareVoiceRecording = true
@@ -109,10 +129,20 @@ final class ScanCoordinator {
         detectsRadiators = mode == .house &&
             (UserDefaults.standard.object(forKey: Self.radiatorPreferenceKey) as? Bool ?? true)
         // Preserve the explicit session ownership used by the stable pre-change capture flow.
-        self.arSession = arSession
-        self.captureSession = RoomCaptureSession(arSession:arSession)
+        let nativeView = RoomCaptureView(frame:.zero,arSession:arSession)
+        self.captureView = nativeView
+        // The native capture view owns the authoritative world. Its SDK may
+        // substitute a session (notably on unsupported simulators); photos,
+        // notes, coverage and radiators must read that same actual session.
+        self.arSession = nativeView.captureSession.arSession
+        captureView.isModelEnabled = true
+        captureView.tintColor = .systemOrange
+        delegateProxy.onResult = { [weak self] room,error in
+            Task { @MainActor in self?.receive(room:room,error:error) }
+        }
+        captureView.delegate = delegateProxy
         checkpointObserver.onEnd = { [weak self] data,error in
-            Task { @MainActor in self?.processFinalData(data,error:error) }
+            Task { @MainActor in self?.archiveNativeFinalData(data) }
         }
         checkpointObserver.onInstruction = { [weak self] instruction in
             Task { @MainActor in
@@ -130,8 +160,14 @@ final class ScanCoordinator {
         }
         checkpointObserver.onUpdate = { [weak self] room in Task { @MainActor in
             guard let self,self.state == .scanning else { return }; self.latestRoom = room
+            if let selected = self.inspectedElement,let updated = LiveElementInspection.element(selected.id,in:CapturedRoomAdapter.scanInput(from:room)) {
+                self.inspectedElement = updated
+            }
             if let frame = self.arSession.currentFrame {
-                self.reviewEvidence = self.liveCoverage.update(room:room,frame:frame,size:self.captureViewport.bounds.size,orientation:self.captureViewport.window?.windowScene?.interfaceOrientation ?? .portrait)
+                self.reviewEvidence = self.liveCoverage.update(room:room,frame:frame,size:self.captureView.bounds.size,orientation:self.captureView.window?.windowScene?.interfaceOrientation ?? .portrait)
+            }
+            if self.loopCompleted,self.reviewEvidence?.features.contains(where:{$0.conflict}) == true {
+                self.roomLoop.reset();self.loopCompleted = false
             }
             self.flushCheckpoint(.update)
         } }
@@ -174,7 +210,7 @@ final class ScanCoordinator {
     private func run() {
         cameraDiagnostic = nil
         guard active else { return }
-        if !trackingStarted {
+        if mode == .house && !trackingStarted {
             trackingStarted = true
             // Configure the shared session before RoomPlan starts. Never rerun it
             // from the passive radiator observer while RoomPlan is capturing.
@@ -182,9 +218,15 @@ final class ScanCoordinator {
         }
         var config = RoomCaptureSession.Configuration()
         config.isCoachingEnabled = true
+        roomLoop.reset();loopCompleted = false;captureView.tintColor = .systemOrange
+        clearInspection()
         state = .scanning
         resultGeneration = UUID()
-        captureSession.delegate = checkpointObserver
+        // Preserve RoomCaptureView's own delegate/renderer/final processing.
+        if captureSession.delegate !== checkpointObserver {
+            checkpointObserver.forward = captureSession.delegate
+            captureSession.delegate = checkpointObserver
+        }
         captureSession.run(configuration: config)
         checkpointTicker?.cancel()
         checkpointTicker = Task { @MainActor [weak self] in
@@ -200,7 +242,7 @@ final class ScanCoordinator {
                 guard self.state == .scanning,!Task.isCancelled else { return }
                 self.liveCoverage.envelope = ArchitecturalEnvelope(faces:proposal.faces)
                 self.liveCoverage.meshInventoryComplete = !proposal.faces.isEmpty && !snapshot.truncated && proposal.rejectedComponents == 0
-                self.reviewEvidence = self.liveCoverage.update(room:room,frame:frame,size:self.captureViewport.bounds.size,orientation:self.captureViewport.window?.windowScene?.interfaceOrientation ?? .portrait)
+                self.reviewEvidence = self.liveCoverage.update(room:room,frame:frame,size:self.captureView.bounds.size,orientation:self.captureView.window?.windowScene?.interfaceOrientation ?? .portrait)
             }
         }
         cameraWatchdog?.cancel()
@@ -229,6 +271,7 @@ final class ScanCoordinator {
     /// In house mode, `ARSession` remains active for next room.
     func finish() {
         guard state == .scanning || state == .roomSaved else { return }
+        clearInspection()
         finishingHouse = true
         if state == .roomSaved { state = .processing; finishHouse(); return }
         latestRoom = nil
@@ -286,6 +329,7 @@ final class ScanCoordinator {
 
     func roomDone() {
         guard mode == .house,state == .scanning else { return }
+        clearInspection()
         latestRoom = nil
         finishingHouse = false; state = .processing
         captureSession.stop(pauseARSession:false)
@@ -383,6 +427,7 @@ final class ScanCoordinator {
     func stop() {
         checkpointTicker?.cancel(); checkpointTicker = nil
         cameraWatchdog?.cancel(); cameraWatchdog = nil
+        rawArchiveTask?.cancel();rawArchiveTask = nil
         active = false
         if state == .scanning {
             captureSession.stop()
@@ -395,6 +440,28 @@ final class ScanCoordinator {
     }
 
     // MARK: - RoomPlan Result
+
+    /// Optional opaque recovery artifact. Native RoomCaptureView owns final
+    /// RoomBuilder processing; archive encoding must never gate that callback.
+    private func archiveNativeFinalData(_ data:CapturedRoomData) {
+        guard active,state == .processing || state == .scanning,let persistence else { return }
+        pendingFinalData = data
+        let generation = resultGeneration
+        rawArchiveTask?.cancel()
+        rawArchiveTask = Task { [weak self] in
+            do {
+                let bytes = try await BackgroundWork.run { try JSONEncoder().encode(data) }
+                guard let self,self.active,self.resultGeneration == generation,!Task.isCancelled else { return }
+                try await persistence.writeEncodedRecovery(bytes,key:"roomplan-final-"+generation.uuidString)
+            } catch {
+                guard let self,self.active,self.resultGeneration == generation,!Task.isCancelled else { return }
+                UserDefaults.standard.set((error as NSError).code,forKey:"scan.rawArchiveFailureCode")
+                // The native completed room and normal checkpoints are still
+                // written through their original durable save path.
+                if !Self.canProcessAfterRawArchiveFailure(error) { persistence.recordFailure(error) }
+            }
+        }
+    }
 
     private func processFinalData(_ data:CapturedRoomData,error:(any Error)?) {
         guard active,state == .processing || state == .scanning else { return }
@@ -421,7 +488,17 @@ final class ScanCoordinator {
                 guard let persistence = self?.persistence else { throw CocoaError(.fileWriteUnknown) }
                 // Preserve Apple's opaque raw session result before postprocess.
                 // This is a draft artifact, not a native scan-format change.
-                try await persistence.write(data,key:"roomplan-final-"+generation.uuidString)
+                do { try await persistence.write(data,key:"roomplan-final-"+generation.uuidString) }
+                catch {
+                    // This SDK can fail to archive opaque RoomPlan data with
+                    // NSCoderInvalidValueError even while live rooms are valid.
+                    // Do not block RoomBuilder behind that optional recovery
+                    // artifact. Ordinary storage/permission/full-disk errors
+                    // still abort, and the final native room must save below.
+                    guard Self.canProcessAfterRawArchiveFailure(error) else { throw error }
+                    UserDefaults.standard.set((error as NSError).code,forKey:"scan.rawArchiveFailureCode")
+                    self?.cameraDiagnostic = "Capture recovery is limited. Keep the final saved scan and review its contents."
+                }
                 guard self?.active == true,self?.resultGeneration == generation,!Task.isCancelled else { return }
                 let room = try await RoomBuilder(options:[.beautifyObjects]).capturedRoom(from:data)
                 guard let self,self.active,self.resultGeneration == generation,!Task.isCancelled else { return }
@@ -431,6 +508,11 @@ final class ScanCoordinator {
                 self.resultTask = nil;self.receive(room:nil,error:error)
             }
         }
+    }
+
+    static func canProcessAfterRawArchiveFailure(_ error:Error) -> Bool {
+        let value = error as NSError
+        return value.domain == NSCocoaErrorDomain && value.code == CocoaError.Code.coderInvalidValue.rawValue
     }
 
     private func receive(room: CapturedRoom?, error: (any Error)?) {
@@ -537,4 +619,22 @@ final class ScanCoordinator {
     }
 }
 
+/// `RoomCaptureView` delegate. Protocol requires `NSCoding` (view is
+/// archivable): stub implementation, object is never archived.
+final class CaptureViewDelegateProxy: NSObject, RoomCaptureViewDelegate {
+    var onResult: ((CapturedRoom?, (any Error)?) -> Void)?
+
+    override init() { super.init() }
+    required init?(coder: NSCoder) { nil }
+    func encode(with coder: NSCoder) {}
+
+    func captureView(shouldPresent roomDataForProcessing: CapturedRoomData, error: (any Error)?) -> Bool {
+        if let error { onResult?(nil, error); return false }
+        return true
+    }
+
+    func captureView(didPresent processedResult: CapturedRoom, error: (any Error)?) {
+        onResult?(processedResult, error)
+    }
+}
 #endif

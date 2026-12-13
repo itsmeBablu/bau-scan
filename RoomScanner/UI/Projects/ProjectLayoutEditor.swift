@@ -5,12 +5,15 @@ struct ProjectLayoutEditor:View {
     var projectName:String = "Project"
     let entries:[ProjectLibraryEntry]
     let root:URL
+    var onRescanRoom:(() -> Void)? = nil
     @State private var journal:ProjectLayoutStore.Journal?
     @State private var floors:[ProjectLayoutRevision.Floor] = []
     @State private var stairLinks:[ProjectStairLink] = []
     @State private var error:String?
     @State private var loading = false
     @State private var selected:UUID?
+    @State private var selectedDimension:DimensionSelection?
+    private struct DimensionSelection:Hashable { var roomID:UUID;var elementID:UUID }
     @State private var alignment:AlignmentRequest?
     private struct AlignmentRequest:Identifiable { let id = UUID();let house:House;let reference:ProjectReference;let floorID:UUID }
     private var sources:[ProjectLibraryEntry] { entries.filter { [.room,.house].contains($0.reference.kind) } }
@@ -26,7 +29,7 @@ struct ProjectLayoutEditor:View {
                             Text("\(separation.unassignedElementIDs.count) elements could not be assigned to a floor. Original capture retained.").font(.caption).foregroundStyle(DS.ColorToken.warning.color)
                         }
                         NavigationLink("Review boundary support") { PlanBoundaryReviewView(house:floor.architecturalHouse) }
-                        NavigationLink("Element checks") { ElementCheckReviewView(floor:$floor,context:.init(root:root,projectID:projectID)) }
+                        NavigationLink("Element checks") { ElementCheckReviewView(floor:$floor,context:.init(root:root,projectID:projectID,onRescanRoom:onRescanRoom)) }
                         Stepper("Order: \(floor.order)",value:$floor.order,in:-20...200)
                         TextField("Elevation in metres (unknown if empty)",value:$floor.elevation,format:.number)
                         Button("Open floor plan") { selected = floor.id }
@@ -35,11 +38,12 @@ struct ProjectLayoutEditor:View {
                         NavigationLink("Wall measurements") { WallMeasurementEditor(floor:$floor) }
                         NavigationLink("Shared openings") { SharedOpeningReviewView(floor:$floor) }
                         NavigationLink("Joint source placement") { JointRoomPlacementView(floor:$floor) }
-                        NavigationLink("Review beams and stairs") { ArchitecturalFeatureEditor(floor:$floor) }
+                        NavigationLink("Commercial room suggestions") { RoomUseSuggestionView(floor:$floor) }
+                        NavigationLink("Pillars, beams and stairs") { ArchitecturalFeatureEditor(floor:$floor) }
                         NavigationLink("Stairwell openings") { StairOpeningEditor(floor:$floor) }
                         if floor.envelope != nil {
                             NavigationLink("Edit attic faces") { EnvelopeFaceEditor(floor:$floor) }
-                            NavigationLink("Roof windows") { RoofWindowEditor(floor:$floor) }
+                            NavigationLink("Window and door outlines") { RoofWindowEditor(floor:$floor) }
                         }
                         ForEach(entries.filter { $0.reference.kind == .technicalRoom }) { survey in
                             NavigationLink("Align attic survey: "+survey.title) { EnvelopeAlignmentView(entry:survey,floor:$floor) }
@@ -67,6 +71,7 @@ struct ProjectLayoutEditor:View {
             Section {
                 Button("Accept project layout") { save() }.disabled(floors.isEmpty || loading)
                 if let revision = journal?.current { NavigationLink("Preview drawing sheets") { ProjectSheetPreview(revision:revision,projectName:projectName) } }
+                if let revision = journal?.current { NavigationLink("Building 3D model") { ProjectBuildingModelView(revision:revision) } }
                 if journal?.history.isEmpty == false { Button("Undo last layout change") { undo() } }
             }
         }.navigationTitle("Project layouts")
@@ -88,15 +93,24 @@ struct ProjectLayoutEditor:View {
                     let alignedFeatures = abs(align) > 1e-6 ? (floor.architecturalFeatures ?? []).map { var f = $0;f.footprint = f.footprint.map(transform.apply);return f } : (floor.architecturalFeatures ?? [])
                     let alignedWindows = abs(align) > 1e-6 ? (floor.inclinedOpenings ?? []).map { var w = $0;w.corners = w.corners.map { let p = transform.apply(.init(x:$0.x,y:-$0.z));return .init(x:p.x,y:$0.y,z:-p.y) };return w } : (floor.inclinedOpenings ?? [])
                     NavigationStack {
-                        Plan2DView(house:alignedHouse,architecturalFeatures:alignedFeatures,roofWindows:alignedWindows,layoutRotationRadians:align,northKey:floor.id.uuidString)
+                        Plan2DView(house:alignedHouse,architecturalFeatures:alignedFeatures,roofWindows:alignedWindows,layoutRotationRadians:align,northKey:floor.id.uuidString,
+                            onEditDimension:{ roomID,elementID in selectedDimension = .init(roomID:roomID,elementID:elementID) })
                             .navigationTitle(floor.name)
+                            .navigationDestination(item:$selectedDimension) { target in
+                                if let index = floors.firstIndex(where:{$0.id == floor.id}) {
+                                    ElementMeasurementEntryView(floor:$floors[index],context:.init(root:root,projectID:projectID,onRescanRoom:onRescanRoom),
+                                        roomID:target.roomID,initialElementID:target.elementID)
+                                }
+                            }
                     }
                 }
             }
+            .onChange(of:selected) { _,_ in selectedDimension = nil }
             .sheet(item:$alignment) { request in
                 if let floor = floors.first(where:{ $0.id == request.floorID }) {
                     RoomAlignmentView(candidate:request.house,floor:floor,reference:request.reference) { assembled in
-                        if let index = floors.firstIndex(where:{ $0.id == assembled.id }) { floors[index] = assembled }
+                        guard let index = floors.firstIndex(where:{$0.id == assembled.id}),floors[index] == floor else { throw ProjectLayoutStore.Failure.stale }
+                        floors[index] = assembled
                     }
                 }
             }

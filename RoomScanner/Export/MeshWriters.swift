@@ -12,9 +12,17 @@ enum MeshWriters {
 
     /// Wavefront OBJ : `v`, `vn`, `g <groupe>`, faces `f v//vn`. Indices 1-based.
     static func obj(_ mesh: TriangleMesh, name: String) -> Data {
+        var formatted:[UInt32:String] = [:]
+        func number(_ value:Float) -> String {
+            let key = value == 0 ? Float.zero.bitPattern : value.bitPattern
+            if let cached = formatted[key] { return cached }
+            let result = f(value)
+            if formatted.count<4096 { formatted[key] = result }
+            return result
+        }
         var s = "# dWalkScan — \(name)\n# units: meters / y up\no \(name.replacingOccurrences(of: " ", with: "_"))\n"
-        for p in mesh.positions { s += "v \(f(p.x)) \(f(p.y)) \(f(p.z))\n" }
-        for n in mesh.normals { s += "vn \(f(n.x)) \(f(n.y)) \(f(n.z))\n" }
+        for p in mesh.positions { s += "v \(number(p.x)) \(number(p.y)) \(number(p.z))\n" }
+        for n in mesh.normals { s += "vn \(number(n.x)) \(number(n.y)) \(number(n.z))\n" }
         var groups = mesh.groups
         if groups.isEmpty, !mesh.triangles.isEmpty { groups = [.init(name: "mesh", triangles: 0..<mesh.triangles.count)] }
         for g in groups {

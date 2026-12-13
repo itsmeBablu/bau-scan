@@ -65,7 +65,7 @@ struct ProjectExportSheetContent<TopContent: View>: View {
     }
 
     private var hasModelSelection: Bool {
-        selectedItems.contains(.usdz) || selectedItems.contains(.obj)
+        selectedItems.contains(.usdz) || selectedItems.contains(.usdc) || selectedItems.contains(.obj)
     }
 
     private var canExport: Bool {
@@ -191,7 +191,7 @@ struct ProjectExportSheetContent<TopContent: View>: View {
         } label: {
             HStack(spacing: DS.Spacing.m) {
                 Image(systemName: item.systemImage)
-                    .frame(width: DS.IconSize.libraryAction)
+                    .frame(width: DS.IconSize.libraryAction.rawValue)
                     .foregroundStyle(.tint)
                 VStack(alignment: .leading, spacing: DS.Spacing.xs) {
                     Text(LocalizedStringKey(item.rawValue))
@@ -234,6 +234,8 @@ struct ProjectExportSheetContent<TopContent: View>: View {
             Text("DXF R12 in metres with layers per floor: AutoCAD, LibreCAD, SketchUp.")
         case .usdz:
             Text("3D USDZ model per floor + combined project scene.")
+        case .usdc:
+            Text("Native USDC models with matching layout JSON.")
         case .obj:
             Text("OBJ 3D mesh named by floor with materials.")
         case .json:
@@ -424,7 +426,7 @@ struct ProjectExportSheetContent<TopContent: View>: View {
         )
         let items = selectedItems
         let accepted = usingAcceptedRevision
-        let includeCombined = items.count > 1 || items.contains(.pdf) || items.contains(.ifc) || items.contains(.usdz)
+        let includeCombined = items.count > 1 || items.contains(.pdf) || items.contains(.ifc) || items.contains(.usdz) || items.contains(.usdc) || items.contains(.obj)
         let includeMeshes = hasModelSelection && includeSourceMeshes
         let entries = entries
         let root = root
@@ -444,6 +446,10 @@ struct ProjectExportSheetContent<TopContent: View>: View {
                 } else {
                     meshes = nil
                 }
+                let evidence:ElementMeasurement.Document?
+                if snapshot?.floors.contains(where:{!($0.elementDimensionOverrides ?? []).isEmpty}) == true {
+                    evidence = try ElementMeasurementStore.read(root:root,projectID:projectID)
+                } else { evidence = nil }
                 try ProjectLayoutExporter.writeCustom(
                     snapshot,
                     projectName: projectName,
@@ -457,6 +463,7 @@ struct ProjectExportSheetContent<TopContent: View>: View {
                     includeCombinedRootUSDAndIFC: includeCombined,
                     savedReports: reports,
                     sourceMeshes: meshes,
+                    measurementEvidence:evidence,
                     photoBundle: photoBundle,
                     to: target
                 )

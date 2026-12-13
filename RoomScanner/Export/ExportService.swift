@@ -42,6 +42,13 @@ struct ExportService {
 
     static func availableFormats(for subject: ExportSubject) -> [ExportFormat] {
         var formats = availableFormats(usdzURL:subject.usdzURL,usdzMeshURL:subject.usdzMeshURL)
+        let unresolved:Bool
+        if case .unread = subject.layoutSnapshot { unresolved = true } else { unresolved = false }
+        let hasLayout = subject.acceptedLayout != nil || (unresolved && subject.sourcePackageURL.map {
+            let url = ProjectLayoutStore.url(root:$0,projectID:subject.house.id)
+            return FileManager.default.fileExists(atPath:url.path) || FileManager.default.fileExists(atPath:PackageReplacement.backup(for:url).path)
+        } == true)
+        if hasLayout,!formats.contains(.usdzParametric) { formats.insert(.usdzParametric,at:4) }
         if DeferredCaptureExport.hasSource(subject.sourcePackageURL) {
             if !formats.contains(.usdzParametric) { formats.insert(.usdzParametric,at:4) }
             if subject.kind == .room,!formats.contains(.usdzMesh) { formats.insert(.usdzMesh,at:5) }
@@ -138,6 +145,14 @@ struct ExportService {
         try FileManager.default.createDirectory(at:geometryFolder,withIntermediateDirectories:true)
         try ResolvedGeometryExporter.data(for:subject.house,sourceID:subject.id).write(to:geometryFolder.appendingPathComponent("resolved-geometry.json"))
         files.append(("Data/resolved-geometry.json",.json))
+        if let revision = subject.acceptedLayout {
+            try RoomPackage.encoder.encode(revision).write(to:geometryFolder.appendingPathComponent("accepted-layout.json"),options:.atomic)
+            files.append(("Data/accepted-layout.json",.json))
+        }
+        if let evidence = subject.acceptedMeasurementEvidence {
+            try ProjectPayload.encode(evidence).write(to:geometryFolder.appendingPathComponent("element-measurements.json"),options:.atomic)
+            files.append(("Data/element-measurements.json",.json))
+        }
         for format in Self.availableFormats(for: subject) where format != .zip {
             let category = format.group == .twoD ? "Plans" : format.group == .threeD ? "Models" : "Data"
             let url = try export(subject, format: format, to: folder.appendingPathComponent(category,isDirectory:true))
@@ -167,17 +182,37 @@ struct ExportService {
     /// Export of a subject (room or house) into `directory` (or unique temporary folder).
     @discardableResult
     func export(_ subject: ExportSubject, format: ExportFormat, to directory: URL? = nil) throws -> URL {
+        let subject = try subject.resolvingAcceptedLayout()
         let dir = try directory ?? Self.scratchDirectory()
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let dest = dir.appendingPathComponent(Self.fileName(for: subject, format: format))
-        try? FileManager.default.removeItem(at: dest)
+        let fm = FileManager.default
+        try fm.createDirectory(at:dir,withIntermediateDirectories:true)
+        let dest = dir.appendingPathComponent(Self.fileName(for:subject,format:format))
+        let staging = dir.appendingPathComponent(".export-writing-"+UUID().uuidString,isDirectory:true)
+        try fm.createDirectory(at:staging,withIntermediateDirectories:false)
+        defer { try? fm.removeItem(at:staging) }
+        let temporary = staging.appendingPathComponent(dest.lastPathComponent)
+        try write(subject,format:format,to:temporary)
+        try RoomPackage.coordinatedWrite(at:dest,options:.forReplacing) { target in
+            for existing in [target,PackageReplacement.backup(for:target)] {
+                if let attributes = try? fm.attributesOfItem(atPath:existing.path) {
+                    guard attributes[.type] as? FileAttributeType == .typeRegular else { throw CocoaError(.fileWriteInvalidFileName) }
+                }
+            }
+            try PackageReplacement.commit(temporary,to:target)
+        }
+        return dest
+    }
+
+    private func write(_ subject:ExportSubject,format:ExportFormat,to dest:URL) throws {
         if LevelExportService.needsArchive(house:subject.house,format:format), meshSource == .parametric || ![ExportFormat.obj,.stl,.ply].contains(format) {
             let scans = try subject.sourcePackageURL.flatMap { try HousePackage.readStructure(from:$0)?.rooms } ?? []
             try LevelExportService.write(house:subject.house,scans:scans,format:format,locale:locale,unit:unit,to:dest)
-            return dest
+            return
         }
         switch format {
-        case .usdzParametric: try copy(DeferredCaptureExport.url(subject,mesh:false), missing: FileLayout.PackageFile.usdz, to: dest)
+        case .usdzParametric:
+            if let revision = subject.acceptedLayout { try ProjectUSDCExporter.write(revision,to:dest) }
+            else { try copy(DeferredCaptureExport.url(subject,mesh:false),missing:FileLayout.PackageFile.usdz,to:dest) }
         case .usdzMesh: try copy(DeferredCaptureExport.url(subject,mesh:true), missing: FileLayout.PackageFile.usdzMesh, to: dest)
         case .obj where meshSource == .scan, .stl where meshSource == .scan, .ply where meshSource == .scan:
             guard let src = try DeferredCaptureExport.url(subject,mesh:true) else { throw ExportError.missingSource(FileLayout.PackageFile.usdzMesh) }
@@ -191,6 +226,5 @@ struct ExportService {
         case .zip:
             try archive(subject, to: dest)
         }
-        return dest
     }
 }

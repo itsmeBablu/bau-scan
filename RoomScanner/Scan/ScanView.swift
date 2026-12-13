@@ -20,6 +20,7 @@ struct ScanView: View {
     @State private var savedReview:SavedReview?
     private struct SavedReview { var item:LibraryItem;var house:House }
     @AppStorage(ScanPhotoPolicy.preferenceKey) private var appCameraPhotos = true
+    @AppStorage("measurementUnit") private var appUnit:MeasurementUnit = .both
     @Environment(\.projectPreferences) private var projectPreferences
     @Environment(\.locale) private var locale
     private var cameraPhotos:Bool { ProjectPreferenceResolution.photos(projectPreferences,appDefault:appCameraPhotos) }
@@ -88,6 +89,7 @@ struct ScanView: View {
         .task(id:coordinator.state == .scanning) {
             cameraLive = false
             while !Task.isCancelled,coordinator.state == .scanning {
+                coordinator.updateCapturePresentation()
                 cameraLive = scenePhase == .active && coordinator.arSession.currentFrame?.camera.trackingState == .normal
                 try? await Task.sleep(for:.milliseconds(250))
             }
@@ -130,12 +132,7 @@ struct ScanView: View {
                 }
             }.ignoresSafeArea().allowsHitTesting(false)
         }
-        ArchitecturalCaptureOutline(coordinator:coordinator).ignoresSafeArea()
         VStack {
-            Text(AppLanguage.text(coordinator.reviewStatus.text,locale:locale))
-                .font(.headline).foregroundStyle(coordinator.reviewStatus.ready ? .green : .orange)
-                .padding(8).dsMaterial(in:Capsule())
-            if let instruction = coordinator.coachingKey ?? coordinator.reviewStatus.instruction { Text(AppLanguage.text(instruction,locale:locale)).font(.caption).padding(6).dsMaterial(in:Capsule()) }
             HStack {
                 Button(role: .cancel) { coordinator.cancel(); dismiss() } label: { Text("Close") }
                     .buttonStyle(.bordered)
@@ -158,6 +155,27 @@ struct ScanView: View {
                 Text(diagnostic).font(.callout).padding().dsMaterial(in:RoundedRectangle(cornerRadius:DS.Radius.panel))
             }
             if persistence.failure != nil { Label("Saving failed · draft retained",systemImage:"exclamationmark.triangle").font(.caption).padding(8).dsMaterial(in:Capsule()) }
+            HStack {
+                if let element = coordinator.inspectedElement {
+                    LiveElementInspectionCard(element:element,unit:ProjectPreferenceResolution.unit(projectPreferences,appDefault:appUnit),onClose:{coordinator.clearInspection()})
+                        .frame(maxWidth:260,alignment:.leading)
+                } else {
+                VStack(alignment:.leading,spacing:DS.Spacing.xs) {
+                    Label(AppLanguage.text(coordinator.reviewStatus.text,locale:locale),systemImage:coordinator.reviewStatus.ready ? "checkmark.circle" : "viewfinder")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(coordinator.reviewStatus.ready ? .green : .orange)
+                    if let instruction = coordinator.inspectionHint ?? coordinator.reviewStatus.instruction {
+                        Text(AppLanguage.text(instruction,locale:locale))
+                            .font(.callout).foregroundStyle(.primary)
+                            .fixedSize(horizontal:false,vertical:true)
+                    }
+                }
+                .padding(DS.Spacing.m)
+                .dsMaterial(in:RoundedRectangle(cornerRadius:DS.Radius.panel))
+                .frame(maxWidth:320,alignment:.leading)
+                }
+                Spacer(minLength:0)
+            }.padding(.horizontal,20).padding(.bottom,DS.Spacing.s)
             HStack {
                 if workspace?.project(voiceProjectID ?? UUID())?.details?.preferences?.voice != false { VoiceNoteHUD(reference:captureReference,persistence:persistence,workspace:workspace,projectID:voiceProjectID,
                     pins:pins,position:{ coordinator.noteSurface() },pose:{ coordinator.notePose() },roomID:{ mode == .house ? coordinator.liveRoomID : captureID },level:{ coordinator.liveLevel },borrowCaptureAudioSession:true,nearbyPin:{ pins.nearest(to:$0) },selectedPin:pins.selection,onPin:{ pins.put($0) },onTextSaved:{ pins.selected = nil })
@@ -294,6 +312,40 @@ struct ScanView: View {
         guard let projectID = voiceProjectID else { return }
         let root = workspace?.notesRoot ?? StorageLocation.local().documentsURL
         try await BackgroundWork.run { try ProjectLayoutDraftStore.propose(house:house,reference:reference,root:root,projectID:projectID,scans:scans) }
+    }
+}
+
+private struct LiveElementInspectionCard:View {
+    let element:LiveElementInspection
+    let unit:MeasurementUnit
+    let onClose:() -> Void
+    @Environment(\.locale) private var locale
+    var body:some View {
+        VStack(alignment:.leading,spacing:DS.Spacing.xs) {
+            HStack {
+                Text(element.isBox ? ObjectNaming.localizedName(element.category) : AppLanguage.text(element.category.capitalized,locale:locale)).font(.subheadline.weight(.semibold))
+                Spacer()
+                Button(action:onClose) { Image(systemName:"xmark").frame(minWidth:44,minHeight:44) }
+                    .accessibilityLabel("Close element details")
+            }
+            Grid(alignment:.leading,horizontalSpacing:DS.Spacing.s,verticalSpacing:DS.Spacing.xs) {
+                GridRow {
+                    metric("Length",MeasurementFormat.length(element.length,unit:unit,locale:locale))
+                    metric(element.category == "floor" ? "Width" : "Height",MeasurementFormat.length(element.height,unit:unit,locale:locale))
+                }
+                GridRow {
+                    if let depth = element.depth { metric("Depth",MeasurementFormat.length(depth,unit:unit,locale:locale)) }
+                    if let area = element.area { metric(element.areaTitle,MeasurementFormat.squareMeters(area,locale:locale)) }
+                }
+            }
+            Text("Preliminary · accuracy not verified").font(.caption).foregroundStyle(.secondary)
+        }.padding(DS.Spacing.s).dsMaterial(in:RoundedRectangle(cornerRadius:DS.Radius.panel))
+    }
+    private func metric(_ key:String,_ value:String) -> some View {
+        VStack(alignment:.leading,spacing:DS.Spacing.xs) {
+            Text(AppLanguage.text(key,locale:locale)).font(.caption2).foregroundStyle(.secondary)
+            Text(value).font(.caption.monospacedDigit()).fixedSize(horizontal:false,vertical:true)
+        }
     }
 }
 

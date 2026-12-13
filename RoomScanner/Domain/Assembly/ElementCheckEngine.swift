@@ -19,7 +19,7 @@ enum ElementCheckEngine {
         var valid:Bool { [doorWidth,doorHeight,windowWidth,windowHeight,ceilingHeight].allSatisfy(\.valid) && junctionDistance.isFinite && (0.001...0.1).contains(junctionDistance) && registrationResidual.isFinite && registrationResidual > 0 }
     }
     enum Reason:String {
-        case boundary,unclosed,lowConfidence,openingWidth,openingHeight,heightSurrogate,possibleMerged,registration,configuration,capacity
+        case boundary,unclosed,lowConfidence,openingWidth,openingHeight,openingHost,heightSurrogate,possibleMerged,registration,configuration,capacity
         var title:String {
             switch self {
             case .boundary:return "Room boundary needs checking"
@@ -27,6 +27,7 @@ enum ElementCheckEngine {
             case .lowConfidence:return "Low-confidence observation"
             case .openingWidth:return "Opening width needs checking"
             case .openingHeight:return "Opening height needs checking"
+            case .openingHost:return "Opening host alignment needs checking"
             case .heightSurrogate:return "Wall-height range needs checking; ceiling not established"
             case .possibleMerged:return "Possible room separation needs review"
             case .registration:return "Registration evidence needs checking"
@@ -69,6 +70,17 @@ enum ElementCheckEngine {
                 }
             }
             for opening in room.openings {
+                let matchingHosts = room.walls.filter {$0.id == opening.wallID}
+                let hostSupported = matchingHosts.count == 1 && matchingHosts.contains { host in
+                    opening.width.isFinite && opening.width > 0 && opening.angle.isFinite &&
+                    abs(cos(host.segment.angle-opening.angle)) >= cos(3 * .pi/180) &&
+                    host.segment.distance(to:opening.segment.start) <= settings.junctionDistance &&
+                    host.segment.distance(to:opening.segment.end) <= settings.junctionDistance
+                }
+                if !hostSupported {
+                    result.append(.init(roomID:room.id,elementID:opening.id,wallIDs:Set(matchingHosts.map(\.id)),reason:.openingHost,
+                        confidence:opening.confidence,method:"Captured opening endpoints lack one compatible saved host; review without moving original geometry"))
+                }
                 let hosts = opening.wallID.map { Set([$0]) } ?? []
                 if opening.confidence == .low { result.append(.init(roomID:room.id,elementID:opening.id,wallIDs:hosts,reason:.lowConfidence,confidence:opening.confidence,method:"Saved opening observation; original category retained")) }
                 let width = opening.kind == .door ? settings.doorWidth : settings.windowWidth

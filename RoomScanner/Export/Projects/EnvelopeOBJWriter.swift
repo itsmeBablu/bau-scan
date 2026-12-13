@@ -19,10 +19,10 @@ enum EnvelopeOBJWriter {
         for opening in openings where opening.confirmed {
             guard let host = envelope.faces.first(where:{ $0.id == opening.hostFaceID }) else { throw CocoaError(.fileReadCorruptFile) }
             _ = try opening.measure(host:host)
-            lines.append("g roof_window_"+opening.id.uuidString)
+            lines.append((opening.isDoor ? "g polygon_door_" : "g roof_window_")+opening.id.uuidString)
             lines += opening.corners.map { "v \(number($0.x)) \(number($0.y+elevation)) \(number($0.z))" }
-            lines.append("l "+([0,1,2,3,0].map { String(offset+$0) }.joined(separator:" ")))
-            offset += 4
+            lines.append("l "+((Array(opening.corners.indices)+[0]).map { String(offset+$0) }.joined(separator:" ")))
+            offset += opening.corners.count
         }
         return Data((lines.joined(separator:"\n")+"\n").utf8)
     }

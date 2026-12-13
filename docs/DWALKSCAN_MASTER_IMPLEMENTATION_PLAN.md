@@ -6,12 +6,24 @@ Updated 12 December 2026. **Active, incomplete.** The user's master goal is the 
 
 The [12 December measurement-first update](master/MEASUREMENT_FIRST_UPDATE_2026-12-12.md) supplements the master and supersedes conflicting priorities below. Preserve completed and in-progress work; safely checkpoint frame-evidence metadata before transitioning. See [the dedicated measurement roadmap](MEASUREMENT_ACCURACY_AND_WALL_THICKNESS.md).
 
+Post-scan manual correction clarification: saved House/Room 2D plans now offer Edit dimensions and reuse the optional measurement evidence / Preview / Apply / Accept flow. Locked values and original scans remain protected; project-sheet/native interaction and broader consistency gates remain open. See the dedicated roadmap.
+
 - P0: measurement accuracy, multi-evidence automatic thickness, multi-room/story registration, drift correction, raw depth/calibrated evidence, architectural refinement, independent field measurements, provenance and regression/physical benchmarks.
 - P1: Clipper2, professional 2D CAD, OCCT, parametric architecture, Technik/MEP, IFC import/validation and engineering deliverables.
 - P2: automatic photographic coverage, textures, visual reconstruction, matched-camera visual validation and additional CAD interoperability.
 - P3: detailed AI reconstruction, web digital twins, advanced interior design and browser walkthroughs.
 
 The earlier phase headings below retain implementation inventory; their old priority labels no longer govern scheduling. The complete original master and additional assembly acceptance remain in scope. No survey-grade, DIN, millimetre-accuracy or physical validation claim follows from synthetic tests.
+
+Latest accumulated baselines (12 December): Mac 987 tests and iOS simulator 1011 tests, each with five explicit skips and zero failures. Both Xcode jobs finished with TEST SUCCEEDED. Logs: /tmp/dwalk-20261212-measurement-full-mac.log and /tmp/dwalk-20261212-measurement-full-ios.log. Private-fixture skips and simulator checks do not establish physical acceptance. Trial graph splitting remains disabled; automatic thickness and bedroom/corridor separation are not complete.
+
+Latest graph follow-up: the disabled connected-divider trial subdivides exact observed intersections and supports wall-interior doorway jambs. Twenty focused checks passed on Mac and iOS, plus all-25 private source-preservation replay. Native region metadata is unchanged; the reported bedroom remains merged. Full-suite baselines above predate this trial addition. See PROGRESS.md for logs and scope. No automatic production opt-in.
+
+Latest iOS accumulated regression:1019 tests, six explicit skips, zero failures (13 December; /tmp/dwalk-20261213-envelope-full-ios.log). Closed-gable fixture explicitly exercised. Does not establish independent-reader/physical acceptance or the full goal. See PROGRESS.md for exact skip scope and earlier Mac baselines.
+
+Latest attic-space increment (13 December): accepted floors with separate fully observed closed room shells can now export a BRep/derived NetVolume for every uniquely footprint-matched room. Multiroom shared-roof clipping and stair-space reconstruction remain unfinished; incomplete/inferred/ambiguous shells receive no claimed volume. Both IFC schemas/mapper paths have synthetic regression coverage; external-reader and physical gates remain open. See PROGRESS.md.
+
+Latest full regression (13 December, after joint solver and multi-shell attic IFC work):1002 Mac /1026 iOS tests, each six explicit skips and zero failures. Both jobs terminal. Strict localization/style and10 Node checks passed. Subsequent DXF type-declaration metadata fix passed existing5 Mac UI tests; no import UI added. Full physical/dependency/reader gates remain open. See PROGRESS.md for logs and exact skip/warning scope.
 
 ## Authority and change policy
 
@@ -24,6 +36,10 @@ The repository is a shared SwiftUI iOS/macOS app with Domain/Assembly, Technical
 Reviewed capture entry points: Before this master implementation, SurveyPhoto stored pose/displayPose and timestamps without RGB intrinsics or encoded image size; HouseSurveyPhotoCapture uses the existing ARSession and bounded JPEG encoder. TechnicalDepthSnapshot already stores raw depth, confidence, image size, pose and intrinsics; retain it as evidence rather than create a competing depth engine. TechnicalRoomFrameProcessor handles projection and bounded raw-depth sampling. TechnicalRoomKeyframeCollector writes resized sensor pixels with an EXIF display orientation, which calibration must describe explicitly.
 
 The prior 940 Mac / 964 simulator baseline predates recent changes. Build 3197 passed 59 focused checks per platform and was installed in place; this is not a new full baseline or physical accuracy acceptance. New full Mac baseline: 959 tests, four explicitly skipped, zero failures (/tmp/dwalk-20261212-master-baseline-mac.log). This precedes photo calibration. Full iOS suite passed 983 tests, four skipped, zero failures (/tmp/dwalk-20261212-master-ios.log), including the first calibration adapter. Final calibration regressions passed 19 on Mac; final iOS focused suite also passed 19 with no skips/failures (/tmp/dwalk-20261212-calibration-ios.log). Remaining source/dependency audits and field checks are outstanding. README capability claims are inventory, not acceptance proof. Architecture, checks, CI, module/test inventory and reference repository audits need completion before their corresponding new phase is promoted.
+
+Registered raw-depth refinement now has a bounded proposal engine and 32 Mac / 32 iOS synthetic/model checks. It requires reviewed masks and explicit registrations, reuses existing solvers, and never automatically changes approved geometry. Physical benchmarking and automatic wall-thickness acquisition remain open; see the measurement roadmap.
+
+Supported shallow attic seam defect fixed in existing observed-face reconstruction: closest bounded intersections preserve angles/original vertices and exact repeated-review stability. Direct and mesh integration checks passed 28 per platform; physical measurement acceptance remains open. See measurement roadmap and dated PROGRESS.md logs.
 
 ## P0 — capture evidence and native CAD foundations
 

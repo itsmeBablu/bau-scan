@@ -27,6 +27,15 @@ enum ProjectLayoutTransfer {
                 }
                 joint.corrections = corrections;result.floors[i].jointPlacement = joint
             }
+            if let dimensions = result.floors[i].elementDimensionOverrides {
+                let refs = Set(dimensions.flatMap(\.sources))
+                guard Set(refs.map(reference)).count == refs.count else { throw CocoaError(.fileWriteFileExists) }
+                result.floors[i].elementDimensionOverrides = dimensions.map { value in
+                    var value = value;value.sources = value.sources.map(reference)
+                    if var registration = value.originalEnvelopeRegistration { registration.source = reference(registration.source);value.originalEnvelopeRegistration = registration }
+                    return value
+                }
+            }
             result.floors[i].sources = result.floors[i].sources.map(reference)
             if let corrections = result.floors[i].fieldPlacementCorrections {
                 result.floors[i].fieldPlacementCorrections = corrections.map { correction in

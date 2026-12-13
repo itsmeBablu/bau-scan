@@ -38,6 +38,7 @@ struct ProjectDetailsEditor:View {
                     Picker("Storage location",selection:preferences.storage.text) { Text("Use app default").tag(""); Text("Local").tag("local"); Text("iCloud").tag("icloud") }
                 }
                 Section {
+                    NavigationLink("Tips") { ScanTipsView() }
                     Button("App settings") { appSettings = true }
                     NavigationLink("Project data and deletion") { ProjectPrivacyView(projectID:projectID) }
                     DisclosureGroup("Advanced") {

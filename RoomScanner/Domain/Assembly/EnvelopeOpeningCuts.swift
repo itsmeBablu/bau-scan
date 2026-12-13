@@ -19,16 +19,21 @@ enum EnvelopeOpeningCuts {
             _ = try opening.measure(host:face)
             var hole = opening.corners.map { project(SIMD3($0.x,$0.y,$0.z)) }
             if Polygon2D.signedArea(hole) < 0 { hole.reverse() }
-            pieces = pieces.flatMap { polygon in
+            let triangulation = Polygon2D.triangulation(hole)
+            guard triangulation.complete else { throw CocoaError(.fileReadCorruptFile) }
+            let cutters = opening.polygonal == true ? triangulation.triangles.map { [hole[$0.0],hole[$0.1],hole[$0.2]] } : [hole]
+            for cutter in cutters {
+              pieces = pieces.flatMap { polygon in
                 var inside = polygon,outside:[[Point2D]] = []
-                for i in hole.indices {
-                    let a = hole[i],b = hole[(i+1)%hole.count]
+                for i in cutter.indices {
+                    let a = cutter[i],b = cutter[(i+1)%cutter.count]
                     let rejected = clip(inside,a:a,b:b,positive:false)
                     if rejected.count >= 3,Polygon2D.area(rejected) > 1e-10 { outside.append(rejected) }
                     inside = clip(inside,a:a,b:b,positive:true)
                     if inside.isEmpty { break }
                 }
                 return outside
+              }
             }
         }
         return pieces.map { polygon in polygon.map { p in let point = origin+u*p.x+v*p.y;return .init(x:point.x,y:point.y,z:point.z) } }

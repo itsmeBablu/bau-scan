@@ -48,6 +48,7 @@ enum ProjectTransferPackage {
             }
         }
         try ProjectLayoutTransfer.prepare(root:payload,projectID:projectID)
+        let measurementBaseline = try ElementMeasurementTransfer.prepare(sourceRoot:notesRoot,stagedRoot:payload,projectID:projectID,availableSources:Set(local.projects[0].references))
         let reviewBaseline = try ElementReviewTransfer.prepare(sourceRoot:notesRoot,stagedRoot:payload,projectID:projectID,availableSources:Set(local.projects[0].references))
         let notes = ARNoteStore.url(root:payload,projectID:projectID)
         if FileManager.default.fileExists(atPath:notes.path) {
@@ -60,6 +61,7 @@ enum ProjectTransferPackage {
         // Catalogue changes during copying invalidate the export, rather than dropping metadata.
         guard try ProjectPayload.subset(ProjectIndexStore.read(root:notesRoot),ids:[projectID]) == ProjectPayload.subset(index,ids:[projectID]) else { throw CocoaError(.fileReadUnknown) }
         try ElementReviewTransfer.verifyUnchanged(reviewBaseline,root:notesRoot,projectID:projectID)
+        try ElementMeasurementTransfer.verifyUnchanged(measurementBaseline,root:notesRoot,projectID:projectID)
         try Task.checkCancellation(); try PackageReplacement.commit(stage,to:destination)
     }
     static func receive(_ source:URL,root:URL) throws -> UUID {
@@ -79,6 +81,7 @@ enum ProjectTransferPackage {
         guard try inventory(stage) == manifest.files else { throw CocoaError(.fileReadCorruptFile) }
         for ref in project.references { try validate(ref,root:stage) }
         try ElementReviewTransfer.validateIncoming(root:stage,projectID:project.id,availableSources:Set(project.references))
+        try ElementMeasurementTransfer.validateIncoming(root:stage,projectID:project.id,availableSources:Set(project.references))
         let notes = try ARNoteStore.read(root:stage,projectID:project.id)
         guard notes.index.notes.allSatisfy({ project.references.contains($0.reference) }) else { throw CocoaError(.fileReadCorruptFile) }
         let owned = "Projects/\(project.id.uuidString)"

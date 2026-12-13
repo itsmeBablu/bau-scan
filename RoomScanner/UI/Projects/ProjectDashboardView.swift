@@ -5,6 +5,7 @@ import SwiftUI
 struct RenovationProjectPage: View {
     let projectID: UUID
     var onScan: () -> Void
+    var onRescanRoom: (() -> Void)? = nil
     @Environment(RenovationWorkspace.self) private var workspace
     @Environment(\.locale) private var locale
     @State private var editing = false
@@ -45,7 +46,7 @@ struct RenovationProjectPage: View {
                             .font(.caption).foregroundStyle(.secondary)
                         DisclosureGroup("Floors & rooms") { roomDetails }
                         Button("Edit floors",systemImage:"building.2.crop.circle") { editingFloors = true }
-                        NavigationLink("Project layouts") { ProjectLayoutEditor(projectID:projectID,projectName:project.name,entries:entries,root:workspace.notesRoot) }
+                        NavigationLink("Project layouts") { ProjectLayoutEditor(projectID:projectID,projectName:project.name,entries:entries,root:workspace.notesRoot,onRescanRoom:onRescanRoom) }
                         NavigationLink("Export formats & photos") { ProjectLayoutShareView(projectID:projectID,projectName:project.name,root:workspace.notesRoot,entries:entries,project:project,index:workspace.index) }
                         if summaries.count < plans.count { Label("Some scan measurements are unavailable", systemImage: "exclamationmark.triangle").font(.caption) }
                     }.dsCard()

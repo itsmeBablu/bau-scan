@@ -3,6 +3,38 @@ import CoreGraphics
 @testable import RoomScanner
 
 final class PlanRendererTests: XCTestCase {
+    func testMeasuredTextOccupancyUsesDrawnGlyphRotationAndBaseline() throws {
+        let context = try XCTUnwrap(CGContext(data:nil,width:400,height:400,bitsPerComponent:8,bytesPerRow:0,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+        let renderer = PlanRenderer(),center = CGPoint(x:200,y:200)
+        let horizontal = renderer.drawText("1234 mm",at:center,angle:0,fontSize:12,color:CGColor(gray:0,alpha:1),measureBounds:true,in:context)
+        let vertical = renderer.drawText("1234 mm",at:center,angle:.pi/2,fontSize:12,color:CGColor(gray:0,alpha:1),measureBounds:true,in:context)
+        XCTAssertGreaterThan(horizontal.width,horizontal.height)
+        XCTAssertEqual(horizontal.width,vertical.height,accuracy:0.0001)
+        XCTAssertEqual(horizontal.height,vertical.width,accuracy:0.0001)
+        XCTAssertEqual(vertical.minX,center.x-(horizontal.maxY-center.y),accuracy:0.0001)
+        XCTAssertEqual(vertical.minY,center.y+(horizontal.minX-center.x),accuracy:0.0001)
+    }
+    func testConfirmedStairVoidIsNotPaintedAsFloor() throws {
+        var room = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"Room")
+        room.walls = [];room.openings = [];room.objects = [];room.transform = .identity
+        room.floorPolygon = [.init(x:0,y:0),.init(x:4,y:0),.init(x:4,y:3),.init(x:0,y:3)]
+        let before = room,house = House(room:room)
+        let void = ArchitecturalFeature(id:UUID(),kind:.stairOpening,source:.manuallyConfirmed,footprint:[.init(x:1,y:1),.init(x:2,y:1),.init(x:2,y:2),.init(x:1,y:2)],sourceElementIDs:[])
+        var renderer = PlanRenderer();renderer.options.mode = .fill
+        renderer.options.showRoomLabels = false;renderer.options.showObjects = false;renderer.options.showDimensions = false
+        renderer.options.floorColor = CGColor(gray:0,alpha:1)
+        func floorPixels(_ image:CGImage) throws -> Int {
+            let (bytes,stride) = try XCTUnwrap(pixels(image))
+            return (0..<image.height).reduce(0) { count,y in
+                count+(0..<image.width).filter { x in let i = y*stride+x*4;return Int(bytes[i])+Int(bytes[i+1])+Int(bytes[i+2]) < 90 }.count
+            }
+        }
+        let plain = try floorPixels(XCTUnwrap(renderer.image(house,pixels:CGSize(width:800,height:600))))
+        renderer.options.architecturalFeatures = [void]
+        let cut = try floorPixels(XCTUnwrap(renderer.image(house,pixels:CGSize(width:800,height:600))))
+        XCTAssertEqual(Double(plain-cut)/Double(plain),1.0/12,accuracy:0.01)
+        XCTAssertEqual(room,before)
+    }
     func testDetailedFurnitureSymbolsStayInsideMeasuredRotatedFootprints() throws {
         let plan = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"Room")
         var object = try XCTUnwrap(plan.objects.first)
@@ -124,11 +156,13 @@ final class PlanRendererTests: XCTestCase {
     }
 
     func testStandardScaleFitsA4Landscape() {
-        // Room 4 x 3 m + dimension margins (5.1 x 4.1 m). At 1:25 (113 pt/m) needs 578 x 465 pt.
+        // Room plus length/thickness lanes is 5.7 x 4.7 m. At 1:25
+        // it needs 646 x 533 pt, so a 500 pt height must select 1:50.
         let b = Rect2D(minX: -2, minY: -1.5, maxX: 2, maxY: 1.5)
-        XCTAssertEqual(PlanRenderer.standardScale(fitting: b, into: CGSize(width: 750, height: 500)), 25)
+        XCTAssertEqual(PlanRenderer.standardScale(fitting: b, into: CGSize(width: 750, height: 500)), 50)
+        XCTAssertEqual(PlanRenderer.standardScale(fitting: b, into: CGSize(width: 750, height: 550)), 25)
         XCTAssertEqual(PlanRenderer.standardScale(fitting: b, into: CGSize(width: 750, height: 400)), 50, "trop bas pour 1:25 → 1:50")
-        // Large house 30 x 20 m (31.1 x 21.1 m): 1:100 needs 881 x 598 pt.
+        // Large house 30 x 20 m (31.7 x 21.7 m): 1:100 needs 899 x 615 pt.
         XCTAssertEqual(PlanRenderer.standardScale(fitting: Rect2D(minX: 0, minY: 0, maxX: 30, maxY: 20), into: CGSize(width: 900, height: 620)), 100)
         XCTAssertEqual(PlanRenderer.standardScale(fitting: Rect2D(minX: 0, minY: 0, maxX: 30, maxY: 20), into: CGSize(width: 750, height: 400)), 200)
         // Minuscule zone → l'échelle la plus petite disponible

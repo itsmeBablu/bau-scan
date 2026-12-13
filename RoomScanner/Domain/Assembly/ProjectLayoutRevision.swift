@@ -29,6 +29,7 @@ struct ProjectLayoutRevision: Codable, Equatable {
         var openingResolutions:[SharedOpeningCorrection.Record]? = nil
         var floorSeparation:CaptureFloorSeparation.Evidence? = nil
         var fieldPlacementCorrections:[ThicknessPlacementProposal.Record]? = nil
+        var elementDimensionOverrides:[ElementDimensionOverride.Record]? = nil
     }
     func validate() throws {
         guard schemaVersion == 1, revision > 0, floors.count <= 200,
@@ -40,6 +41,9 @@ struct ProjectLayoutRevision: Codable, Equatable {
         for link in stairLinks ?? [] { try link.validate(floors:floors) }
         func valid(_ point:Point2D) -> Bool { point.x.isFinite && point.y.isFinite && abs(point.x) < 100_000 && abs(point.y) < 100_000 }
         for floor in floors {
+            let dimensions = floor.elementDimensionOverrides ?? []
+            guard dimensions.count <= 2000,dimensions.reduce(0,{$0+$1.targets.count}) <= 10_000,Set(dimensions.map(\.id)).count == dimensions.count else { throw CocoaError(.fileReadCorruptFile) }
+            for record in dimensions { try record.validate(in:floor) }
             let fieldPlacements = floor.fieldPlacementCorrections ?? []
             guard fieldPlacements.count <= 200,Set(fieldPlacements.map(\.id)).count == fieldPlacements.count else { throw CocoaError(.fileReadCorruptFile) }
             for record in fieldPlacements { try record.validate(in:floor) }
@@ -55,17 +59,7 @@ struct ProjectLayoutRevision: Codable, Equatable {
                       resolution.method == "userConfirmedOpeningObservation" else { throw CocoaError(.fileReadCorruptFile) }
             }
             if let joint = floor.jointPlacement {
-                guard joint.accuracyMm == nil,joint.maximumResidual.isFinite,(0...0.1).contains(joint.maximumResidual),
-                      joint.source == "entered",joint.method == "confirmedFeatureMatchesJointRigidLeastSquares",
-                      joint.corrections.count >= 2,joint.corrections.count <= 30,!joint.constraints.isEmpty,joint.constraints.count <= 200,
-                      joint.corrections[joint.anchor] == .identity,
-                      Set(joint.corrections.keys).isSubset(of:Set(floor.sources.map(\.id)+floor.house.allRooms.map { "room:"+$0.id.uuidString })),
-                      joint.corrections.values.allSatisfy({ $0.translation.x.isFinite && $0.translation.y.isFinite && $0.rotation.isFinite }) else { throw CocoaError(.fileReadCorruptFile) }
-                for constraint in joint.constraints {
-                    guard constraint.first != constraint.second,joint.corrections[constraint.first] != nil,joint.corrections[constraint.second] != nil,
-                          constraint.pairs.count >= 2,constraint.pairs.count <= 100,
-                          constraint.pairs.allSatisfy({ valid($0.first) && valid($0.second) }) else { throw CocoaError(.fileReadCorruptFile) }
-                }
+                try JointRoomPlacement.validate(joint,allowedKeys:Set(floor.sources.map(\.id)+floor.house.allRooms.map {"room:"+$0.id.uuidString}))
             }
             try floor.envelopeRegistration?.validate()
             let alternatives = floor.alternativeRoomIDs ?? []
@@ -98,7 +92,7 @@ struct ProjectLayoutRevision: Codable, Equatable {
                       !measurement.locked || measurement.thickness != nil else { throw CocoaError(.fileReadCorruptFile) }
             }
             guard (floor.observedRoofWindows?.count ?? 0) <= 1000,
-                  floor.observedRoofWindows?.allSatisfy({ $0.kind == .window && ArchitecturalEnvelope.validPolygon($0) }) ?? true else { throw CocoaError(.fileReadCorruptFile) }
+                  floor.observedRoofWindows?.allSatisfy({ [.window,.door].contains($0.kind) && ArchitecturalEnvelope.validPolygon($0) }) ?? true else { throw CocoaError(.fileReadCorruptFile) }
             if let envelope = floor.envelope {
                 guard Set(envelope.faces.map(\.id)).count == envelope.faces.count,
                       envelope.faces.allSatisfy({ $0.vertices.count >= 3 && $0.vertices.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite } }) else { throw CocoaError(.fileReadCorruptFile) }

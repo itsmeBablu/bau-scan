@@ -2,6 +2,21 @@ import XCTest
 @testable import RoomScanner
 
 final class OpeningHostRepairTests:XCTestCase {
+    func testLockedOriginalCurrentAndCandidateHostsDoNotMoveOpening() {
+        var source = room()
+        let host = source.walls[0].id
+        // An unhosted observation must not acquire a locked candidate host.
+        XCTAssertEqual(OpeningHostRepair.repairing(source,original:source,lockedWalls:[host]),source)
+        source.openings[0].wallID = host
+        XCTAssertEqual(OpeningHostRepair.repairing(source,original:source,lockedWalls:[host]),source)
+        var adjusted = source
+        adjusted.openings[0].wallID = nil
+        XCTAssertEqual(OpeningHostRepair.repairing(adjusted,original:source,lockedWalls:[host]),adjusted)
+        let proposal = PlanAdjustmentEngine.propose(House(room:source),lockedWalls:[host])
+        XCTAssertEqual(proposal.adjusted.allRooms[0].openings,source.openings)
+        XCTAssertEqual(proposal.adjusted.allRooms[0].walls,source.walls)
+        XCTAssertNotEqual(OpeningHostRepair.repairing(source,original:source).openings,source.openings)
+    }
     private func room() -> FloorPlan {
         var room = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"Room")
         room.walls = [.init(id:UUID(),segment:.init(start:.zero,end:.init(x:3,y:0)),height:2.5,thickness:0.1,confidence:.high)]

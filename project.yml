@@ -165,6 +165,12 @@ targets:
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         # Package .roomscan: full scan bundle treated as single document.
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: com.autodesk.dxf
+            UTTypeDescription: DXF Drawing
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [dxf]
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: io.github.itsmebablu.dwalkscan.project
             UTTypeDescription: dWalkScan Project
@@ -282,6 +288,12 @@ targets:
             NSUbiquitousContainerIsDocumentScopePublic: true
             NSUbiquitousContainerName: "dWalkScan"
             NSUbiquitousContainerSupportedFolderLevels: Any
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: com.autodesk.dxf
+            UTTypeDescription: DXF Drawing
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [dxf]
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: io.github.itsmebablu.dwalkscan.project
             UTTypeDescription: dWalkScan Project

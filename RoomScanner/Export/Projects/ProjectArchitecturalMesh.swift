@@ -5,7 +5,7 @@ enum ProjectArchitecturalMesh {
     static func build(_ floor:ProjectLayoutRevision.Floor) -> TriangleMesh {
         let house = floor.architecturalHouse,features = floor.architecturalFeatures ?? []
         let base = PlanMeshBuilder().traceable(house,floorID:floor.id,floorName:floor.name)
-        guard features.contains(where:{$0.source == .manuallyConfirmed && [.stairOpening,.overheadBeam,.stairFlight,.landing].contains($0.kind)}) else { return base }
+        guard features.contains(where:{$0.source == .manuallyConfirmed && [.stairOpening,.overheadBeam,.column,.stairFlight,.landing].contains($0.kind)}) else { return base }
         var mesh = TriangleMesh();mesh.positions = base.positions;mesh.normals = base.normals
         for group in base.groups where !group.name.hasSuffix("/floor_slab") {
             mesh.group(group.name) { $0.triangles += base.triangles[group.triangles] }
@@ -23,18 +23,24 @@ enum ProjectArchitecturalMesh {
                 guard !selected.isEmpty else { continue }
                 mesh.group(roomPrefix+(landingID.map { "landing_"+$0.uuidString } ?? "floor_slab")) { target in
                     for piece in selected {
-                        PlanMeshBuilder.addSolid(.init(wallID:-1,footprint:piece.polygon,bottom:-room.displayFloorSlabThickness,top:0),to:&target)
+                        // Clipping at an existing corner can repeat that vertex.
+                        // Remove numerical duplicates/collinear points only; do
+                        // not simplify observed geometry at drawing tolerance.
+                        let polygon = Polygon2D.simplified(piece.polygon,tolerance:1e-10)
+                        PlanMeshBuilder.addSolid(.init(wallID:-1,footprint:polygon,bottom:-room.displayFloorSlabThickness,top:0),to:&target)
                     }
                 }
             }
         }
         // Confirmed beam evidence has its real observed vertical interval. It
         // must not disappear merely because it was removed from walking walls.
-        for beam in features where beam.kind == .overheadBeam && beam.source == .manuallyConfirmed {
-            guard let solid = ArchitecturalFeatureGeometry.beam(beam),
-                  let owner = floor.observationHouse.allRooms.first(where:{ room in room.walls.contains { beam.sourceElementIDs.contains($0.id) } }),
+        for beam in features where [.overheadBeam,.column].contains(beam.kind) && beam.source == .manuallyConfirmed {
+            let exact = floor.observationHouse.allRooms.filter { room in room.walls.contains { beam.sourceElementIDs.contains($0.id) } }.sorted {$0.id.uuidString < $1.id.uuidString}
+            let spatial = floor.observationHouse.allRooms.filter { room in RoomLabelPlacement.contained(Rect2D.bounding(beam.footprint),in:room.floorPolygon.map(room.transform.apply)) }
+            guard let solid = ArchitecturalFeatureGeometry.beam(beam) ?? ArchitecturalFeatureGeometry.column(beam),
+                  let owner = exact.first ?? (spatial.count == 1 ? spatial.first : nil),
                   house.allRooms.contains(where:{$0.id == owner.id}) else { continue }
-            mesh.group(prefix+"/room_"+owner.id.uuidString+"_"+ArchivePath.component(owner.name)+"/overhead_"+beam.id.uuidString) {
+            mesh.group(prefix+"/room_"+owner.id.uuidString+"_"+ArchivePath.component(owner.name)+(beam.kind == .column ? "/column_" : "/overhead_")+beam.id.uuidString) {
                 PlanMeshBuilder.addSolid(.init(wallID:-1,footprint:solid.footprint,bottom:solid.bottom,top:solid.top),to:&$0)
             }
         }

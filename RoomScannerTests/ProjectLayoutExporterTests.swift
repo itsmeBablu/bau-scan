@@ -2,6 +2,25 @@ import XCTest
 import ModelIO
 @testable import RoomScanner
 final class ProjectLayoutExporterTests:XCTestCase {
+    func testAcceptedTwoFloorIFCHandoffRetainsRevisionAndElevations() throws {
+        guard let destination = ProcessInfo.processInfo.environment["DWALK_ACCEPTED_IFC_INSPECTION"] else {
+            throw XCTSkip("Set an explicit local destination for independent accepted-project IFC inspection")
+        }
+        let floors = [0,1].map { index -> ProjectLayoutRevision.Floor in
+            var room = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"Room \(index)")
+            room.transform = .init(translation:.init(x:Double(index)*2,y:Double(index)),rotation:Double(index)*0.2)
+            return .init(id:UUID(),name:"Floor \(index)",order:index,elevation:Double(index)*3.25,house:House(room:room),sources:[])
+        }
+        let revision = ProjectLayoutRevision(projectID:UUID(),revision:7,floors:floors,unresolved:["Synthetic inspection; accuracy unknown"])
+        let bytes = try RoomPackage.encoder.encode(revision)
+        let root = URL(fileURLWithPath:destination,isDirectory:true)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        try ProjectLayoutExporter.writeCustom(revision,projectName:"Accepted fixture",locale:Locale(identifier:"en"),unit:.meters,
+            floorFolders:true,groupByFormatFolder:false,items:[.ifc,.json],includeCombinedRootUSDAndIFC:true,
+            to:root.appendingPathComponent("accepted-project.zip"))
+        XCTAssertEqual(try RoomPackage.encoder.encode(revision),bytes)
+        try bytes.write(to:root.appendingPathComponent("expected-revision.json"),options:.atomic)
+    }
     func testRenamedFloorManifestAndRevisionSnapshot() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
@@ -288,7 +307,7 @@ extension ProjectLayoutExporterTests {
         XCTAssertEqual(process.terminationStatus, 0)
 
         let levelFolder = StoryNaming.localizedName(for: 0, locale: Locale(identifier: "en"))
-        let photoPath = "Flat/Photos/House A/\(ArchivePath.component(levelFolder))/Living Room/Living Room.1.jpg"
+        let photoPath = "Flat/Photos/House A/\(ArchivePath.component("0."+levelFolder))/Living Room/Living Room.1.jpg"
         XCTAssertTrue(FileManager.default.fileExists(atPath: out.appendingPathComponent(photoPath).path), photoPath)
         XCTAssertFalse(FileManager.default.fileExists(atPath: out.appendingPathComponent("Flat/accepted-layout.json").path))
         #endif
@@ -319,5 +338,181 @@ extension ProjectLayoutExporterTests {
         let orgCustom = [ref.id: ScanOrganization(level: 1, kind: .house, layoutName: "Attic Studio")]
         let rev2 = try ProjectLayoutExporter.fallbackRevisionFromSavedScans(project: project, entries: [entry], organization: orgCustom, locale: locale)
         XCTAssertEqual(rev2.floors.first?.name, "Attic Studio")
+    }
+}
+
+
+extension ProjectLayoutExporterTests {
+    func testNativeUSDCIsExplicitAndIncludedInCompleteDelivery() {
+        XCTAssertTrue(ProjectLayoutExporter.QuickPreset.allLayouts.items.contains(.usdc))
+        XCTAssertTrue(ProjectLayoutExporter.Selection.everything.items.contains(.usdc))
+        XCTAssertFalse(ProjectLayoutExporter.QuickPreset.allUSDZ.items.contains(.usdc))
+        XCTAssertEqual(ProjectLayoutExporter.ExportItem.usdc.folderName,"USDC")
+    }
+
+    func testNativeModelsIncludeWholeBuildingWithoutOverwritingNamedFloors() throws {
+        #if os(macOS)
+        let room = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"Room")
+        let floors = ["Villa","Villa-Building"].enumerated().map { index,name in
+            ProjectLayoutRevision.Floor(id:UUID(),name:name,order:index,elevation:Double(index)*3,house:House(room:room),sources:[])
+        }
+        let revision = ProjectLayoutRevision(projectID:UUID(),revision:7,floors:floors,unresolved:[])
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let zip = root.appendingPathComponent("models.zip")
+        try ProjectLayoutExporter.writeCustom(revision,projectName:"Villa",locale:Locale(identifier:"en"),unit:.meters,groupByFormatFolder:true,items:[.usdc,.usdz,.obj,.json],to:zip)
+        let process = Process();process.executableURL = URL(fileURLWithPath:"/usr/bin/unzip")
+        process.arguments = ["-q",zip.path,"-d",root.path]
+        try process.run();process.waitUntilExit();XCTAssertEqual(process.terminationStatus,0)
+        let bundle = root.appendingPathComponent("Villa")
+        let manifest = try JSONDecoder().decode(ProjectLayoutExporter.Manifest.self,from:Data(contentsOf:bundle.appendingPathComponent("manifest.json")))
+        XCTAssertEqual(manifest.revision,7)
+        XCTAssertEqual(Set(manifest.files).count,manifest.files.count)
+        if ProjectUSDCExporter.usesNativeMaterialSchemaWriter { XCTAssertNil(manifest.formatLimitations["usdMaterials"]) }
+        else { XCTAssertNotNil(manifest.formatLimitations["usdMaterials"]) }
+        for floor in manifest.floors {
+            for ext in ["usdc","usdz"] {
+                let path = ext.uppercased()+"/"+floor.name+"."+ext
+                XCTAssertTrue(floor.files.contains(path))
+                let url = bundle.appendingPathComponent(path)
+                let bytes = try Data(contentsOf:url)
+                XCTAssertTrue(ext == "usdc" ? bytes.starts(with:Data("PXR-USDC".utf8)) : bytes.starts(with:[0x50,0x4b,0x03,0x04]))
+                let model = MDLAsset(url:url)
+                XCTAssertGreaterThan(model.count,0)
+                XCTAssertEqual(Double(model.boundingBox.minBounds.y),(floor.elevation ?? 0)-room.displayFloorSlabThickness,accuracy:0.001)
+            }
+        }
+        for path in ["USDC/Villa-2.usdc","USDZ/Villa-Building-2.usdz","OBJ/Villa-Building-2.obj"] {
+            XCTAssertTrue(manifest.files.contains(path),path)
+            let model = MDLAsset(url:bundle.appendingPathComponent(path))
+            XCTAssertGreaterThan(model.count,0)
+            XCTAssertEqual(Double(model.boundingBox.minBounds.y),-room.displayFloorSlabThickness,accuracy:0.001)
+            XCTAssertGreaterThan(Double(model.boundingBox.maxBounds.y),5)
+        }
+        if let inspection = ProcessInfo.processInfo.environment["DWALK_LAYOUT_INSPECTION"] {
+            let folder = URL(fileURLWithPath:inspection,isDirectory:true).appendingPathComponent("native-model-delivery")
+            try FileManager.default.createDirectory(at:folder.deletingLastPathComponent(),withIntermediateDirectories:true)
+            try FileManager.default.copyItem(at:bundle,to:folder)
+        }
+        #endif
+    }
+}
+
+
+extension ProjectLayoutExporterTests {
+    func testAcceptedLayoutSnapshotCannotOverwriteSameNamedFloorJSON() throws {
+        #if os(macOS)
+        let room = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"Room")
+        let floor = ProjectLayoutRevision.Floor(id:UUID(),name:"Accepted-Layout",order:0,elevation:0,house:House(room:room),sources:[])
+        let revision = ProjectLayoutRevision(projectID:UUID(),revision:4,floors:[floor],unresolved:[])
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let zip = root.appendingPathComponent("json.zip")
+        try ProjectLayoutExporter.writeCustom(revision,projectName:"Villa",locale:Locale(identifier:"en"),unit:.meters,groupByFormatFolder:true,items:[.json],to:zip)
+        let process = Process();process.executableURL = URL(fileURLWithPath:"/usr/bin/unzip")
+        process.arguments = ["-q",zip.path,"-d",root.path]
+        try process.run();process.waitUntilExit();XCTAssertEqual(process.terminationStatus,0)
+        let bundle = root.appendingPathComponent("Villa")
+        let manifest = try JSONDecoder().decode(ProjectLayoutExporter.Manifest.self,from:Data(contentsOf:bundle.appendingPathComponent("manifest.json")))
+        let floorPath = try XCTUnwrap(manifest.floors.first?.files.first)
+        XCTAssertEqual(floorPath,"JSON/Accepted-Layout-2.json")
+        XCTAssertEqual(try JSONDecoder().decode(ProjectLayoutRevision.Floor.self,from:Data(contentsOf:bundle.appendingPathComponent(floorPath))),floor)
+        XCTAssertEqual(try JSONDecoder().decode(ProjectLayoutRevision.self,from:Data(contentsOf:bundle.appendingPathComponent("JSON/accepted-layout.json"))),revision)
+        XCTAssertEqual(Set(manifest.files).count,manifest.files.count)
+        #endif
+    }
+}
+
+
+extension ProjectLayoutExporterTests {
+    func testModelOnlySourceMeshesRetainExactRevisionRegistrationsAndBytes() throws {
+        #if os(macOS)
+        var room = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"Room")
+        let sourceBytes = MeshWriters.obj(PlanMeshBuilder().build(House(room:room)),name:"Original session mesh")
+        let ref = ProjectReference(kind:.room,itemID:room.id,library:"local")
+        let pose = Transform2D(translation:.init(x:10,y:20),rotation:Double.pi/6)
+        room.transform = pose
+        let matches:[RoomFeatureAlignment.Match] = [.init(local:.zero,floor:pose.apply(.zero)),.init(local:.init(x:2,y:0),floor:pose.apply(.init(x:2,y:0)))]
+        let solved = try RoomFeatureAlignment.solve(matches)
+        let registration = RoomFeatureAlignment.Record(source:ref,roomIDs:[room.id],matches:matches,transform:solved.transform,maximumResidual:solved.maximumResidual)
+        let floor = ProjectLayoutRevision.Floor(id:UUID(),name:"Upper",order:1,elevation:3,house:House(room:room),sources:[ref],roomRegistrations:[registration])
+        let revision = ProjectLayoutRevision(projectID:UUID(),revision:8,floors:[floor],unresolved:[])
+        let mesh = ProjectSourceMeshes.Mesh(source:ref,roomID:room.id,name:"Original",fileExtension:"obj",data:sourceBytes)
+        let snapshot = ProjectSourceMeshes.Snapshot(meshes:[mesh,mesh])
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let choices:[(Bool,Set<ProjectLayoutExporter.ExportItem>,String)] = [
+            (true,[.obj],"Evidence/accepted-layout.json"),
+            (true,[.obj,.json],"JSON/accepted-layout.json"),
+            (false,[.obj],"accepted-layout.json")]
+        for (index,choice) in choices.enumerated() {
+            let (grouped,items,layoutPath) = choice
+            let zip = root.appendingPathComponent("delivery-\(index).zip"),out = root.appendingPathComponent("out-\(index)")
+            try ProjectLayoutExporter.writeCustom(revision,projectName:"Villa",locale:Locale(identifier:"en"),unit:.meters,groupByFormatFolder:grouped,items:items,sourceMeshes:snapshot,to:zip)
+            let process = Process();process.executableURL = URL(fileURLWithPath:"/usr/bin/unzip")
+            process.arguments = ["-q",zip.path,"-d",out.path]
+            try process.run();process.waitUntilExit();XCTAssertEqual(process.terminationStatus,0)
+            let bundle = out.appendingPathComponent("Villa")
+            let manifest = try JSONDecoder().decode(ProjectLayoutExporter.Manifest.self,from:Data(contentsOf:bundle.appendingPathComponent("manifest.json")))
+            XCTAssertEqual(manifest.files.filter { $0.hasSuffix("accepted-layout.json") },[layoutPath])
+            let retained = try JSONDecoder().decode(ProjectLayoutRevision.self,from:Data(contentsOf:bundle.appendingPathComponent(layoutPath)))
+            XCTAssertEqual(retained,revision)
+            XCTAssertEqual(retained.floors[0].roomRegistrations,[registration])
+            let records = try XCTUnwrap(manifest.sourceMeshes)
+            XCTAssertEqual(records.count,2)
+            XCTAssertEqual(Set(records.map(\.path)).count,1)
+            for record in records {
+                XCTAssertEqual(record.source,ref);XCTAssertEqual(record.roomID,room.id)
+                XCTAssertTrue(record.coordinates.contains(layoutPath))
+                XCTAssertTrue(record.coordinates.contains("Not transformed"))
+                XCTAssertEqual(record.sha256,ExportChecksum.digest(sourceBytes))
+                XCTAssertEqual(try Data(contentsOf:bundle.appendingPathComponent(record.path)),sourceBytes)
+            }
+        }
+        #endif
+    }
+
+    func testUnrelatedSourceMeshCannotPublishOrReplaceDelivery() throws {
+        let room = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"Room")
+        let floor = ProjectLayoutRevision.Floor(id:UUID(),name:"Ground",order:0,elevation:0,house:House(room:room),sources:[])
+        let revision = ProjectLayoutRevision(projectID:UUID(),revision:1,floors:[floor],unresolved:[])
+        let unrelated = ProjectReference(kind:.room,itemID:UUID(),library:"local")
+        let mesh = ProjectSourceMeshes.Mesh(source:unrelated,roomID:nil,name:"Other project",fileExtension:"obj",data:Data("unrelated".utf8))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let destination = root.appendingPathComponent("existing.zip"),original = Data("existing delivery".utf8)
+        try original.write(to:destination)
+        XCTAssertThrowsError(try ProjectLayoutExporter.writeCustom(revision,projectName:"Villa",locale:Locale(identifier:"en"),unit:.meters,groupByFormatFolder:true,items:[.json],sourceMeshes:.init(meshes:[mesh]),to:destination))
+        XCTAssertEqual(try Data(contentsOf:destination),original)
+    }
+}
+
+
+extension ProjectLayoutExporterTests {
+    func testUSDCOnlyIncludesMatchingLayoutJSONWithoutSourceMeshes() throws {
+        #if os(macOS)
+        let room = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"Room")
+        let floor = ProjectLayoutRevision.Floor(id:UUID(),name:"Attic",order:2,elevation:6,house:House(room:room),sources:[])
+        let revision = ProjectLayoutRevision(projectID:UUID(),revision:9,floors:[floor],unresolved:["Physical validation pending"])
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let zip = root.appendingPathComponent("usdc.zip")
+        try ProjectLayoutExporter.writeCustom(revision,projectName:"Villa",locale:Locale(identifier:"en"),unit:.meters,groupByFormatFolder:true,items:[.usdc],to:zip)
+        let process = Process();process.executableURL = URL(fileURLWithPath:"/usr/bin/unzip")
+        process.arguments = ["-q",zip.path,"-d",root.path]
+        try process.run();process.waitUntilExit();XCTAssertEqual(process.terminationStatus,0)
+        let bundle = root.appendingPathComponent("Villa")
+        let manifest = try JSONDecoder().decode(ProjectLayoutExporter.Manifest.self,from:Data(contentsOf:bundle.appendingPathComponent("manifest.json")))
+        XCTAssertTrue(manifest.files.contains("Evidence/accepted-layout.json"))
+        XCTAssertTrue(manifest.files.contains("USDC/Villa.usdc"))
+        XCTAssertEqual(manifest.floors[0].files,["USDC/Attic.usdc"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath:bundle.appendingPathComponent("USDZ").path))
+        XCTAssertEqual(try JSONDecoder().decode(ProjectLayoutRevision.self,from:Data(contentsOf:bundle.appendingPathComponent("Evidence/accepted-layout.json"))),revision)
+        #endif
     }
 }

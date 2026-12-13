@@ -43,3 +43,25 @@ final class RevitArchitecturalFeatureTests:XCTestCase {
         XCTAssertFalse(text.contains("=IFCSLAB("));XCTAssertFalse(text.contains("=IFCSTAIR("))
     }
 }
+
+extension RevitArchitecturalFeatureTests {
+    func testPillarHasOneColumnProductAndRetainsConfirmedHeightInBothSchemas() throws {
+        var floor = floor();floor.architecturalFeatures?[0].kind = .column
+        floor.architecturalFeatures?[0].bottomAboveFloor = 0
+        floor.architecturalFeatures?[0].topAboveFloor = 2.8
+        for schema in [RevitExportOptions.Schema.ifc4,.ifc2x3] {
+            var options = RevitExportOptions();options.schema = schema
+            let model = IFCModel(options:options,key:floor.id.uuidString,name:"Commercial building")
+            _ = model.storey(floor.order,elevation:3.2,method:"Confirmed")
+            RevitArchitecturalFeatureMapper.map(floor,model:model);model.finish()
+            let data = model.writer.data(timestamp:options.timestamp),text = String(decoding:data,as:UTF8.self)
+            XCTAssertEqual(text.components(separatedBy:"=IFCCOLUMN(").count-1,1)
+            XCTAssertFalse(text.contains("=IFCBEAM("));XCTAssertTrue(text.contains("(0.,0.,3.2)"))
+            if let inspection = ProcessInfo.processInfo.environment["DWALK_MEMBER_INSPECTION"] {
+                let root = URL(fileURLWithPath:inspection,isDirectory:true)
+                try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+                try data.write(to:root.appendingPathComponent(schema == .ifc4 ? "pillar-ifc4.ifc" : "pillar-ifc2x3.ifc"))
+            }
+        }
+    }
+}

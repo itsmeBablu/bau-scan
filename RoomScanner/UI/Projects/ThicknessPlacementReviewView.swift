@@ -5,7 +5,8 @@ struct ThicknessPlacementReviewView:View {
     let wallIDs:Set<UUID>
     @Environment(\.locale) private var locale
     @Environment(\.dismiss) private var dismiss
-    @State private var fixed = "",moving = ""
+    @State private var fixed = ""
+    @State private var moving = ""
     @State private var proposal:ThicknessPlacementProposal.Proposal?
     @State private var error:String?
     @State private var busy = false

@@ -91,11 +91,11 @@ struct RoomDetailView: View {
             case .plan:
                 let aligned = RoomFeatureAlignment.rotatedPreview(House(room: plan), radians: UserDefaults.standard.double(forKey: "plan.align." + plan.id.uuidString))
                 #if os(macOS)
-                Plan2DView(house: aligned, packageURL: store.packageURL(for: currentRecord), layoutRotationRadians: UserDefaults.standard.double(forKey: "plan.align." + plan.id.uuidString), northKey: plan.id.uuidString)
+                Plan2DView(house: aligned, packageURL: store.packageURL(for: currentRecord), layoutRotationRadians: UserDefaults.standard.double(forKey: "plan.align." + plan.id.uuidString), northKey: plan.id.uuidString,dimensionEditingHouse:House(id:plan.id,name:plan.name,stories:[Story(index:plan.story,rooms:[plan])]),onMeasurementsChanged:load)
                     .onDrag { DragExportProvider.provider(subject: namedExportSubject(for: plan), format: .pdf) }
                     .help("mac.dragHint")
                 #else
-                Plan2DView(house: aligned, packageURL: store.packageURL(for: currentRecord), layoutRotationRadians: UserDefaults.standard.double(forKey: "plan.align." + plan.id.uuidString), northKey: plan.id.uuidString)
+                Plan2DView(house: aligned, packageURL: store.packageURL(for: currentRecord), layoutRotationRadians: UserDefaults.standard.double(forKey: "plan.align." + plan.id.uuidString), northKey: plan.id.uuidString,dimensionEditingHouse:House(id:plan.id,name:plan.name,stories:[Story(index:plan.story,rooms:[plan])]),onMeasurementsChanged:load)
                 #endif
             case .viewer:
                 VStack(spacing: 0) {
@@ -120,7 +120,12 @@ struct RoomDetailView: View {
     }
 
     private func load() {
-        do { plan = try store.plan(for: currentRecord) } catch { loadError = error.localizedDescription }
+        do {
+            let original = try store.plan(for:currentRecord)
+            let subject = try ExportSubject(record:currentRecord,plan:original,packageURL:store.packageURL(for:currentRecord)).resolvingAcceptedLayout()
+            guard subject.house.allRooms.count == 1,let accepted = subject.house.allRooms.first,accepted.id == original.id else { throw ProjectLayoutStore.Failure.invalid }
+            plan = accepted
+        } catch { loadError = error.localizedDescription }
     }
 
     private func rename() {
@@ -155,8 +160,7 @@ struct MeasuresView: View {
             }
             Section("measures.walls") {
                 ForEach(Array(m.walls.enumerated()), id: \.element.id) { i, w in
-                    row(String(localized:"measures.wall \(i + 1)",locale:locale),
-                        "\(MeasurementFormat.length(w.length, unit:unit,locale:locale)) × \(MeasurementFormat.length(w.height, unit:unit,locale:locale))", w.confidence)
+                    WallMeasurementValueRow(index:i+1,wall:w,unit:unit)
                 }
             }
             if !m.openings.isEmpty {
@@ -213,5 +217,36 @@ struct MeasuresView: View {
             }
         }
         #endif
+    }
+}
+
+
+struct WallMeasurementValueRow:View {
+    let index:Int
+    let wall:RoomMeasurements.WallMeasure
+    let unit:MeasurementUnit
+    @Environment(\.locale) private var locale
+    var body:some View {
+        VStack(alignment:.leading,spacing:DS.Spacing.xs) {
+            HStack {
+                Text("measures.wall \(index)")
+                Spacer()
+                Text(MeasurementFormat.length(wall.length,unit:unit,locale:locale)+" × "+MeasurementFormat.length(wall.height,unit:unit,locale:locale)).monospacedDigit().foregroundStyle(.secondary)
+                if wall.confidence != .high {
+                    Image(systemName:wall.confidence == .medium ? "questionmark.circle" : "exclamationmark.circle")
+                        .foregroundStyle(DS.ColorToken.warning.color)
+                        .accessibilityLabel(Text(wall.confidence == .medium ? "confidence.medium" : "confidence.low"))
+                }
+            }
+            HStack(alignment:.top) {
+                Text("Wall thickness")
+                Spacer()
+                if let thickness = wall.thickness { Text(MeasurementFormat.length(thickness,unit:unit,locale:locale)).monospacedDigit() }
+                else { Text("Not established from this scan") }
+            }.font(.caption).foregroundStyle(.secondary)
+            if wall.thickness != nil {
+                Text(wall.thicknessSource == .manuallyVerified ? "Entered thickness · accuracy not certified" : "Scan-derived thickness estimate · accuracy not certified").font(.caption2).foregroundStyle(.secondary)
+            }
+        }
     }
 }

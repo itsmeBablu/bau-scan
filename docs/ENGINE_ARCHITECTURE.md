@@ -1,7 +1,9 @@
 # Portable engine extraction plan — 11 December 2026
 
 This is the adopted target architecture. GeometryKit now exists as the first
-local production package; the remaining package boundaries are unfinished.
+local production package. PlanCleanup now supplies the pure production endpoint-
+repair slice and configurable movement limit; other cleanup algorithms and the
+remaining package boundaries are unfinished.
 Keep the current house and Technik engines stable. Existing ARCHITECTURE_EN.md
 and ARCHITECTURE.md include historical checkpoints; use CURRENT_STATE.md for this
 initial current inventory and dated continuation evidence for tested changes.
@@ -16,8 +18,12 @@ initial current inventory and dated continuation evidence for tested changes.
   originals; one authoritative model, not parallel diverging representations.
 - WallSolver and RoomMerge: pure constraints/registration/junction outputs,
   residual/quality diagnostics and explicit ambiguity; depend on model/geometry.
-- PlanCleanup: supported configurable proposals, never source mutation; consumes
-  model/solver results and produces validated typed command proposals.
+- PlanCleanup: local product depending only on GeometryKit. EndpointCleanup now
+  takes supported wall/opening segments and locks, validates inputs and returns
+  explicit before/after endpoint proposals. Adjust Plan uses it in production with
+  1/3/5 cm movement limits. It does not own persistence, mutate native data or
+  establish measurement accuracy. Shared typed commands, line fitting, angular
+  cleanup and collinear merge remain to be implemented.
 - A shared command boundary beside the model: typed operations, expected revision,
   validation, before/after diff, lock/conflict checks, inverse or retained snapshot,
   deterministic replay and Undo/Redo. Capture, manual edits and AI use it.

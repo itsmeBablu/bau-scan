@@ -12,7 +12,8 @@ now exists as a dependency-free local SwiftPM product used by both app targets,
 with 22 standalone tests passed on Mac and 932 full Mac app tests (2 skipped,
 zero failures). iPhone build 3194 installed; the final full iOS regression passed 956 tests
 (2 skipped, zero failures). Full physical acceptance remains pending.
-Independent FloorPlanModel/PlanCleanup/WallSolver/RoomMerge/Exporters/IFC/
+PlanCleanup now has the production pure endpoint-repair slice; it is not the
+complete cleanup pipeline. Independent FloorPlanModel/WallSolver/RoomMerge/Exporters/IFC/
 PersistenceKit/ManualDrawing packages remain missing. Linux/old-toolchain
 execution and actual external consumer integration remain unverified.
 Existing proposal/accepted-revision Undo flows do not establish unified typed
@@ -31,7 +32,10 @@ per-room merge quality lifecycle and portable command integration. Keep Finish-o
 
 Domain/Assembly/PlanAdjustmentEngine.swift, AdjustedRoomBoundaries.swift,
 ObservedRoomBoundary.swift, OpeningHostRepair.swift; associated XCTest files.
-Supported derived repairs and repeatability checks exist. Remaining: full
+Production supported endpoint repairs now use Packages/PlanCleanup with explicit
+1/3/5 cm movement limits and a seeded 64-case synthetic angled corpus. A reproduced
+short-return collapse is prevented by assigning a junction only to the nearer end.
+Apply/Undo remain in the existing journal; no new native schema was added. Remaining: full
 configurable strength/line fitting/optional angle and collinear cleanup pipeline,
 uniform command history, corpus/golden results without losing real short features.
 

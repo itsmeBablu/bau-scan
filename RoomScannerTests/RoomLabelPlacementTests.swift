@@ -2,6 +2,22 @@ import XCTest
 @testable import RoomScanner
 
 final class RoomLabelPlacementTests:XCTestCase {
+    func testDimensionTextObstacleMovesRoomLabelWithoutChangingItsSizeOrRoom() throws {
+        let request = RoomLabelPlacement.Request(id:UUID(),polygon:square,preferred:.init(x:5,y:5),width:3,height:1)
+        let obstacle = Rect2D(minX:2,minY:4,maxX:8,maxY:6)
+        let result = RoomLabelPlacement.place([request],spacing:0.2,obstacles:[obstacle])
+        let placed = box(try XCTUnwrap(result.centers[request.id]),width:request.width,height:request.height)
+        XCTAssertTrue(result.unresolved.isEmpty)
+        XCTAssertNotEqual(result.centers[request.id],request.preferred)
+        XCTAssertTrue(placed.maxY+0.2 <= obstacle.minY || placed.minY >= obstacle.maxY+0.2 || placed.maxX+0.2 <= obstacle.minX || placed.minX >= obstacle.maxX+0.2)
+        XCTAssertTrue(RoomLabelPlacement.contained(placed,in:square))
+        XCTAssertEqual(request.polygon,square);XCTAssertEqual(request.width,3)
+        XCTAssertEqual(result.centers,RoomLabelPlacement.place([request],spacing:0.2,obstacles:[obstacle]).centers)
+        let blocked = RoomLabelPlacement.place([request],obstacles:[.init(minX:0,minY:0,maxX:10,maxY:10)])
+        XCTAssertEqual(blocked.unresolved,[request.id]);XCTAssertTrue(blocked.centers.isEmpty)
+        let invalid = RoomLabelPlacement.place([request],obstacles:[.init(minX:.nan,minY:0,maxX:1,maxY:1)])
+        XCTAssertEqual(invalid.unresolved,[request.id])
+    }
     private let square:[Point2D] = [.zero,.init(x:10,y:0),.init(x:10,y:10),.init(x:0,y:10)]
     private func box(_ center:Point2D,width:Double,height:Double) -> Rect2D {
         .init(minX:center.x-width/2,minY:center.y-height/2,maxX:center.x+width/2,maxY:center.y+height/2)

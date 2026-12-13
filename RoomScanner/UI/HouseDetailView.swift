@@ -159,11 +159,11 @@ struct HouseDetailView: View {
             case .plan:
                 let aligned = RoomFeatureAlignment.rotatedPreview(shown(house), radians: planAlignRadians)
                 #if os(macOS)
-                Plan2DView(house: aligned, evidenceHouse: self.house ?? house, packageURL: store.packageURL(for: currentRecord), layoutRotationRadians: planAlignRadians, northKey: house.id.uuidString)
+                Plan2DView(house: aligned, evidenceHouse: self.house ?? house, packageURL: store.packageURL(for: currentRecord), layoutRotationRadians: planAlignRadians, northKey: house.id.uuidString,dimensionEditingHouse:self.house ?? house,onMeasurementsChanged:load)
                     .onDrag { DragExportProvider.provider(subject: namedExportSubject(for: shown(house)), format: .pdf) }
                     .help("mac.dragHint")
                 #else
-                Plan2DView(house: aligned, evidenceHouse: self.house ?? house, packageURL: store.packageURL(for: currentRecord), layoutRotationRadians: planAlignRadians, northKey: house.id.uuidString)
+                Plan2DView(house: aligned, evidenceHouse: self.house ?? house, packageURL: store.packageURL(for: currentRecord), layoutRotationRadians: planAlignRadians, northKey: house.id.uuidString,dimensionEditingHouse:self.house ?? house,onMeasurementsChanged:load)
                 #endif
             case .viewer:
                 VStack(spacing: 0) {
@@ -297,6 +297,9 @@ struct HouseMeasuresView: View {
                             }.buttonStyle(.plain).accessibilityLabel("Rename room: "+RoomNaming.displayName(room.name,label:room.label,locale:locale))
                         } else {
                             row(Text(RoomNaming.displayName(room.name,label:room.label,locale:locale)), "\(areaText) · \(MeasurementFormat.length(m.perimeter, unit:unit,locale:locale))")
+                        }
+                        ForEach(Array(m.walls.enumerated()),id:\.element.id) { index,wall in
+                            WallMeasurementValueRow(index:index+1,wall:wall,unit:unit)
                         }
                     }
                 }

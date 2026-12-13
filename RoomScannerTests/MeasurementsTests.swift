@@ -2,6 +2,20 @@ import XCTest
 @testable import RoomScanner
 
 final class MeasurementsTests: XCTestCase {
+    func testWallThicknessNeverPromotesDisplayDefaultsToScanMeasurements() throws {
+        var plan = builder.build(from:SyntheticRooms.rectangularRoom().scan,name:"Room")
+        let original = plan
+        XCTAssertTrue(RoomMeasurements(plan:plan).walls.allSatisfy {$0.thickness == nil})
+        plan.walls[0].thickness = 0.24;plan.walls[0].thicknessProvenance = .estimatedFromBothRooms
+        plan.walls[1].thickness = 0.4;plan.walls[1].thicknessProvenance = .manuallyVerified
+        let measured = RoomMeasurements(plan:plan)
+        XCTAssertEqual(measured.walls[0].thickness,0.24);XCTAssertEqual(measured.walls[0].thicknessSource,.estimatedFromBothRooms)
+        XCTAssertEqual(measured.walls[1].thickness,0.4);XCTAssertEqual(measured.walls[1].thicknessSource,.manuallyVerified)
+        XCTAssertNil(measured.walls[2].thickness)
+        plan.walls[0].thickness = .nan
+        XCTAssertNil(RoomMeasurements(plan:plan).walls[0].thickness)
+        XCTAssertEqual(original.walls[0].thicknessProvenance,nil)
+    }
     let builder = FloorPlanBuilder()
 
     func testRoomMeasurements() {

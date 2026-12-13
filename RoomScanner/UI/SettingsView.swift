@@ -163,6 +163,7 @@ struct SettingsView: View {
 
     @ViewBuilder private var captureSettings:some View {
         Section("Capture") {
+                NavigationLink("Tips") { ScanTipsView() }
                 Toggle("Camera photos during scanning",isOn:$cameraPhotos)
                 Picker("Scan performance",selection:$scanPerformance) {
                     ForEach(ScanPerformance.allCases,id:\.rawValue) { Text(AppLanguage.text($0.rawValue)).tag($0.rawValue) }

@@ -182,7 +182,36 @@ struct HouseWallGraph {
                     let along = Self.dot(center - $0.segment.start, $0.segment.direction)
                     return along + opening.width / 2 > 0 && along - opening.width / 2 < $0.segment.length
                 }
-                return OpeningHost(roomID: room.id, openingID: opening.id, wallIDs: hosts.map(\.id))
+                let physicalHosts = hosts.flatMap { host -> [ResolvedWall] in
+                    guard host.footprints.isEmpty else { return [host] }
+                    // Repeated semantic regions can retain the same source
+                    // surface after its duplicate solid was subtracted. Only
+                    // an equivalent piece of that source can own its opening.
+                    let owners = resolved.filter { owner in
+                        !owner.footprints.isEmpty && !owner.sourceWallIds.isDisjoint(with:host.sourceWallIds) &&
+                        abs(owner.thickness-host.thickness)<1e-8 &&
+                        abs(Self.dot(owner.segment.direction,host.segment.direction))>1-1e-10 &&
+                        owner.segment.distance(to:host.segment.midpoint)<1e-6 &&
+                        host.segment.distance(to:owner.segment.midpoint)<1e-6
+                    }
+                    let along = Self.dot(center-host.segment.start,host.segment.direction)
+                    let low = max(0,along-opening.width/2),high = min(host.segment.length,along+opening.width/2)
+                    let intervals = owners.map { owner -> (Double,Double) in
+                        let a = Self.dot(owner.segment.start-host.segment.start,host.segment.direction)
+                        let b = Self.dot(owner.segment.end-host.segment.start,host.segment.direction)
+                        return (min(a,b),max(a,b))
+                    }.sorted {$0.0<$1.0}
+                    var covered = low
+                    for interval in intervals where interval.1>covered {
+                        if interval.0>covered+1e-6 { break }
+                        covered = max(covered,interval.1)
+                    }
+                    // Retain the unresolved host if any observed overlap would
+                    // disappear. A shorter same-source piece is not sufficient.
+                    return !owners.isEmpty && high>low && covered>=high-1e-6 ? owners : [host]
+                }
+                let ids = Set(physicalHosts.map(\.id))
+                return OpeningHost(roomID: room.id, openingID: opening.id, wallIDs: ids.sorted())
             }
         }
     }

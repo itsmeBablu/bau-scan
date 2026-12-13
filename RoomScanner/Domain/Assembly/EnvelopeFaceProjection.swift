@@ -27,3 +27,26 @@ struct EnvelopeFaceProjection {
         return [result.x,result.y,result.z].allSatisfy({$0.isFinite && abs($0) < 100_000}) ? result : nil
     }
 }
+
+/// Orthographic 3D editing camera. Axis-constrained dragging changes only one
+/// world coordinate; a nearly end-on axis is rejected rather than amplified.
+struct EnvelopeCornerProjection {
+    enum Axis:String,CaseIterable { case x = "X",y = "Y",z = "Z" }
+    let yaw:Double
+    let pitch:Double
+    func project(_ point:TechnicalPoint3) -> Point2D {
+        .init(x:cos(yaw)*point.x-sin(yaw)*point.z,
+              y:-sin(yaw)*sin(pitch)*point.x+cos(pitch)*point.y-cos(yaw)*sin(pitch)*point.z)
+    }
+    func moved(_ point:TechnicalPoint3,by delta:Point2D,along axis:Axis) -> TechnicalPoint3? {
+        guard yaw.isFinite,pitch.isFinite,[point.x,point.y,point.z,delta.x,delta.y].allSatisfy(\.isFinite) else { return nil }
+        let unit:TechnicalPoint3
+        switch axis { case .x:unit = .init(x:1,y:0,z:0);case .y:unit = .init(x:0,y:1,z:0);case .z:unit = .init(x:0,y:0,z:1) }
+        let direction = project(unit),squared = direction.x*direction.x+direction.y*direction.y
+        guard squared > 0.04 else { return nil }
+        let distance = (delta.x*direction.x+delta.y*direction.y)/squared
+        guard distance.isFinite,abs(distance) <= 50 else { return nil }
+        let result = TechnicalPoint3(x:point.x+unit.x*distance,y:point.y+unit.y*distance,z:point.z+unit.z*distance)
+        return [result.x,result.y,result.z].allSatisfy({$0.isFinite && abs($0) < 100_000}) ? result : nil
+    }
+}

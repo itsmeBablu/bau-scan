@@ -35,6 +35,7 @@ enum PhotoAlbumGrouping {
 
 struct PhotoAlbumBrowser: View {
     private enum BrowserMode: String, CaseIterable {
+        case allPhotos = "All photos"
         case byRoom = "By room"
         case albums = "Albums"
     }
@@ -50,7 +51,7 @@ struct PhotoAlbumBrowser: View {
     var organization: [String: ScanOrganization] = [:]
     var floorNames: [Int: String] = [:]
 
-    @State private var mode: BrowserMode = .byRoom
+    @State private var mode: BrowserMode = .allPhotos
     @State private var gallerySelection: GallerySelection?
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -75,14 +76,53 @@ struct PhotoAlbumBrowser: View {
                 .pickerStyle(.segmented)
             }
 
-            if mode == .byRoom {
+            if mode == .allPhotos { allPhotosContent }
+            else if mode == .byRoom {
                 byRoomContent
             } else {
                 albumsContent
             }
         }
-        .sheet(item: $gallerySelection) { selection in
+        .photoGalleryPresentation(item: $gallerySelection) { selection in
             ProjectPhotoGallery(assets: selection.photos, initial: selection.initial)
+        }
+    }
+
+    private struct Day:Identifiable {
+        var date:Date?;var photos:[ProjectPhotoAsset];var id:Date? { date }
+    }
+    private var days:[Day] {
+        let groups = Dictionary(grouping:assets) { asset -> Date? in
+            guard let date = asset.photo.capturedAt,abs(date.timeIntervalSince1970) < 100_000_000_000 else { return nil }
+            return Calendar.current.dateInterval(of:.day,for:date)?.start
+        }
+        return groups.map { date,photos in
+            Day(date:date,photos:photos.sorted {
+                let a = $0.photo.capturedAt ?? .distantPast,b = $1.photo.capturedAt ?? .distantPast
+                return a == b ? $0.id < $1.id : a > b
+            })
+        }.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
+    }
+    private var allPhotosContent:some View {
+        LazyVStack(alignment:.leading,spacing:DS.Spacing.l) {
+            ForEach(days) { day in
+                VStack(alignment:.leading,spacing:DS.Spacing.s) {
+                    HStack {
+                        if let date = day.date { Text(date,format:.dateTime.day().month(.wide).year()).font(.headline) }
+                        else { Text("Undated photos").font(.headline) }
+                        Spacer();Text(String(day.photos.count)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                    LazyVGrid(columns:dynamicTypeSize.isAccessibilitySize ? gridColumns : [GridItem(.adaptive(minimum:96,maximum:180),spacing:2)],spacing:2) {
+                        ForEach(day.photos) { photo in
+                            Button { gallerySelection = .init(photos:days.flatMap(\.photos),initial:photo.id) } label: {
+                                Rectangle().fill(DS.ColorToken.surfaceGrouped.color).aspectRatio(1,contentMode:.fit)
+                                    .overlay { ProjectPhotoThumbnail(asset:photo,contentMode:.fill) }.clipped()
+                                    .clipShape(RoundedRectangle(cornerRadius:DS.Radius.photoGrid))
+                            }.buttonStyle(.plain).accessibilityLabel(photo.title)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -248,7 +288,7 @@ private struct PhotoRoomGrid: View {
             .padding(DS.Spacing.s)
         }
         .navigationTitle(title)
-        .sheet(item: $selected) { photo in
+        .photoGalleryPresentation(item: $selected) { photo in
             ProjectPhotoGallery(assets: photos, initial: photo.id)
         }
     }

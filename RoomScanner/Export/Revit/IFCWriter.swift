@@ -13,7 +13,7 @@ final class IFCWriter {
     static func refs(_ ids: [Int]) -> String { "(" + ids.map(ref).joined(separator: ",") + ")" }
     static func number(_ value: Double) -> String {
         precondition(value.isFinite)
-        let string = String(format: "%.9f", locale: Locale(identifier: "en_US_POSIX"), value == 0 ? 0 : value)
+        let string = String(format: "%.9f", locale: Locale(identifier: "en_US_POSIX"), value == 0 ? Double.zero : value)
         let trimmed = string.replacingOccurrences(of: "0+$", with: "", options: .regularExpression)
         return trimmed
     }

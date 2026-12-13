@@ -1,6 +1,13 @@
 import Foundation
 
 extension ProjectLayoutRevision.Floor {
+    /// One policy for wall-face consumers: an accepted overhead/column
+    /// classification must not remain a partition in another derived workflow.
+    var excludedPartitionWallIDs:Set<UUID> {
+        Set((architecturalFeatures ?? []).filter {
+            ($0.kind == .overheadBeam && $0.source == .manuallyConfirmed) || ArchitecturalFeatureGeometry.column($0) != nil
+        }.flatMap(\.sourceElementIDs))
+    }
     /// A derived interpretation: classifications never erase captured walls from
     /// the accepted evidence snapshot. Changing classification is reversible.
     var observationHouse:House {
@@ -10,7 +17,7 @@ extension ProjectLayoutRevision.Floor {
         return result
     }
     var architecturalHouse:House {
-        let overhead = Set((architecturalFeatures ?? []).filter { $0.kind == .overheadBeam && $0.source == .manuallyConfirmed }.flatMap(\.sourceElementIDs))
+        let overhead = excludedPartitionWallIDs
         var result = observationHouse
         for si in result.stories.indices { for ri in result.stories[si].rooms.indices {
             for wi in result.stories[si].rooms[ri].walls.indices {

@@ -2,6 +2,27 @@ import XCTest
 @testable import RoomScanner
 
 final class ElementCheckEngineTests:XCTestCase {
+    func testOpeningHostReviewDistinguishesAlignedMissingAndUnsupportedJambs() {
+        var value = floor()
+        let wall = value.house.allRooms[0].walls[0]
+        let opening = Opening(id:UUID(),kind:.door,wallID:wall.id,center:.init(x:1,y:0),width:0.8,height:2,sillHeight:0,angle:0,confidence:.high)
+        value.house.stories[0].rooms[0].openings = [opening]
+        XCTAssertFalse(ElementCheckEngine.flags(value).contains {$0.reason == .openingHost})
+        let before = value
+        for invalid in 0..<4 {
+            var changed = value
+            switch invalid {
+            case 0:changed.house.stories[0].rooms[0].openings[0].wallID = nil
+            case 1:changed.house.stories[0].rooms[0].openings[0].center.y = 0.1
+            case 2:changed.house.stories[0].rooms[0].openings[0].angle = .pi/2
+            default:changed.house.stories[0].rooms[0].openings[0].center.x = 2.9
+            }
+            let flag = ElementCheckEngine.flags(changed).first {$0.reason == .openingHost}
+            XCTAssertEqual(flag?.elementID,opening.id)
+            XCTAssertEqual(flag?.roomID,value.house.allRooms[0].id)
+        }
+        XCTAssertEqual(value,before)
+    }
     private func floor() -> ProjectLayoutRevision.Floor {
         var room = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"Room")
         let p:[Point2D] = [.zero,.init(x:3,y:0),.init(x:3,y:3),.init(x:0,y:3)]

@@ -97,6 +97,15 @@ final class ObservedPlaneFitTests:XCTestCase {
             }
         }
     }
+    func testAgreeingMajorityCannotDiscardAnEntireConflictingDepthFrame() throws {
+        let reference = UUID()
+        let frames = try (1...8).map { index in
+            try depthFrame(reference:reference,time:Double(index),depthValue:index == 8 ? 3 : 2)
+        }
+        let original = try RoomPackage.encoder.encode(frames.map(\.keyframe))
+        XCTAssertThrowsError(try RegisteredDepthPlaneRefinement.propose(frames))
+        XCTAssertEqual(try RoomPackage.encoder.encode(frames.map(\.keyframe)),original)
+    }
     func testCancelledDepthRefinementProducesNoProposal() async throws {
         let reference = UUID(),first = try depthFrame(reference:reference,time:1),second = try depthFrame(reference:reference,time:2)
         let task = Task {

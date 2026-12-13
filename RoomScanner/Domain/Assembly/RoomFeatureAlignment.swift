@@ -69,25 +69,38 @@ extension RoomFeatureAlignment {
         var result:Result
         var supportingCorners:Int
     }
+    struct Discovery {
+        var proposals:[Proposal] = []
+        var requiresCornerReview = false
+    }
+    static func proposals(candidate:House,floor:House,tolerance:Double = 0.08) -> [Proposal] {
+        discover(candidate:candidate,floor:floor,tolerance:tolerance).proposals
+    }
     /// A doorway provides position and direction, but is never sufficient by
     /// itself. Require a separate non-collinear observed corner before offering
     /// a proposal. Symmetric alternatives remain separate for user review.
-    static func proposals(candidate:House,floor:House,tolerance:Double = 0.08) -> [Proposal] {
+    static func discover(candidate:House,floor:House,tolerance:Double = 0.08) -> Discovery {
         guard candidate.allRooms.count <= 64,floor.allRooms.count <= 64,
               candidate.allRooms.reduce(0, { $0+$1.walls.count }) <= 512,
               floor.allRooms.reduce(0, { $0+$1.walls.count }) <= 512,
-              candidate.stories.count == 1,floor.stories.count == 1,tolerance.isFinite,(0.005...0.1).contains(tolerance) else { return [] }
+              candidate.stories.count == 1,floor.stories.count == 1,tolerance.isFinite,(0.005...0.1).contains(tolerance) else { return .init() }
         func corners(_ house:House) -> [Point2D] {
             var points:[Point2D] = []
-            for room in house.allRooms {
-                let walls = room.walls.filter { $0.confidence >= .medium }
+            for room in house.allRooms.sorted(by:{$0.id.uuidString < $1.id.uuidString}) {
+                let walls = room.walls.filter { $0.confidence >= .medium }.sorted {$0.id.uuidString < $1.id.uuidString}
                 for i in walls.indices { for j in walls.indices where j > i {
                     let a = walls[i].segment.direction,b = walls[j].segment.direction
                     guard abs(a.x*b.y-a.y*b.x) > sin(15 * .pi/180) else { continue }
                     for p in [walls[i].start,walls[i].end] {
-                        if [walls[j].start,walls[j].end].contains(where:{$0.distance(to:p) <= 0.03}) {
-                            let world = room.transform.apply(p)
-                            if !points.contains(where:{$0.distance(to:world) < 0.03}) { points.append(world) }
+                        for q in [walls[j].start,walls[j].end] where q.distance(to:p) <= 0.03 {
+                            // Nearby endpoints may be a real short return or an
+                            // unresolved gap. Preserve both observations so the
+                            // mutual-match check can expose that ambiguity.
+                            // Only numerical copies of one endpoint coalesce.
+                            for endpoint in [p,q] {
+                                let world = room.transform.apply(endpoint)
+                                if !points.contains(where:{$0.distance(to:world) < 1e-6}) { points.append(world) }
+                            }
                         }
                     }
                 } }
@@ -95,7 +108,7 @@ extension RoomFeatureAlignment {
             return points.sorted { $0.x == $1.x ? $0.y < $1.y : $0.x < $1.x }
         }
         func doors(_ house:House) -> [Segment2D] {
-            house.allRooms.flatMap { room in
+            house.allRooms.sorted(by:{$0.id.uuidString < $1.id.uuidString}).flatMap { room in
                 room.openings.filter { $0.kind == .door && $0.confidence >= .medium && $0.width >= 0.4 && $0.width <= 3 }.sorted { $0.id.uuidString < $1.id.uuidString }.map {
                     Segment2D(start:room.transform.apply($0.segment.start),end:room.transform.apply($0.segment.end))
                 }
@@ -103,20 +116,40 @@ extension RoomFeatureAlignment {
         }
         let localCorners = corners(candidate),floorCorners = corners(floor),localDoors = doors(candidate),floorDoors = doors(floor)
         // Bounded work; never silently truncate evidence and call it decisive.
-        guard localCorners.count <= 256,floorCorners.count <= 256,localDoors.count <= 32,floorDoors.count <= 32 else { return [] }
-        var results:[Proposal] = []
+        func finite(_ p:Point2D) -> Bool { p.x.isFinite && p.y.isFinite && abs(p.x) < 100_000 && abs(p.y) < 100_000 }
+        guard localCorners.count <= 256,floorCorners.count <= 256,localDoors.count <= 32,floorDoors.count <= 32,
+              (localCorners+floorCorners).allSatisfy(finite),
+              (localDoors+floorDoors).allSatisfy({finite($0.start) && finite($0.end) && $0.length.isFinite}) else { return .init() }
+        struct Cell:Hashable { var x:Int;var y:Int }
+        func cell(_ p:Point2D) -> Cell { .init(x:Int((p.x/tolerance).rounded(.down)),y:Int((p.y/tolerance).rounded(.down))) }
+        var index:[Cell:[Int]] = [:]
+        for i in floorCorners.indices { index[cell(floorCorners[i]),default:[]].append(i) }
+        func nearby(_ p:Point2D) -> [Int] {
+            let center = cell(p)
+            return (-1...1).flatMap { dx in (-1...1).flatMap { dy in
+                (index[.init(x:center.x+dx,y:center.y+dy)] ?? []).filter { floorCorners[$0].distance(to:p) <= tolerance }
+            } }
+        }
+        var results:[Proposal] = [],requiresReview = false
         for a in localDoors { for b in floorDoors where abs(a.length-b.length) <= tolerance {
             for reverse in [false,true] {
                 var matches = [Match(local:a.start,floor:reverse ? b.end : b.start),Match(local:a.end,floor:reverse ? b.start : b.end)]
                 guard let seed = try? solve(matches,maximumResidual:tolerance) else { continue }
-                var used = Set<Int>()
+                var candidates:[(Point2D,[Int])] = [],owners:[Int:Int] = [:]
                 for corner in localCorners {
                     let delta = corner-a.start
                     guard abs(delta.x*a.direction.y-delta.y*a.direction.x) > 0.2 else { continue }
                     let transformed = seed.transform.apply(corner)
-                    let nearby = floorCorners.indices.filter { !used.contains($0) && floorCorners[$0].distance(to:transformed) <= tolerance }
-                    guard nearby.count == 1,let index = nearby.first else { continue }
-                    used.insert(index);matches.append(.init(local:corner,floor:floorCorners[index]))
+                    let targets = nearby(transformed)
+                    candidates.append((corner,targets))
+                    for target in targets { owners[target,default:0] += 1 }
+                }
+                for (corner,targets) in candidates where !targets.isEmpty {
+                    // A unique target for this source is not enough: another
+                    // source corner may claim the same target. Do not select a
+                    // physical correspondence by iteration order.
+                    guard targets.count == 1,let target = targets.first,owners[target] == 1 else { requiresReview = true;continue }
+                    matches.append(.init(local:corner,floor:floorCorners[target]))
                 }
                 guard matches.count >= 3,let result = try? solve(matches,maximumResidual:tolerance) else { continue }
                 if results.contains(where:{ old in
@@ -125,7 +158,7 @@ extension RoomFeatureAlignment {
                 results.append(.init(id:results.count,matches:matches,result:result,supportingCorners:matches.count-2))
             }
         } }
-        return results.sorted { $0.supportingCorners == $1.supportingCorners ? $0.result.rmsResidual < $1.result.rmsResidual : $0.supportingCorners > $1.supportingCorners }
+        return .init(proposals:results.sorted { $0.supportingCorners == $1.supportingCorners ? $0.result.rmsResidual < $1.result.rmsResidual : $0.supportingCorners > $1.supportingCorners },requiresCornerReview:requiresReview)
     }
 }
 
@@ -146,5 +179,50 @@ extension RoomFeatureAlignment {
                   cos(solved.transform.rotation-transform.rotation) > 0,
                   abs(solved.maximumResidual-maximumResidual) < 1e-6 else { throw Failure.inconsistentEvidence }
         }
+    }
+}
+
+/// Display-only viewport. Matching points stay in the original world frame.
+struct FeatureSelectionViewport:Equatable {
+    var zoom:Double = 1
+    var offset:Point2D = .zero
+    static let maximumZoom:Double = 64
+
+    func screen(_ point:Point2D,bounds:Rect2D,size:Size2D) -> Point2D {
+        guard !bounds.isEmpty,bounds.center.x.isFinite,bounds.center.y.isFinite else {
+            return .init(x:size.width/2,y:size.depth/2)
+        }
+        let scale = fitScale(bounds:bounds,size:size)*zoom
+        return .init(x:size.width/2+(point.x-bounds.center.x)*scale+offset.x,
+                     y:size.depth/2-(point.y-bounds.center.y)*scale+offset.y)
+    }
+    private func fitScale(bounds:Rect2D,size:Size2D) -> Double {
+        max(0.001,min(max(1,size.width-32)/max(bounds.width,0.1),max(1,size.depth-32)/max(bounds.height,0.1)))
+    }
+    func bounded(bounds:Rect2D,size:Size2D) -> Self {
+        guard zoom.isFinite,offset.x.isFinite,offset.y.isFinite else { return .init() }
+        var result = self
+        result.zoom = min(Self.maximumZoom,max(1,zoom))
+        if result.zoom == 1 { result.offset = .zero;return result }
+        let scale = fitScale(bounds:bounds,size:size)*result.zoom
+        // The entire model stays reachable, including a narrow room's ends.
+        let dx = max(0,bounds.width*scale/2),dy = max(0,bounds.height*scale/2)
+        result.offset = .init(x:min(dx,max(-dx,offset.x)),y:min(dy,max(-dy,offset.y)))
+        return result
+    }
+    func zoomed(to value:Double,at anchor:Point2D,bounds:Rect2D,size:Size2D) -> Self {
+        guard value.isFinite,anchor.x.isFinite,anchor.y.isFinite,zoom.isFinite,zoom > 0 else { return self }
+        let next = min(Self.maximumZoom,max(1,value)),ratio = next/zoom
+        let center = Point2D(x:size.width/2,y:size.depth/2)
+        return Self(zoom:next,offset:(anchor-center)*(1-ratio)+offset*ratio).bounded(bounds:bounds,size:size)
+    }
+    /// A tie is deliberately unresolved: enlarge the plan rather than silently
+    /// choosing a different physical corner by enumeration/hit-target order.
+    func pick(at location:Point2D,points:[Point2D],bounds:Rect2D,size:Size2D) -> Point2D? {
+        let nearby = points.map { ($0,screen($0,bounds:bounds,size:size).distance(to:location)) }
+            .filter { $0.1 <= 22 }.sorted { $0.1 < $1.1 }
+        guard let first = nearby.first else { return nil }
+        guard nearby.count < 2 || nearby[1].1-first.1 > 2 else { return nil }
+        return first.0
     }
 }

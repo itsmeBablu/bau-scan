@@ -13,6 +13,21 @@ struct Plan2DView: View {
     var packageURL: URL? = nil
     var layoutRotationRadians: Double = 0
     var northKey: String? = nil
+    var dimensionEditingHouse:House? = nil
+    var onMeasurementsChanged:(() -> Void)? = nil
+    var onEditDimension:((UUID,UUID) -> Void)? = nil
+    @State private var editingDimensions = false
+    @State private var selectedDimension:PlanDimensionTarget?
+    private struct PlanDimensionTarget:Identifiable {
+        var roomID:UUID;var elementID:UUID;var point:Point2D;var value:Double
+        var id:String { roomID.uuidString+"/"+elementID.uuidString }
+    }
+    private var dimensionTargets:[PlanDimensionTarget] {
+        house.allRooms.flatMap { room in
+            room.walls.map { .init(roomID:room.id,elementID:$0.id,point:room.transform.apply($0.segment.midpoint),value:$0.length) } +
+            room.openings.map { .init(roomID:room.id,elementID:$0.id,point:room.transform.apply($0.segment.midpoint),value:$0.segment.length) }
+        }
+    }
     @AppStorage("plan.interiorWallHatch") private var interiorWallHatch = "same"
     @AppStorage("plan.exteriorWallHatch") private var exteriorWallHatch = "same"
     @AppStorage("plan.hatchScale") private var hatchScale = 1.0
@@ -110,6 +125,19 @@ struct Plan2DView: View {
                 }
 
                 // Measurement line overlay
+                if editingDimensions {
+                    ForEach(dimensionTargets) { target in
+                        Button {
+                            if let onEditDimension { onEditDimension(target.roomID,target.elementID) }
+                            else { selectedDimension = target }
+                        } label: {
+                            Text(MeasurementFormat.length(target.value,unit:unit,locale:locale)).font(.caption).monospacedDigit()
+                        }.buttonStyle(DSCanvasToolStyle())
+                            .accessibilityLabel("Edit dimension")
+                            .accessibilityValue(MeasurementFormat.length(target.value,unit:unit,locale:locale))
+                            .position(viewPoint(from:target.point,size:size))
+                    }
+                }
                 if isMeasuring {
                     Canvas { ctx, _ in
                         if let start = measureStart, let end = measureEnd {
@@ -154,6 +182,13 @@ struct Plan2DView: View {
             .clipped()
         }
         .accessibilityLabel(Text("plan.accessibility"))
+        .sheet(item:$selectedDimension) { target in
+            if let original = dimensionEditingHouse,let packageURL {
+                SavedPlanDimensionEditingView(house:original,packageURL:packageURL,roomID:target.roomID,elementID:target.elementID) {
+                    onMeasurementsChanged?()
+                }
+            }
+        }
         .onChange(of:resetRequest) { _,_ in resetView() }
         .onAppear { northDegrees = UserDefaults.standard.object(forKey: resolvedNorthKey) as? Double ?? 0 }
         .onChange(of: resolvedNorthKey) { _, key in northDegrees = UserDefaults.standard.object(forKey: key) as? Double ?? 0 }
@@ -284,8 +319,12 @@ struct Plan2DView: View {
             Button { textScale = min(1.8,((textScale+0.1)*10).rounded()/10) } label: {
                 Label("Larger text",systemImage:"textformat.size.larger")
             }.disabled(textScale >= 1.8)
-            Button { isMeasuring.toggle() } label: { Label("plan.measure",systemImage:DS.Symbol.measure) }
+            Button { isMeasuring.toggle();editingDimensions = false } label: { Label("plan.measure",systemImage:DS.Symbol.measure) }
                 .buttonStyle(DSCanvasToolStyle(selected:isMeasuring))
+            if onEditDimension != nil || (dimensionEditingHouse != nil && packageURL != nil) {
+                Button { editingDimensions.toggle();isMeasuring = false } label: { Label("Edit dimensions",systemImage:"pencil.and.ruler") }
+                    .buttonStyle(DSCanvasToolStyle(selected:editingDimensions))
+            }
             Button { showingOptions = true } label: { Label("Plan options",systemImage:DS.Symbol.options) }
         }.labelStyle(.iconOnly).buttonStyle(DSCanvasToolStyle())
     }

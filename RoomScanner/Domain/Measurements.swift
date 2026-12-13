@@ -36,7 +36,17 @@ public enum MeasurementUnit: String, CaseIterable, Identifiable, Codable {
 
 /// Measurements derived from a `FloorPlan`. All values in meters / m².
 struct RoomMeasurements: Equatable {
-    struct WallMeasure: Equatable, Identifiable { let id: UUID; let length: Double; let height: Double; let confidence: Confidence }
+    /// A visual wall width/preset is not a thickness measurement.
+    static func supportedThickness(for wall:Wall) -> Double? {
+        guard wall.thicknessProvenance == .estimatedFromBothRooms || wall.thicknessProvenance == .manuallyVerified,
+              wall.thickness.isFinite,wall.thickness > 0,wall.thickness < 2 else { return nil }
+        return wall.thickness
+    }
+    struct WallMeasure: Equatable, Identifiable {
+        let id:UUID;let length:Double;let height:Double;let confidence:Confidence
+        let thickness:Double?
+        let thicknessSource:SharedWallMeasurement.Source
+    }
     struct OpeningMeasure: Equatable, Identifiable {
         let id: UUID; let kind: Opening.Kind; let width: Double; let height: Double; let sillHeight: Double; let confidence: Confidence
     }
@@ -55,7 +65,12 @@ struct RoomMeasurements: Equatable {
         floorArea = Polygon2D.area(plan.floorPolygon)
         perimeter = plan.walls.reduce(0) { $0 + $1.length }
         ceilingHeight = plan.ceilingHeight
-        walls = plan.walls.map { WallMeasure(id: $0.id, length: $0.length, height: $0.height, confidence: $0.confidence) }
+        walls = plan.walls.map { wall in
+            let source = wall.thicknessProvenance ?? .assumed
+            let valid = wall.thickness.isFinite && wall.thickness > 0
+            return WallMeasure(id:wall.id,length:wall.length,height:wall.height,confidence:wall.confidence,
+                               thickness:Self.supportedThickness(for:wall),thicknessSource:valid ? source : .unknown)
+        }
         openings = plan.openings.map {
             OpeningMeasure(id: $0.id, kind: $0.kind, width: $0.width, height: $0.height, sillHeight: $0.sillHeight, confidence: $0.confidence)
         }

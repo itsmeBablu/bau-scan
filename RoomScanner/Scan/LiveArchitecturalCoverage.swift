@@ -22,11 +22,10 @@ import UIKit
         var features:[RoomReviewReadiness.Feature] = []
         let camera = frame.camera.transform.columns.3
         for surface in room.walls+room.doors+room.windows+room.openings {
-            let x = surface.dimensions.x/2,y = surface.dimensions.y/2
-            let corners = [SIMD4<Float>(-x,-y,0,1),SIMD4<Float>(x,-y,0,1),SIMD4<Float>(x,y,0,1),SIMD4<Float>(-x,y,0,1)].map { surface.transform*$0 }.map { SIMD3($0.x,$0.y,$0.z) }
-            for i in 0..<4 {
+            let corners = ArchitecturalSurfaceOutline.corners(dimensions:surface.dimensions,transform:surface.transform,polygon:surface.polygonCorners)
+            for i in corners.indices {
                 let id = Self.edgeID(surface.identifier,index:i)
-                let a = corners[i],b = corners[(i+1)%4],previous = geometry[id]
+                let a = corners[i],b = corners[(i+1)%corners.count],previous = geometry[id]
                 let changed = previous.map { simd_distance($0.0,a) > 0.05 || simd_distance($0.1,b) > 0.05 } ?? false
                 let revision = (previous?.2 ?? 0)+(changed ? 1 : 0)
                 geometry[id] = (a,b,revision)

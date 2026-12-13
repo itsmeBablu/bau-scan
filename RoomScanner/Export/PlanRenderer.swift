@@ -32,6 +32,8 @@ struct PlanRenderer {
         var showOpeningDimensions = true
         var showRoomLabels = true
         var avoidRoomLabelCollisions = false
+        /// Export-only fallback: numbered room tags refer to an attached schedule.
+        var roomLabelOverflowSchedule = false
         var wallHatch = WallHatch.solid
         var interiorWallHatch:WallHatch? = nil
         var exteriorWallHatch:WallHatch? = nil
@@ -82,10 +84,20 @@ struct PlanRenderer {
     static let pointsPerMeter = 72.0 / 0.0254
 
     /// Margin around plan (m) reserved for dimensions.
-    static let dimensionMargin = 0.55
+    static let dimensionMargin = 0.85
     static let dimensionOffset = 0.45
     /// Shorter walls (pillars, returns) are not dimensioned to avoid overlapping labels on real scans.
     static let minimumDimensionedLength = 0.5
+
+    private final class TextOccupancy {
+        var boxes:[Rect2D] = []
+        let region:Rect2D
+        init(region:CGRect) { self.region = .init(minX:Double(region.minX),minY:Double(region.minY),maxX:Double(region.maxX),maxY:Double(region.maxY)) }
+        func record(_ box:CGRect) {
+            guard !box.isNull,box.minX.isFinite,box.minY.isFinite,box.maxX.isFinite,box.maxY.isFinite else { return }
+            boxes.append(.init(minX:Double(box.minX),minY:Double(box.minY),maxX:Double(box.maxX),maxY:Double(box.maxY)))
+        }
+    }
 
     var options = Options()
 
@@ -161,10 +173,16 @@ struct PlanRenderer {
         image(house, pixels: pixels).flatMap(Self.encodePNG)
     }
 
-    static func encodePNG(_ img: CGImage) -> Data? {
+    static func encodePNG(_ img:CGImage) -> Data? { encodePNG(img,dpi:nil) }
+    static func encodePNG(_ img: CGImage,dpi:CGSize?) -> Data? {
         let data = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(data as CFMutableData, UTType.png.identifier as CFString, 1, nil) else { return nil }
-        CGImageDestinationAddImage(dest, img, nil)
+        let properties:CFDictionary?
+        if let dpi {
+            guard dpi.width.isFinite,dpi.height.isFinite,dpi.width > 0,dpi.height > 0 else { return nil }
+            properties = [kCGImagePropertyDPIWidth:dpi.width,kCGImagePropertyDPIHeight:dpi.height] as CFDictionary
+        } else { properties = nil }
+        CGImageDestinationAddImage(dest, img, properties)
         return CGImageDestinationFinalize(dest) ? data as Data : nil
     }
 
@@ -184,7 +202,10 @@ struct PlanRenderer {
     // MARK: - Drawing
 
     /// Draws the house into `ctx`, sized `size` (points or pixels).
-    func draw(_ house: House, in ctx: CGContext, size: CGSize) {
+    struct RoomLabelOverflow { var id:UUID;var tag:String;var name:String;var area:String }
+
+    @discardableResult
+    func draw(_ house: House, in ctx: CGContext, size: CGSize) -> [RoomLabelOverflow] {
         let interval = PerformanceTrace.begin("PlanDraw")
         defer { interval.end() }
         let rooms = house.allRooms
@@ -202,7 +223,7 @@ struct PlanRenderer {
         for r in rooms { bounds = r.bounds.isEmpty ? bounds : merge(bounds, transformed(r.bounds, r.transform)) }
         guard !bounds.isEmpty else {
             if titleHeight > 0 { drawTitleBlock(house, rooms: rooms, scaleDenominator: nil, in: ctx, size: size, height: baseTitleHeight) }
-            return
+            return []
         }
 
         let margin = options.showDimensions ? Self.dimensionMargin : 0.15
@@ -225,9 +246,22 @@ struct PlanRenderer {
         for (i, room) in rooms.enumerated() { drawFloor(room, mapper: mapper, color: floorColor(forRoomAt: i, of: rooms.count), in: ctx) }
         let graph = HouseWallGraph(house: house)
         drawResolvedWalls(house, graph: graph, mapper: mapper, in: ctx)
-        for room in rooms { drawRoom(room, mapper: mapper, graph:graph,hiddenDoors:hiddenDoors[room.id] ?? [],in:ctx) }
-        drawRoomLabels(rooms,mapper:mapper,in:ctx)
-        drawArchitecturalDetails(mapper:mapper,in:ctx)
+        let textOccupancy = options.avoidRoomLabelCollisions ? TextOccupancy(region:area) : nil
+        if let textOccupancy {
+            // All furniture labels are known before dimension placement; later
+            // rooms cannot paint a furniture symbol over an earlier dimension.
+            drawArchitecturalDetails(mapper:mapper,in:ctx)
+            for phase in [RoomPass.objects,.openings,.dimensions] {
+                for room in rooms { drawRoom(room,mapper:mapper,graph:graph,hiddenDoors:hiddenDoors[room.id] ?? [],occupancy:textOccupancy,pass:phase,in:ctx) }
+            }
+        } else {
+            for room in rooms { drawRoom(room,mapper:mapper,graph:graph,hiddenDoors:hiddenDoors[room.id] ?? [],in:ctx) }
+        }
+        if options.showDimensions {
+            drawWallThickness(house,graph:graph,mapper:mapper,occupancy:textOccupancy,in:ctx)
+        }
+        let overflow = drawRoomLabels(rooms,mapper:mapper,obstacles:textOccupancy?.boxes ?? [],in:ctx)
+        if textOccupancy == nil { drawArchitecturalDetails(mapper:mapper,in:ctx) }
         if options.showNorthCompass {
             drawNorthCompass(angleRadians:options.northAngleRadians,at:CGPoint(x:area.maxX-22,y:area.maxY-22),in:ctx)
         }
@@ -235,6 +269,7 @@ struct PlanRenderer {
             drawScaleBar(scaleDenominator:scaleDenominator,at:CGPoint(x:inset,y:baseTitleHeight+7),maximumPoints:min(160,area.width),in:ctx)
         }
         if titleHeight > 0 { drawTitleBlock(house, rooms: rooms, scaleDenominator: scaleDenominator, in: ctx, size: size, height: baseTitleHeight) }
+        return overflow
     }
 
     private func drawArchitecturalDetails(mapper:Mapper,in context:CGContext) {
@@ -250,7 +285,11 @@ struct PlanRenderer {
         for opening in options.roofWindows where opening.confirmed { outline(opening.corners.map { .init(x:$0.x,y:-$0.z) }) }
         context.setStrokeColor(CGColor(gray:0.35,alpha:1))
         for feature in options.architecturalFeatures {
-            if feature.kind == .overheadBeam { context.setLineDash(phase:0,lengths:[4,3]);outline(feature.footprint) }
+            if let column = ArchitecturalFeatureGeometry.column(feature) {
+                context.setFillColor(options.wallColor);path(column.footprint,mapper:mapper,in:context);context.fillPath();continue
+            }
+            if feature.kind == .column { context.setLineDash(phase:0,lengths:[3,3]);outline(feature.footprint) }
+            else if feature.kind == .overheadBeam { context.setLineDash(phase:0,lengths:[4,3]);outline(feature.footprint) }
             else if [.stairFlight,.landing,.stairOpening].contains(feature.kind) { context.setLineDash(phase:0,lengths:[]);outline(feature.footprint) }
         }
     }
@@ -392,33 +431,44 @@ struct PlanRenderer {
 
     private func drawFloor(_ room: FloorPlan, mapper base: Mapper, color: CGColor, in ctx: CGContext) {
         guard options.showFloor, room.floorPolygon.count >= 3 else { return }
+        if options.architecturalFeatures.contains(where:{$0.kind == .stairOpening && $0.source == .manuallyConfirmed}) {
+            // Same clipped world-space pieces as accepted model exports. Do not
+            // paint a confirmed stair void back in as ordinary walkable floor.
+            ctx.setFillColor(color)
+            for piece in ArchitecturalFloorPieces.pieces(house:House(room:room),features:options.architecturalFeatures) {
+                path(Polygon2D.simplified(piece.polygon,tolerance:1e-10),mapper:base,in:ctx);ctx.fillPath()
+            }
+            return
+        }
         var mapper = base
         mapper.transform = room.transform
         ctx.setFillColor(color)
         path(room.floorPolygon, mapper: mapper, in: ctx)
         ctx.fillPath()
     }
-    private func drawRoom(_ room: FloorPlan, mapper base: Mapper, graph:HouseWallGraph,hiddenDoors:Set<Int> = [],in ctx: CGContext) {
+    private enum RoomPass { case all,objects,openings,dimensions }
+    private func drawRoom(_ room: FloorPlan, mapper base: Mapper, graph:HouseWallGraph,hiddenDoors:Set<Int> = [],occupancy:TextOccupancy? = nil,pass:RoomPass = .all,in ctx: CGContext) {
         var mapper = base; mapper.transform = room.transform
         let side = InteriorSide(polygon: room.floorPolygon, fallback: room.bounds.center)
 
         // Objects
-        if options.showObjects {
-            for o in room.objects { drawObject(o, mapper: mapper, in: ctx) }
+        if options.showObjects && (pass == .all || pass == .objects) {
+            for o in room.objects { drawObject(o, mapper: mapper, occupancy:occupancy,in: ctx) }
         }
         // Doors / windows / openings
-        for (index,o) in room.openings.enumerated() where !hiddenDoors.contains(index) {
+        for (index,o) in room.openings.enumerated() where !hiddenDoors.contains(index) && (pass == .all || pass == .openings) {
             drawOpening(PlanOpeningPlacement.window(o,in:room,graph:graph),side:side,mapper:mapper,
-                        thickness:graph.hostThickness(roomID:room.id,openingID:o.id),in:ctx)
+                        thickness:graph.hostThickness(roomID:room.id,openingID:o.id),occupancy:occupancy,in:ctx)
         }
         // Dimensions
-        if options.showDimensions {
-            for wall in room.walls { drawDimension(wall, side: side, mapper: mapper, in: ctx) }
+        if options.showDimensions && (pass == .all || pass == .dimensions) {
+            for wall in room.walls { drawDimension(wall, side: side, mapper: mapper, occupancy:occupancy,in: ctx) }
         }
     }
 
-    private func drawRoomLabels(_ rooms:[FloorPlan],mapper base:Mapper,in ctx:CGContext) {
-        guard options.showRoomLabels else { return }
+    @discardableResult
+    private func drawRoomLabels(_ rooms:[FloorPlan],mapper base:Mapper,obstacles:[Rect2D] = [],in ctx:CGContext) -> [RoomLabelOverflow] {
+        guard options.showRoomLabels else { return [] }
         var centers:[UUID:Point2D] = [:]
         if options.avoidRoomLabelCollisions {
             let requests = rooms.map { room -> RoomLabelPlacement.Request in
@@ -427,12 +477,26 @@ struct PlanRenderer {
                 let size = measuredRoomLabelSize(room,mapper:mapper)
                 return .init(id:room.id,polygon:room.floorPolygon.map { p in let point = mapper.point(p);return .init(x:Double(point.x),y:Double(point.y)) },preferred:.init(x:Double(center.x),y:Double(center.y)),width:Double(size.width),height:Double(size.height))
             }
-            centers = RoomLabelPlacement.place(requests).centers
+            centers = RoomLabelPlacement.place(requests,obstacles:obstacles).centers
         }
-        for room in rooms {
+        var overflow:[RoomLabelOverflow] = []
+        let ordered = rooms.sorted { $0.id.uuidString < $1.id.uuidString }
+        for (index,room) in ordered.enumerated() {
             var mapper = base; mapper.transform = room.transform
-            drawRoomLabel(room,mapper:mapper,position:centers[room.id].map { CGPoint(x:$0.x,y:$0.y) },in:ctx)
+            if options.avoidRoomLabelCollisions && options.roomLabelOverflowSchedule && centers[room.id] == nil {
+                let tag = "R"+String(index+1)
+                let point = mapper.point(Polygon2D.interiorPoint(room.floorPolygon,fallback:room.bounds.center))
+                // A short identifier replaces only presentation text, never room geometry.
+                let rect = CGRect(x:point.x-13,y:point.y-7,width:26,height:14)
+                ctx.setFillColor(CGColor(gray:1,alpha:0.94));ctx.fill(rect)
+                drawText(tag,at:point,angle:0,fontSize:8,weight:.bold,color:options.textColor,align:.center,in:ctx)
+                let area = ArchitecturalFloorArea.net(room:room,features:options.architecturalFeatures)
+                overflow.append(.init(id:room.id,tag:tag,name:RoomNaming.displayName(room.name,label:room.label,locale:options.locale),area:area > 0 && area.isFinite ? MeasurementFormat.squareMeters(area,locale:options.locale) : AppLanguage.text("Area unavailable",locale:options.locale)))
+            } else {
+                drawRoomLabel(room,mapper:mapper,position:centers[room.id].map { CGPoint(x:$0.x,y:$0.y) },in:ctx)
+            }
         }
+        return overflow
     }
 
     /// A shared doorway may be captured from each adjoining room. Keep one swing
@@ -495,7 +559,7 @@ struct PlanRenderer {
         return pieces
     }
 
-    private func drawOpening(_ o: Opening, side: InteriorSide, mapper: Mapper, thickness: Double, in ctx: CGContext) {
+    private func drawOpening(_ o: Opening, side: InteriorSide, mapper: Mapper, thickness: Double, occupancy:TextOccupancy? = nil,in ctx: CGContext) {
         let seg = o.segment
         let a = mapper.point(seg.start), b = mapper.point(seg.end)
         let inward = side.inward(of: seg)
@@ -541,7 +605,7 @@ struct PlanRenderer {
         if options.showOpeningDimensions {
             let widthStr = MeasurementFormat.openingWidth(o.width, unit: options.unit, locale: options.locale)
             let heightStr = MeasurementFormat.openingHeight(o.height, unit: options.unit, locale: options.locale)
-            let fontSize = max(min(mapper.length(0.16), 8.5), 3.2) * options.textScale
+            let fontSize = max(min(mapper.length(0.16), 8.5), options.avoidRoomLabelCollisions ? 6.5 : 3.2) * options.textScale
             let textSpacing = Double(fontSize) / mapper.ppm * 0.70 + 0.04
 
             // Opening dimension line (Image 1 reference):
@@ -566,14 +630,16 @@ struct PlanRenderer {
             // A single opening-size label stays clear of both glazing and the
             // separate overall-wall dimension line.
             let posSize = seg.midpoint + outward * (0.18 + textSpacing)
-            drawText(widthStr+" × "+heightStr, at: mapper.point(posSize), angle: angle, fontSize: fontSize, color: options.dimensionColor, in: ctx)
+            let textBox = drawAnnotation(widthStr+" × "+heightStr, at: mapper.point(posSize), angle: angle, fontSize: fontSize, color: options.dimensionColor, occupancy:occupancy,in: ctx)
+            occupancy?.record(textBox)
 
             // Window parapet height (Image 2 reference):
             // Centered on inward side (inside the room along the sill) with NO overlap
             if o.kind == .window {
                 let parapetStr = MeasurementFormat.parapetHeight(o.sillHeight, unit: options.unit, locale: options.locale)
                 let posBRH = seg.midpoint + inward * 0.23
-                drawText(parapetStr, at: mapper.point(posBRH), angle: angle, fontSize: fontSize * 0.95, weight: .regular, color: options.dimensionColor, in: ctx)
+                let textBox = drawAnnotation(parapetStr, at: mapper.point(posBRH), angle: angle, fontSize: fontSize * 0.95, weight: .regular, color: options.dimensionColor, occupancy:occupancy,in: ctx)
+                occupancy?.record(textBox)
             }
         }
     }
@@ -620,7 +686,7 @@ struct PlanRenderer {
         drawText(areaStr, at: CGPoint(x: pt.x, y: pt.y - fontSize * 0.55), angle: 0, fontSize: subFontSize, weight: .regular, color: options.dimensionColor, align: .center, in: ctx)
     }
 
-    private func drawObject(_ o: PlacedObject, mapper: Mapper, in ctx: CGContext) {
+    private func drawObject(_ o: PlacedObject, mapper: Mapper, occupancy:TextOccupancy? = nil,in ctx: CGContext) {
         let symbol = PlanFurnitureSymbol(o)
         ctx.setFillColor(options.objectFill); ctx.setStrokeColor(options.objectStroke)
         ctx.setLineWidth(max(mapper.length(0.015), 0.6)); ctx.setLineDash(phase: 0, lengths: [])
@@ -635,12 +701,13 @@ struct PlanRenderer {
         }
         let fontSize = max(min(mapper.length(0.22), 11), 4) * options.textScale
         if options.showObjectLabels && mapper.length(o.size.width) > fontSize * 2 {
-            drawText(ObjectNaming.localizedName(o.category), at: mapper.point(o.center), angle: readable(o.angle + mapper.transform.rotation),
-                     fontSize: fontSize, color: options.objectStroke, in: ctx)
+            let textBox = drawText(ObjectNaming.localizedName(o.category), at: mapper.point(o.center), angle: readable(o.angle + mapper.transform.rotation),
+                     fontSize: fontSize, color: options.objectStroke, measureBounds:occupancy != nil,in: ctx)
+            occupancy?.record(textBox)
         }
     }
 
-    private func drawDimension(_ wall: Wall, side: InteriorSide, mapper: Mapper, in ctx: CGContext) {
+    private func drawDimension(_ wall: Wall, side: InteriorSide, mapper: Mapper, occupancy:TextOccupancy? = nil,in ctx: CGContext) {
         let seg = wall.segment
         guard seg.length >= PlanRenderer.minimumDimensionedLength else { return }
         // Dimension line on exterior of wall.
@@ -664,10 +731,27 @@ struct PlanRenderer {
             ctx.setFillColor(options.dimensionColor)
             path([tip, left, right], mapper: mapper, in: ctx); ctx.fillPath()
         }
-        let label = MeasurementFormat.length(wall.length, unit: options.unit, locale: options.locale)
-        let fontSize = max(min(mapper.length(0.24), 12), 4) * options.textScale
+        let label = MeasurementFormat.length(wall.length,unit:options.unit,locale:options.locale)
+        let fontSize = max(min(mapper.length(0.24), 12), options.avoidRoomLabelCollisions ? 7.5 : 4) * options.textScale
         let textPos = seg.midpoint + off + outward * (0.12 + Double(fontSize) / mapper.ppm * 0.4)
-        drawText(label, at: mapper.point(textPos), angle: readable(seg.angle + mapper.transform.rotation), fontSize: fontSize, color: options.dimensionColor, in: ctx)
+        let textBox = drawAnnotation(label, at: mapper.point(textPos), angle: readable(seg.angle + mapper.transform.rotation), fontSize: fontSize, color: options.dimensionColor, occupancy:occupancy,in: ctx)
+        occupancy?.record(textBox)
+    }
+
+    private func drawWallThickness(_ house:House,graph:HouseWallGraph,mapper:Mapper,occupancy:TextOccupancy?,in ctx:CGContext) {
+        ctx.saveGState();defer { ctx.restoreGState() }
+        ctx.setStrokeColor(options.dimensionColor);ctx.setLineWidth(0.6);ctx.setLineDash(phase:0,lengths:[])
+        let fontSize = max(min(mapper.length(0.20),10),7.5)*options.textScale
+        for item in WallThicknessDimension.items(house:house,graph:graph) {
+            for line in item.witnesses+[item.span]+item.ticks {
+                ctx.move(to:mapper.point(line.start));ctx.addLine(to:mapper.point(line.end))
+            }
+            ctx.strokePath()
+            let box = drawAnnotation(WallThicknessDimension.label(item,unit:options.unit,locale:options.locale),
+                at:mapper.point(item.textPosition),angle:readable(item.span.angle),fontSize:fontSize,
+                color:options.dimensionColor,occupancy:occupancy,in:ctx)
+            occupancy?.record(box)
+        }
     }
 
     /// Clean architectural North Compass rose oriented at `angleRadians` clockwise from up.
@@ -756,8 +840,9 @@ struct PlanRenderer {
     enum Align { case left, center }
     enum Weight { case regular, bold }
 
+    @discardableResult
     func drawText(_ text: String, at p: CGPoint, angle: CGFloat, fontSize: CGFloat, weight: Weight = .regular,
-                  color: CGColor, align: Align = .center, maximumWidth:CGFloat? = nil, in ctx: CGContext) {
+                  color: CGColor, align: Align = .center, maximumWidth:CGFloat? = nil, measureBounds:Bool = false,render:Bool = true,in ctx: CGContext) -> CGRect {
         let font = CTFontCreateUIFontForLanguage(weight == .bold ? .emphasizedSystem : .system, fontSize, nil)
             ?? CTFontCreateWithName("Helvetica" as CFString, fontSize, nil)
         let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
@@ -767,6 +852,7 @@ struct PlanRenderer {
             line = CTLineCreateTruncatedLine(line,Double(maximumWidth),.end,token) ?? token
         }
         let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+        if render {
         ctx.saveGState()
         ctx.translateBy(x: p.x, y: p.y)
         ctx.rotate(by: angle)
@@ -774,6 +860,32 @@ struct PlanRenderer {
         ctx.textPosition = CGPoint(x: align == .center ? -width / 2 : 0, y: -fontSize * 0.35)
         CTLineDraw(line, ctx)
         ctx.restoreGState()
+        }
+        guard measureBounds else { return .null }
+        // Match the exact glyph font, baseline and rotation used above. Room
+        // labels reserve these sheet-space boxes without changing measurements.
+        let local = CTLineGetBoundsWithOptions(line,[.useGlyphPathBounds]).offsetBy(dx:align == .center ? -width/2 : 0,dy:-fontSize*0.35)
+        let transform = CGAffineTransform(translationX:p.x,y:p.y).rotated(by:angle)
+        return local.applying(transform)
+    }
+
+    private func drawAnnotation(_ text:String,at point:CGPoint,angle:CGFloat,fontSize:CGFloat,weight:Weight = .regular,color:CGColor,occupancy:TextOccupancy?,in context:CGContext) -> CGRect {
+        guard let occupancy else { return drawText(text,at:point,angle:angle,fontSize:fontSize,weight:weight,color:color,in:context) }
+        let original = drawText(text,at:point,angle:angle,fontSize:fontSize,weight:weight,color:color,measureBounds:true,render:false,in:context)
+        let bounds = Rect2D(minX:Double(original.minX),minY:Double(original.minY),maxX:Double(original.maxX),maxY:Double(original.maxY))
+        let chosen = DrawingTextPlacement.position(origin:.init(x:Double(point.x),y:Double(point.y)),bounds:bounds,normal:.init(x:-sin(Double(angle)),y:cos(Double(angle))),region:occupancy.region,obstacles:occupancy.boxes,step:Double(fontSize)+4)
+        let position = chosen.map { CGPoint(x:$0.x,y:$0.y) } ?? point
+        let box = drawText(text,at:position,angle:angle,fontSize:fontSize,weight:weight,color:color,measureBounds:true,render:false,in:context)
+        if position != point {
+            context.saveGState()
+            // A leader never draws through a previously placed text glyph box.
+            context.beginPath();context.addRect(context.boundingBoxOfClipPath)
+            for obstacle in occupancy.boxes { context.addRect(CGRect(x:obstacle.minX-2,y:obstacle.minY-2,width:obstacle.width+4,height:obstacle.height+4)) }
+            context.addRect(box.insetBy(dx:-2,dy:-2));context.clip(using:.evenOdd)
+            context.setStrokeColor(options.dimensionLineColor);context.setLineWidth(0.35);context.setLineDash(phase:0,lengths:[])
+            context.move(to:point);context.addLine(to:position);context.strokePath();context.restoreGState()
+        }
+        return drawText(text,at:position,angle:angle,fontSize:fontSize,weight:weight,color:color,measureBounds:true,in:context)
     }
 
     /// Determines which side of a segment faces the room interior:

@@ -2,6 +2,14 @@ import XCTest
 @testable import RoomScanner
 
 final class RevitIFCExportTests: XCTestCase {
+    func testSTEPRealTokensRetainZeroSignNormalizationAndFractionalCoordinates() {
+        XCTAssertEqual(IFCWriter.number(0),"0.")
+        XCTAssertEqual(IFCWriter.number(-Double.zero),"0.")
+        XCTAssertEqual(IFCWriter.number(12.375),"12.375")
+        XCTAssertEqual(IFCWriter.number(-0.125),"-0.125")
+        XCTAssertEqual(IFCWriter.number(0.000000001),"0.000000001")
+        XCTAssertEqual(IFCWriter.number(1000),"1000.")
+    }
     private func resource(_ name: String) throws -> Data {
         let url = try XCTUnwrap(Bundle(for:Self.self).url(forResource:name,withExtension:"json"))
         return try Data(contentsOf:url)

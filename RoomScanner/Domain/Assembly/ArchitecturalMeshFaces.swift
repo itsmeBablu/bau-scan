@@ -6,43 +6,87 @@ import simd
 enum ArchitecturalMeshFaces {
     struct Proposal { var faces:[ArchitecturalEnvelope.Face];var rejectedComponents:Int }
     static func extract(_ snapshot:TechnicalMeshSnapshot,minimumArea:Double = 0.1,includeOpenings:Bool = false) -> Proposal {
-        var faces:[ArchitecturalEnvelope.Face] = [],rejected = 0
+        guard minimumArea.isFinite,minimumArea > 0 else { return .init(faces:[],rejectedComponents:snapshot.patches.count) }
+        var faces:[ArchitecturalEnvelope.Face] = [],rejected = 0,smallCandidates = 0
+        func threshold(_ kind:ArchitecturalEnvelope.Face.Kind) -> Double {
+            [.window,.door].contains(kind) ? min(minimumArea,0.01) : minimumArea
+        }
         for patch in snapshot.patches {
             guard let classes = patch.faceClasses,patch.triangleIndices.count%3 == 0,classes.count == patch.triangleIndices.count/3,
-                  patch.triangleIndices.count <= 600_000,patch.triangleIndices.allSatisfy({ Int($0) < patch.vertices.count }) else { rejected += 1;continue }
+                  patch.vertices.count <= 250_000,patch.triangleIndices.count <= 600_000,
+                  patch.triangleIndices.allSatisfy({ Int($0) < patch.vertices.count }),
+                  patch.vertices.allSatisfy({ [$0.x,$0.y,$0.z].allSatisfy({$0.isFinite && abs($0) < 100_000}) }) else { rejected += 1;continue }
             let vertices = patch.vertices.map { SIMD3($0.x,$0.y,$0.z) }
+            // Some saved meshes repeat a vertex per triangle. Exact-coordinate
+            // welding restores adjacency without snapping or moving evidence.
+            var canonical:[SIMD3<Double>:Int] = [:]
+            func vertexIndex(_ index:Int) -> Int {
+                if let existing = canonical[vertices[index]] { return existing }
+                canonical[vertices[index]] = index;return index
+            }
             var triangles:[Int:[Int]] = [:],normals:[Int:SIMD3<Double>] = [:],edges:[String:[Int]] = [:]
             func edge(_ a:Int,_ b:Int) -> String { "\(min(a,b)):\(max(a,b))" }
             for i in classes.indices where ([UInt8(1),2,3]+(includeOpenings ? [6,7] : [])).contains(classes[i]) {
-                let ids = (0..<3).map { Int(patch.triangleIndices[i*3+$0]) }
+                let ids = (0..<3).map { vertexIndex(Int(patch.triangleIndices[i*3+$0])) }
                 let n = simd_cross(vertices[ids[1]]-vertices[ids[0]],vertices[ids[2]]-vertices[ids[0]])
                 guard simd_length(n) > 1e-8 else { continue }
                 triangles[i] = ids;normals[i] = simd_normalize(n)
                 for j in 0..<3 { edges[edge(ids[j],ids[(j+1)%3]),default:[]].append(i) }
             }
             var visited = Set<Int>()
-            for seed in triangles.keys.sorted() where !visited.contains(seed) {
+            // Validate classified panes before using them to bridge a host. A
+            // closed coplanar observed pane can complete a roof's window hole or
+            // a wall's door notch; unknown/furniture gaps never do so.
+            var openingOwner:[Int:Int] = [:],openingComponents:[Int:[Int]] = [:],openingIDs:[Int:UUID] = [:]
+            let seeds = triangles.keys.sorted {
+                let a = [UInt8(6),7].contains(classes[$0]) ? 0 : 1,b = [UInt8(6),7].contains(classes[$1]) ? 0 : 1
+                return a == b ? $0 < $1 : a < b
+            }
+            for seed in seeds where !visited.contains(seed) {
                 guard let normal = normals[seed],let first = triangles[seed]?.first else { continue }
-                var queue = [seed],component:[Int] = [];visited.insert(seed)
+                var queue = [seed],component:[Int] = [],local = Set([seed]),backing = Set<Int>();visited.insert(seed)
                 while let current = queue.popLast() {
                     component.append(current)
                     guard let ids = triangles[current] else { continue }
-                    for j in 0..<3 { for neighbor in edges[edge(ids[j],ids[(j+1)%3])] ?? [] where !visited.contains(neighbor) {
-                        guard classes[neighbor] == classes[seed],let other = normals[neighbor],abs(simd_dot(normal,other)) > cos(3 * .pi/180),let points = triangles[neighbor],points.allSatisfy({ abs(simd_dot(vertices[$0]-vertices[first],normal)) <= 0.02 }) else { continue }
-                        visited.insert(neighbor);queue.append(neighbor)
+                    for j in 0..<3 { for neighbor in edges[edge(ids[j],ids[(j+1)%3])] ?? [] {
+                        if classes[neighbor] == classes[seed] {
+                            guard !visited.contains(neighbor),let other = normals[neighbor],abs(simd_dot(normal,other)) > cos(3 * .pi/180),let points = triangles[neighbor],points.allSatisfy({ abs(simd_dot(vertices[$0]-vertices[first],normal)) <= 0.02 }) else { continue }
+                            visited.insert(neighbor);if local.insert(neighbor).inserted { queue.append(neighbor) }
+                        } else if includeOpenings,[UInt8(1),3].contains(classes[seed]),let owner = openingOwner[neighbor],!backing.contains(owner),let members = openingComponents[owner],members.count <= 20000 {
+                            guard members.allSatisfy({ t in
+                                guard let n = normals[t],let points = triangles[t] else { return false }
+                                return abs(simd_dot(normal,n)) > cos(3 * .pi/180) && points.allSatisfy { abs(simd_dot(vertices[$0]-vertices[first],normal)) <= 0.02 }
+                            }) else { continue }
+                            // Conflicting wall/ceiling classifications around a
+                            // pane need review rather than duplicate host faces.
+                            let neighboringClasses = Set(members.flatMap { t -> [UInt8] in
+                                guard let indices = triangles[t] else { return [] }
+                                return (0..<3).flatMap { edges[edge(indices[$0],indices[($0+1)%3])] ?? [] }.compactMap { other in
+                                    guard [UInt8(1),3].contains(classes[other]),let n = normals[other],abs(simd_dot(normal,n)) > cos(3 * .pi/180) else { return nil }
+                                    return classes[other]
+                                }
+                            })
+                            guard neighboringClasses == Set([classes[seed]]) else { continue }
+                            backing.insert(owner)
+                            for t in members where local.insert(t).inserted { queue.append(t) }
+                        }
                     } }
                 }
                 var counts:[String:Int] = [:],directed:[(Int,Int)] = []
                 for t in component { guard let ids = triangles[t] else { continue };for j in 0..<3 { let a=ids[j],b=ids[(j+1)%3];counts[edge(a,b),default:0] += 1;directed.append((a,b)) } }
-                var boundary = directed.filter { counts[edge($0.0,$0.1)] == 1 }
-                guard let initial = boundary.first else { rejected += 1;continue }
-                var loop = [initial.0],next = initial.1;boundary.removeFirst()
-                while next != loop[0],loop.count <= directed.count {
-                    loop.append(next)
-                    guard let index = boundary.firstIndex(where:{ $0.0 == next }) else { break }
-                    next = boundary.remove(at:index).1
+                let boundary = directed.filter { counts[edge($0.0,$0.1)] == 1 }
+                guard counts.values.allSatisfy({$0 == 1 || $0 == 2}),(3...1000).contains(boundary.count),let initial = boundary.first else { rejected += 1;continue }
+                var outgoing:[Int:Int] = [:],incoming = Set<Int>(),branched = false
+                for (a,b) in boundary {
+                    if outgoing.updateValue(b,forKey:a) != nil || !incoming.insert(b).inserted { branched = true;break }
                 }
-                guard next == loop[0],boundary.isEmpty,loop.count >= 3 else { rejected += 1;continue }
+                guard !branched else { rejected += 1;continue }
+                var loop = [initial.0],next = initial.1,walked = Set([initial.0])
+                while next != loop[0],loop.count <= boundary.count {
+                    guard walked.insert(next).inserted,let following = outgoing[next] else { break }
+                    loop.append(next);next = following
+                }
+                guard next == loop[0],loop.count == boundary.count else { rejected += 1;continue }
                 let kind:ArchitecturalEnvelope.Face.Kind = classes[seed] == 6 ? .window : classes[seed] == 7 ? .door : classes[seed] == 2 ? .floor : abs(normal.y) < 0.15 ? .wall : abs(normal.y) > 0.98 ? .ceiling : .slope
                 var bytes = withUnsafeBytes(of:patch.anchorID.uuid) { Array($0) }
                 for i in 0..<4 { bytes[12+i] ^= UInt8(truncatingIfNeeded:seed >> (i*8)) }
@@ -58,10 +102,25 @@ enum ArchitecturalMeshFaces {
                     face.vertices = observed.map(fit.project);face.originalVertices = observed
                     guard ArchitecturalEnvelope.validPolygon(face) else { rejected += 1;continue }
                 }
-                if face.area >= minimumArea { faces.append(face) } else { rejected += 1 }
+                // Keep bounded small observed pieces until stitching: each
+                // can be below the area cutoff while their true union is not.
+                if face.area < threshold(face.kind) {
+                    guard smallCandidates < 512 else { rejected += 1;continue }
+                    smallCandidates += 1
+                }
+                if [UInt8(6),7].contains(classes[seed]),face.area >= threshold(face.kind) {
+                    openingComponents[seed] = component;openingIDs[seed] = identity
+                    for t in component { openingOwner[t] = seed }
+                } else if !backing.isEmpty {
+                    face.sourceFaceIDs = ([identity]+backing.compactMap { openingIDs[$0] }).sorted {$0.uuidString < $1.uuidString}
+                }
+                faces.append(face)
             }
         }
-        return Proposal(faces:ObservedEnvelopeSeams.reconcile(stitch(faces)),rejectedComponents:rejected)
+        let reconstructed = ObservedEnvelopeSeams.reconcile(stitch(faces))
+        let retained = reconstructed.filter { $0.area >= threshold($0.kind) }
+        rejected += reconstructed.count-retained.count
+        return Proposal(faces:retained,rejectedComponents:rejected)
     }
 }
 

@@ -2,6 +2,15 @@ import XCTest
 @testable import RoomScanner
 
 final class ThicknessEvidenceDiagnosticsTests:XCTestCase {
+    func testCrossingFacesCannotKeepOnlyTheConvenientSideAsThicknessEvidence() {
+        let (a,original) = faces()
+        var b = original
+        b.segment = .init(start:.init(x:0,y:-0.02),end:.init(x:4,y:0.02))
+        b.inward = b.segment.leftNormal
+        let result = SharedWallEstimator.evaluate(a,b)
+        XCTAssertEqual(result.reason,.wrongSide)
+        XCTAssertNil(result.measurement.thickness)
+    }
     private func faces() -> (SharedWallEstimator.Face,SharedWallEstimator.Face) {
         let a = SharedWallEstimator.Face(roomID:UUID(),wallID:UUID(),segment:.init(start:.zero,end:.init(x:4,y:0)),inward:.init(x:0,y:-1),bottom:0,top:2.5,openings:[],independentlyRegistered:true,registrationResidual:0.01)
         let b = SharedWallEstimator.Face(roomID:UUID(),wallID:UUID(),segment:.init(start:.init(x:0,y:0.24),end:.init(x:4,y:0.24)),inward:.init(x:0,y:1),bottom:0,top:2.5,openings:[],independentlyRegistered:true,registrationResidual:0.01)

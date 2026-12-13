@@ -5,6 +5,27 @@ import simd
 final class FloorPlanBuilderTests: XCTestCase {
     let builder = FloorPlanBuilder()
 
+    func testMissingNativeOpeningHostRequiresUniqueGeometricSupport() throws {
+        var scan = SyntheticRooms.rectangularRoom().scan
+        let index = try XCTUnwrap(scan.surfaces.firstIndex(where:{$0.category == .door}))
+        let nativeID = try XCTUnwrap(scan.surfaces[index].parentID)
+        scan.surfaces[index].parentID = nil
+        XCTAssertEqual(builder.build(from:scan,name:"").openings.first(where:{$0.kind == .door})?.wallID,nativeID)
+        let hostIndex = try XCTUnwrap(scan.surfaces.firstIndex(where:{$0.id == nativeID}))
+        var duplicate = scan.surfaces[hostIndex];duplicate.id = UUID()
+        scan.surfaces.append(duplicate)
+        XCTAssertNil(builder.build(from:scan,name:"").openings.first(where:{$0.kind == .door})?.wallID)
+        scan.surfaces.removeLast()
+        scan.surfaces.remove(at:hostIndex)
+        XCTAssertNil(builder.build(from:scan,name:"").openings.first(where:{$0.kind == .door})?.wallID)
+        // An unavailable explicit native parent stays unresolved; a plausible
+        // different wall cannot silently replace the observed association.
+        scan = SyntheticRooms.rectangularRoom().scan
+        let door = try XCTUnwrap(scan.surfaces.firstIndex(where:{$0.category == .door}))
+        scan.surfaces[door].parentID = UUID()
+        XCTAssertNil(builder.build(from:scan,name:"").openings.first(where:{$0.kind == .door})?.wallID)
+    }
+
     func testCapturedSmallFloorIsNotReplacedByWallBoundingRectangle() {
         var scan = SyntheticRooms.rectangularRoom().scan
         scan.surfaces.append(.init(category: .floor,dimensions: .init(0.4,0,0.4),transform: matrix_identity_float4x4,

@@ -5,10 +5,10 @@ import Foundation
 /// Figma, Inkscape, and web browsers.
 struct SVGExporter {
     var locale: Locale = AppLanguage.locale
-    var margin = 0.6  // margin around plan in meters (for dimension lines)
+    var margin = PlanRenderer.dimensionMargin
     var unit: MeasurementUnit = .both
 
-    func svg(for house: House) -> String {
+    func svg(for house: House,architecturalFeatures:[ArchitecturalFeature] = [],roofWindows:[InclinedOpening] = []) -> String {
         let rooms = house.allRooms
         let b = house.bounds.insetBy(margin)
         guard !b.isEmpty else { return emptyDocument() }
@@ -31,6 +31,16 @@ struct SVGExporter {
         }
 
         var floors = "", walls = "", doors = "", windows = "", openings = "", objects = "", dims = "", texts = ""
+        var roofDetails = "",overheadDetails = "",stairDetails = "",columnDetails = ""
+        for opening in roofWindows where opening.confirmed && opening.corners.count >= 3 {
+            roofDetails += poly(opening.corners.map { .init(x:$0.x,y:-$0.z) },.identity,"data-element-id=\"\(opening.id.uuidString)\" fill=\"none\" stroke=\"#006ec7\" stroke-width=\"12\"")
+        }
+        for feature in architecturalFeatures {
+            let attrs = "data-element-id=\"\(feature.id.uuidString)\" data-source=\"\(feature.source.rawValue)\" fill=\"none\" stroke=\"#595959\" stroke-width=\"12\""
+            if let column = ArchitecturalFeatureGeometry.column(feature) { columnDetails += poly(column.footprint,.identity,attrs) }
+            else if feature.kind == .overheadBeam { overheadDetails += poly(feature.footprint,.identity,attrs+" stroke-dasharray=\"80 60\"") }
+            else if [.stairFlight,.landing,.stairOpening].contains(feature.kind) { stairDetails += poly(feature.footprint,.identity,attrs) }
+        }
         let hiddenDoors = PlanRenderer.duplicateDoorIndices(in: rooms)
         for solid in ResolvedWallGeometry.solids(house: house, graph: graph,planCut:true) where solid.bottom == 0 {
             walls += poly(solid.footprint, .identity, "fill=\"#111110\" stroke=\"none\"")
@@ -38,7 +48,13 @@ struct SVGExporter {
         for room in rooms {
             let t = room.transform
             let side = PlanRenderer.InteriorSide(polygon: room.floorPolygon, fallback: room.bounds.center)
-            if room.floorPolygon.count >= 3 { floors += poly(room.floorPolygon, t, "data-role=\"room-floor\" fill=\"#fef3c7\" stroke=\"none\"") }
+            if room.floorPolygon.count >= 3 {
+                if architecturalFeatures.contains(where:{$0.kind == .stairOpening && $0.source == .manuallyConfirmed}) {
+                    for piece in ArchitecturalFloorPieces.pieces(house:House(room:room),features:architecturalFeatures) {
+                        floors += poly(Polygon2D.simplified(piece.polygon,tolerance:1e-10),.identity,"data-role=\"room-floor\" fill=\"#fef3c7\" stroke=\"none\"")
+                    }
+                } else { floors += poly(room.floorPolygon,t,"data-role=\"room-floor\" fill=\"#fef3c7\" stroke=\"none\"") }
+            }
             for wall in room.walls {
                 // Cote
                 let seg = wall.segment
@@ -48,7 +64,7 @@ struct SVGExporter {
                 dims += line(Segment2D(start: a, end: c), t, "stroke=\"#facc15\" stroke-width=\"12\" marker-start=\"url(#arrow)\" marker-end=\"url(#arrow)\"")
                 dims += line(Segment2D(start: seg.start + outward * 0.05, end: a + outward * 0.06), t, "stroke=\"#facc15\" stroke-width=\"8\"")
                 dims += line(Segment2D(start: seg.end + outward * 0.05, end: c + outward * 0.06), t, "stroke=\"#facc15\" stroke-width=\"8\"")
-                let label = MeasurementFormat.length(wall.length, unit: unit, locale: locale)
+                let label = MeasurementFormat.length(wall.length,unit:unit,locale:locale)
                 let pos = seg.midpoint + outward * (PlanRenderer.dimensionOffset + 0.16)
                 let q = t.apply(pos)
                 var angle = -(seg.angle + t.rotation) * 180 / .pi
@@ -103,7 +119,7 @@ struct SVGExporter {
             let center = Polygon2D.interiorPoint(room.floorPolygon, fallback: room.bounds.center)
             let q = t.apply(center)
             let name = RoomNaming.displayName(room.name,label:room.label,locale:locale)
-            let area = Polygon2D.area(room.floorPolygon)
+            let area = ArchitecturalFloorArea.net(room:room,features:architecturalFeatures)
             let areaStr = area > 0 && area.isFinite ? MeasurementFormat.squareMeters(area, locale: locale) : AppLanguage.text("Area unavailable",locale:locale)
             texts += "  <text x=\"\(mm(q.x - b.minX))\" y=\"\(mm(b.maxY - q.y - 0.10))\" font-size=\"140\" font-weight=\"bold\" fill=\"#111110\" text-anchor=\"middle\" dominant-baseline=\"middle\">\(esc(name))</text>\n"
             texts += "  <text x=\"\(mm(q.x - b.minX))\" y=\"\(mm(b.maxY - q.y + 0.12))\" font-size=\"110\" fill=\"#272000\" text-anchor=\"middle\" dominant-baseline=\"middle\">\(esc(areaStr))</text>\n"
@@ -120,6 +136,19 @@ struct SVGExporter {
                 objects += "  <text x=\"\(mm(q.x - b.minX))\" y=\"\(mm(b.maxY - q.y))\" font-size=\"110\" fill=\"#737373\" text-anchor=\"middle\" dominant-baseline=\"middle\">\(esc(ObjectNaming.localizedName(o.category)))</text>\n"
             }
         }
+        for item in WallThicknessDimension.items(house:house,graph:graph) {
+            for segment in item.witnesses+[item.span]+item.ticks {
+                dims += line(segment,.identity,"data-role=\"wall-thickness\" stroke=\"#272000\" stroke-width=\"8\"")
+            }
+            let q = item.textPosition
+            var angle = -item.span.angle*180 / .pi
+            while angle > 90 { angle -= 180 };while angle <= -90 { angle += 180 }
+            texts += "  <text data-role=\"wall-thickness-value\" x=\"\(mm(q.x-b.minX))\" y=\"\(mm(b.maxY-q.y))\" font-size=\"100\" fill=\"#272000\" text-anchor=\"middle\" dominant-baseline=\"middle\" transform=\"rotate(\(fmt(angle)) \(mm(q.x-b.minX)) \(mm(b.maxY-q.y)))\">\(esc(WallThicknessDimension.label(item,unit:unit,locale:locale)))</text>\n"
+        }
+        var details = ""
+        for (id,content) in [("roof-windows",roofDetails),("overhead",overheadDetails),("stairs",stairDetails),("columns",columnDetails)] where !content.isEmpty {
+            details += "<g id=\"\(id)\">\n\(content)</g>\n"
+        }
         out += """
         <defs>
           <marker id="arrow" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
@@ -132,6 +161,7 @@ struct SVGExporter {
         <g id="doors">\n\(doors)</g>
         <g id="windows">\n\(windows)</g>
         <g id="openings">\n\(openings)</g>
+        \(details)\
         <g id="dimensions">\n\(dims)</g>
         <g id="text">\n\(texts)</g>
         </svg>
@@ -140,7 +170,9 @@ struct SVGExporter {
         return out
     }
 
-    func data(for house: House) -> Data { Data(svg(for: house).utf8) }
+    func data(for house: House,architecturalFeatures:[ArchitecturalFeature] = [],roofWindows:[InclinedOpening] = []) -> Data {
+        Data(svg(for:house,architecturalFeatures:architecturalFeatures,roofWindows:roofWindows).utf8)
+    }
 
     // MARK: helpers
 

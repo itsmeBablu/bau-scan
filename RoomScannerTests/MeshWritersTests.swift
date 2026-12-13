@@ -20,6 +20,15 @@ final class MeshWritersTests: XCTestCase {
             XCTAssertEqual(String(rows[i]),expected)
         }
         XCTAssertEqual(output,String(decoding:MeshWriters.ply(m,name:"Distinct values"),as:UTF8.self))
+        let obj = String(decoding:MeshWriters.obj(m,name:"Distinct values"),as:UTF8.self)
+        let vertexRows = obj.split(separator:"\n").filter {$0.hasPrefix("v ")}
+        let normalRows = obj.split(separator:"\n").filter {$0.hasPrefix("vn ")}
+        XCTAssertEqual(vertexRows.count,5000);XCTAssertEqual(normalRows.count,5000)
+        for i in [0,1,2048,4095,4096,4999] {
+            let values = rows[i].split(separator:" ").prefix(3).joined(separator:" ")
+            XCTAssertEqual(String(vertexRows[i]),"v "+values)
+            XCTAssertEqual(String(normalRows[i]),"vn 0.0000 0.0000 1.0000")
+        }
     }
     func testPLYVertexBytesMatchUncachedFormatting() {
         let m = SyntheticWorkload.largeMesh(triangles:2000)
@@ -45,6 +54,16 @@ final class MeshWritersTests: XCTestCase {
         XCTAssertEqual(lines.filter { $0.hasPrefix("f ") }.count, m.triangles.count)
         XCTAssertEqual(lines.filter { $0.hasPrefix("g ") }.map { String($0.dropFirst(2)) }, ["walls", "doors", "windows", "floor", "objects"])
         XCTAssertTrue(s.contains("o Salon_test"))
+        let vertices = lines.filter {$0.hasPrefix("v ")}
+        let normals = lines.filter {$0.hasPrefix("vn ")}
+        for (index,p) in m.positions.enumerated() {
+            let expected = [p.x,p.y,p.z].map {String(format:"%.4f",locale:Locale(identifier:"en_US_POSIX"),$0 == 0 ? Double.zero : Double($0))}.joined(separator:" ")
+            XCTAssertEqual(String(vertices[index]),"v "+expected)
+        }
+        for (index,n) in m.normals.enumerated() {
+            let expected = [n.x,n.y,n.z].map {String(format:"%.4f",locale:Locale(identifier:"en_US_POSIX"),$0 == 0 ? Double.zero : Double($0))}.joined(separator:" ")
+            XCTAssertEqual(String(normals[index]),"vn "+expected)
+        }
         // 1-based indices within bounds.
         let maxIndex = lines.filter { $0.hasPrefix("f ") }.flatMap { $0.split(separator: " ").dropFirst().compactMap { Int($0.split(separator: "/")[0]) } }.max()
         XCTAssertEqual(maxIndex, m.positions.count)
