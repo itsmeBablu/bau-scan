@@ -62,7 +62,7 @@ final class ScanCoordinator {
     private(set) var loopCompleted = false
     private(set) var inspectedElement:LiveElementInspection?
     private(set) var inspectionHint:String?
-    func clearInspection() { inspectedElement = nil;inspectionHint = nil }
+    func clearInspection() { inspectedElement = nil;inspectedReveal = nil;inspectedPatch = nil;inspectionHint = nil }
     func inspect(at point:CGPoint,size:CGSize,orientation:UIInterfaceOrientation) {
         guard state == .scanning,let room = latestRoom,let frame = arSession.currentFrame,
               frame.camera.trackingState == .normal,(-0.1...0.5).contains(ProcessInfo.processInfo.systemUptime-frame.timestamp),
@@ -70,10 +70,20 @@ final class ScanCoordinator {
         let observed = CaptureSurfacePoint.tapped(point,size:size,orientation:orientation,session:arSession,scan:nil)?.point
         let scan = CapturedRoomAdapter.scanInput(from:room)
         if let element = LiveElementInspection.select(origin:ray.origin,direction:ray.direction,scan:scan,observed:observed) {
-            inspectedElement = element;inspectionHint = nil
+            inspectedElement = element;inspectionHint = nil;refreshInspectedReveal()
         } else { inspectionHint = "No detected element at this point" }
     }
     private let liveCoverage = LiveArchitecturalCoverage()
+    private(set) var inspectedReveal: OpeningRevealReview?
+    private(set) var inspectedPatch: WallPatchReview?
+    private func refreshInspectedReveal() {
+        inspectedPatch = inspectedElement.flatMap { liveCoverage.wallReviews[$0.id] }
+        inspectedReveal = inspectedElement.flatMap { liveCoverage.reveals[$0.id] }
+    }
+    func revealSummary(captureID: UUID, scans: [ScanInput], house: House) -> OpeningRevealReview.Summary {
+        StudioRecentColors.latest = (captureID, liveCoverage.palette)
+        return .init(captureID: captureID, reviews: liveCoverage.reveals, scans: scans, house: house, wallReviews: liveCoverage.wallReviews)
+    }
     private(set) var reviewEvidence:RoomReviewReadiness.Evidence?
     private(set) var coachingKey:String?
     var reviewStatus:RoomReviewReadiness.Status {
@@ -98,6 +108,10 @@ final class ScanCoordinator {
     func updateCapturePresentation() {
         guard state == .scanning,let frame = arSession.currentFrame else { return }
         let stable = frame.camera.trackingState == .normal
+        if !stable {
+            liveCoverage.invalidateIfTrackingLost(frame.camera.trackingState)
+            if inspectedReveal != nil || inspectedPatch != nil { refreshInspectedReveal() }
+        }
         let transform = frame.camera.transform,p = transform.columns.3,forward = transform.columns.2
         roomLoop.observe(position:.init(x:Double(p.x),y:Double(p.y),z:Double(p.z)),heading:atan2(Double(-forward.x),Double(-forward.z)),trackingStable:stable,hasRoomGeometry:latestRoom?.walls.isEmpty == false)
         if loopCompleted != roomLoop.completed { loopCompleted = roomLoop.completed }
@@ -165,6 +179,7 @@ final class ScanCoordinator {
             }
             if let frame = self.arSession.currentFrame {
                 self.reviewEvidence = self.liveCoverage.update(room:room,frame:frame,size:self.captureView.bounds.size,orientation:self.captureView.window?.windowScene?.interfaceOrientation ?? .portrait)
+                self.refreshInspectedReveal()
             }
             if self.loopCompleted,self.reviewEvidence?.features.contains(where:{$0.conflict}) == true {
                 self.roomLoop.reset();self.loopCompleted = false
@@ -208,6 +223,7 @@ final class ScanCoordinator {
     }
 
     private func run() {
+        liveCoverage.discardReveals()
         cameraDiagnostic = nil
         guard active else { return }
         if mode == .house && !trackingStarted {
@@ -234,7 +250,8 @@ final class ScanCoordinator {
                 try? await Task.sleep(for:.seconds(1))
                 guard !Task.isCancelled,let self else { return }
                 self.flushCheckpoint(.update)
-                guard self.state == .scanning,let room = self.latestRoom,let frame = self.arSession.currentFrame else { continue }
+                guard self.state == .scanning,self.capturePolicy.meshRequested,
+                      let room = self.latestRoom,let frame = self.arSession.currentFrame else { continue }
                 // Copy bounded buffers before leaving the main actor. Never alter
                 // RoomPlan's session configuration or its Finish-once lifecycle.
                 let snapshot = TechnicalRoomMeshCollector.snapshot(frame:frame,alignmentVerified:true,maximumVertices:30_000,includeColors:false,maximumTriangles:60_000)
@@ -243,6 +260,7 @@ final class ScanCoordinator {
                 self.liveCoverage.envelope = ArchitecturalEnvelope(faces:proposal.faces)
                 self.liveCoverage.meshInventoryComplete = !proposal.faces.isEmpty && !snapshot.truncated && proposal.rejectedComponents == 0
                 self.reviewEvidence = self.liveCoverage.update(room:room,frame:frame,size:self.captureView.bounds.size,orientation:self.captureView.window?.windowScene?.interfaceOrientation ?? .portrait)
+                self.refreshInspectedReveal()
             }
         }
         cameraWatchdog?.cancel()
@@ -425,6 +443,8 @@ final class ScanCoordinator {
     }
 
     func stop() {
+        clearInspection()
+        liveCoverage.discardReveals()
         checkpointTicker?.cancel(); checkpointTicker = nil
         cameraWatchdog?.cancel(); cameraWatchdog = nil
         rawArchiveTask?.cancel();rawArchiveTask = nil

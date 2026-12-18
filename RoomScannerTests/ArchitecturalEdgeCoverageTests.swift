@@ -38,3 +38,75 @@ extension ArchitecturalEdgeCoverageTests {
         XCTAssertEqual(ArchitecturalEdgeCoverage.identity(surface:base,index:0),ArchitecturalEdgeCoverage.identity(surface:base,index:0))
     }
 }
+
+extension ArchitecturalEdgeCoverageTests {
+    func testGradualDriftAndChangingSpanRequireFreshEvidence() {
+        let edge = ArchitecturalEdgeReference(start: .zero, end: .init(2,0,0), revision: 0)
+        XCTAssertFalse(edge.changed(to: .init(0.01,0,0), .init(2.01,0,0)))
+        XCTAssertTrue(edge.changed(to: .init(0.06,0,0), .init(2.06,0,0)))
+        XCTAssertTrue(edge.changed(to: .init(-0.015,0,0), .init(2.015,0,0)))
+    }
+}
+
+extension ArchitecturalEdgeCoverageTests {
+    func testLongEdgeNeedsTwoViewsOfEverySpanAndRejectsOcclusion() {
+        var coverage = ArchitecturalSpanCoverage()
+        let edge = UUID()
+        func visit(_ x: Float, _ visible: (Float) -> Bool) -> Bool {
+            coverage.observe(id: edge, start: .zero, end: .init(3,0,0),
+                             camera: .init(x,1,1), stable: true) { visible($0.x) }.supported
+        }
+        // Both endpoints and midpoint are visible, but a cabinet hides a quarter point.
+        XCTAssertFalse(visit(0) { $0 != 0.75 })
+        XCTAssertFalse(visit(0.3) { $0 != 0.75 })
+        XCTAssertFalse(visit(0) { $0 <= 1.5 })
+        XCTAssertFalse(visit(0) { $0 <= 1.5 })
+        XCTAssertTrue(visit(0.3) { $0 <= 1.5 })
+        XCTAssertTrue(visit(1) { _ in XCTFail("Completed spans need no further depth reads"); return false })
+    }
+
+    func testSpanSupportCannotCrossRevisionsRoomsOrRemovedEdges() {
+        var coverage = ArchitecturalSpanCoverage()
+        let edge = UUID()
+        coverage.begin(room: UUID())
+        func visit(_ x: Float, _ length: Float, stable: Bool = true) -> (supported: Bool, changed: Bool) {
+            coverage.observe(id: edge, start: .zero, end: .init(length,0,0),
+                             camera: .init(x,1,1), stable: stable) { _ in
+                XCTAssertTrue(stable)
+                return true
+            }
+        }
+        XCTAssertFalse(visit(0, 1.5).supported)
+        XCTAssertFalse(visit(0.3, 1.5, stable: false).supported)
+        XCTAssertTrue(visit(0.3, 1.501).supported)
+        let drift = visit(0.6, 1.53)
+        XCTAssertTrue(drift.changed)
+        XCTAssertFalse(drift.supported)
+        XCTAssertTrue(visit(0.9, 1.53).supported)
+        coverage.begin(room: UUID())
+        XCTAssertFalse(visit(0, 1.53).supported)
+        coverage.retain([])
+        XCTAssertFalse(visit(0.3, 1.53).supported)
+        XCTAssertFalse(visit(0, .nan).supported)
+        XCTAssertFalse(visit(0, 1.53).supported)
+    }
+
+    func testLongEdgeDepthWorkIsBoundedAndProgressive() {
+        var coverage = ArchitecturalSpanCoverage()
+        let edge = UUID()
+        func visit(_ x: Float, _ visible: ClosedRange<Float>) -> Bool {
+            var reads = 0
+            let value = coverage.observe(id: edge, start: .zero, end: .init(12,0,0),
+                                         camera: .init(x,1,1), stable: true) { p in
+                reads += 1
+                return visible.contains(p.x)
+            }
+            XCTAssertLessThanOrEqual(reads, 17)
+            return value.supported
+        }
+        XCTAssertFalse(visit(0, 0...6))
+        XCTAssertFalse(visit(1, 0...6))
+        XCTAssertFalse(visit(7, 6...12))
+        XCTAssertTrue(visit(8, 6...12))
+    }
+}

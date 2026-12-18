@@ -51,7 +51,7 @@ struct ScanView: View {
     var body: some View {
         ZStack {
             if let savedReview {
-                SavedElementCheckReview(house:savedReview.house) {
+                SavedElementCheckReview(house:savedReview.house, reveals: store.latestRevealSummary) {
                     onSaved(savedReview.item);dismiss()
                 }
             } else {
@@ -157,7 +157,7 @@ struct ScanView: View {
             if persistence.failure != nil { Label("Saving failed · draft retained",systemImage:"exclamationmark.triangle").font(.caption).padding(8).dsMaterial(in:Capsule()) }
             HStack {
                 if let element = coordinator.inspectedElement {
-                    LiveElementInspectionCard(element:element,unit:ProjectPreferenceResolution.unit(projectPreferences,appDefault:appUnit),onClose:{coordinator.clearInspection()})
+                    LiveElementInspectionCard(element:element,reveal:coordinator.inspectedReveal,patch:coordinator.inspectedPatch,unit:ProjectPreferenceResolution.unit(projectPreferences,appDefault:appUnit),onClose:{coordinator.clearInspection()})
                         .frame(maxWidth:260,alignment:.leading)
                 } else {
                 VStack(alignment:.leading,spacing:DS.Spacing.xs) {
@@ -264,6 +264,7 @@ struct ScanView: View {
                 try await persistence.registerOrganization(for:.init(kind:.room,itemID:record.id,library:store.isCloud ? "icloud" : "local"),catalogueRoot:workspace?.notesRoot ?? StorageLocation.local().documentsURL)
                 try await settle(House(room:plan),reference:.init(kind:.room,itemID:record.id,library:store.isCloud ? "icloud" : "local"),scans:[scan])
                 failedSave = nil; await persistence.complete()
+                store.latestRevealSummary = coordinator.revealSummary(captureID: captureID, scans: [scan], house: House(room: plan))
                 radiatorScanner?.stop();radiatorScanner = nil;coordinator.stop()
                 savedReview = SavedReview(item:.room(record),house:House(room:plan))
             } catch {
@@ -294,6 +295,7 @@ struct ScanView: View {
                 try await persistence.registerOrganization(for:.init(kind:.house,itemID:record.id,library:store.isCloud ? "icloud" : "local"),catalogueRoot:workspace?.notesRoot ?? StorageLocation.local().documentsURL)
                 try await settle(package.house,reference:.init(kind:.house,itemID:record.id,library:store.isCloud ? "icloud" : "local"),scans:result.structure.rooms)
                 failedSave = nil; await persistence.complete()
+                store.latestRevealSummary = coordinator.revealSummary(captureID: captureID, scans: result.structure.rooms, house: package.house)
                 radiatorScanner?.stop();radiatorScanner = nil;coordinator.stop()
                 savedReview = SavedReview(item:.house(record),house:package.house)
             } catch {
@@ -317,6 +319,8 @@ struct ScanView: View {
 
 private struct LiveElementInspectionCard:View {
     let element:LiveElementInspection
+    let reveal: OpeningRevealReview?
+    let patch: WallPatchReview?
     let unit:MeasurementUnit
     let onClose:() -> Void
     @Environment(\.locale) private var locale
@@ -336,6 +340,39 @@ private struct LiveElementInspectionCard:View {
                 GridRow {
                     if let depth = element.depth { metric("Depth",MeasurementFormat.length(depth,unit:unit,locale:locale)) }
                     if let area = element.area { metric(element.areaTitle,MeasurementFormat.squareMeters(area,locale:locale)) }
+                }
+            }
+            if let patch {
+                if let result = patch.result {
+                    WallPatchValueRow(result:result,unit:unit)
+                } else if patch.conflict {
+                    Text("Face readings disagree. Verify with a tape.").font(.caption)
+                } else {
+                    if patch.completedSides == 1 {
+                        Text("Scan the same spot from the other side.").font(.caption)
+                    } else if patch.completedSides == 2 {
+                        Text("Face readings disagree. Verify with a tape.").font(.caption)
+                    } else {
+                        Text("Aim at a clear wall section. Move sideways between views.").font(.caption)
+                    }
+                    if patch.hasEvidence {
+                        HStack {
+                            Text("From nearest wall end")
+                            Text(MeasurementFormat.length(patch.distanceFromNearEnd,unit:unit,locale:locale))
+                                .monospacedDigit()
+                        }.font(.caption2)
+                    }
+                }
+            }
+            if let reveal {
+                if let result = reveal.result {
+                    RevealMeasurementRow(result: result, unit: unit)
+                } else if reveal.conflict {
+                    Text("Face readings disagree. Verify with a tape.").font(.caption)
+                } else if reveal.hasBothFaces {
+                    Text("View both jambs at an angle from each side.").font(.caption)
+                } else {
+                    Text("Scan both wall faces and both jambs from several positions.").font(.caption)
                 }
             }
             Text("Preliminary · accuracy not verified").font(.caption).foregroundStyle(.secondary)

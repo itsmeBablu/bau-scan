@@ -7,6 +7,8 @@ import Observation
 @Observable
 @MainActor
 final class RoomStore {
+    /// Only the latest completed scan. No raw depth, durable records or transfer.
+    var latestRevealSummary: OpeningRevealReview.Summary?
     private(set) var location: StorageLocation
     private(set) var records: [RoomRecord] = []
     /// Houses (`.housescan`, v2), from newest to oldest.

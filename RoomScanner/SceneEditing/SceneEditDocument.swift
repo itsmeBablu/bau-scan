@@ -107,8 +107,14 @@ struct SceneEditObject: Codable,Equatable,Identifiable {
     var colorSource = ColorSource.preset
     enum ColorSource: String,Codable { case preset, cameraSample, user }
     var finish = Finish.matte
+    var scanShape = StudioFurnitureShape()
+    private enum CodingKeys: String, CodingKey {
+        case id, sourceID, origin, name, family, position, size, yaw, story, axis, crossAxis
+        case scanReference, technicalData, color, capturedColor, colorSource, finish
+    }
     enum Finish: String,Codable,CaseIterable { case matte, painted, metal, wood, fabric }
     mutating func replaceFamily(_ family: SceneFurniture,preserveMeasurements: Bool = false) {
+        if family != self.family { scanShape = StudioFurnitureShape() }
         if name == self.family.title { name = family.title }
         if preserveMeasurements { self.family = family; return }
         let bottom = position.y-planObject.height/2

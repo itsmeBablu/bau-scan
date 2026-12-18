@@ -180,3 +180,34 @@ extension SharedWallEstimatorTests {
         XCTAssertTrue(SharedWallEstimator.proposals(floor).isEmpty)
     }
 }
+
+extension SharedWallEstimatorTests {
+    func testOccupiedRecessBetweenSampleRaysRejectsEntireWallEstimate() throws {
+        var floor = registeredUnequalFaces()
+        var recess = floor.house.stories[0].rooms[0]
+        recess.id = UUID()
+        recess.walls = []
+        recess.floorPolygon = [.init(x:0.15,y:0.03), .init(x:0.29,y:0.03),
+                               .init(x:0.29,y:0.21), .init(x:0.15,y:0.21)]
+        floor.house.stories[0].rooms.append(recess)
+        let result = try XCTUnwrap(SharedWallEstimator.reviews(floor).first)
+        XCTAssertEqual(result.reason, .roomSpaceBetweenFaces)
+        XCTAssertEqual(result.blockingRoomIDs, [recess.id])
+        XCTAssertNil(result.measurement.thickness)
+    }
+
+    func testTaperedOverlapIsSymmetricAndRejectsCrossingBeforeFirstSample() throws {
+        let a = SharedWallEstimator.Face(roomID: UUID(), wallID: UUID(), segment: .init(start: .zero, end: .init(x:4,y:0)),
+            inward: .init(x:0,y:-1), bottom: 0, top: 2.5, openings: [], independentlyRegistered: true, registrationResidual: 0)
+        var b = a
+        b.roomID = UUID()
+        b.wallID = UUID()
+        b.segment = .init(start: .init(x:0.2,y:0.24), end: .init(x:5,y:0.26))
+        b.inward = b.segment.leftNormal
+        let forward = try XCTUnwrap(SharedWallEstimator.estimate(a,b).thickness)
+        XCTAssertEqual(forward, try XCTUnwrap(SharedWallEstimator.estimate(b,a).thickness), accuracy: 1e-10)
+        b.segment = .init(start: .init(x:0,y:-0.001), end: .init(x:4,y:0.04))
+        b.inward = b.segment.leftNormal
+        XCTAssertEqual(SharedWallEstimator.evaluate(a,b).reason, .wrongSide)
+    }
+}

@@ -94,6 +94,21 @@ final class FloorPlanBuilderTests: XCTestCase {
         XCTAssertEqual(plan.openings.first { $0.kind == .window }?.wallID, north.id)
     }
 
+    func testWindowSillResistsOneLowWallButUsesCapturedFloorFirst() throws {
+        var scan = SyntheticRooms.rectangularRoom().scan
+        scan.surfaces.removeAll { $0.category == .floor }
+        let index = try XCTUnwrap(scan.surfaces.firstIndex { $0.category == .wall })
+        scan.surfaces[index].transform.columns.3.y -= 0.3
+        func sill(_ input: ScanInput) throws -> Double {
+            try XCTUnwrap(builder.build(from: input, name: "").openings.first { $0.kind == .window }).sillHeight
+        }
+        XCTAssertEqual(try sill(scan), 1, accuracy: 0.001)
+        var floor = matrix_identity_float4x4
+        floor.columns.3.y = 0.1
+        scan.surfaces.append(.init(category: .floor, dimensions: .init(4,0,3), transform: floor))
+        XCTAssertEqual(try sill(scan), 0.9, accuracy: 0.001)
+    }
+
     func testObjects() {
         let (scan, _, _) = SyntheticRooms.rectangularRoom()
         let plan = builder.build(from: scan, name: "Salon")

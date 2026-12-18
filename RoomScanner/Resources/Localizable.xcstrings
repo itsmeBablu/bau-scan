@@ -1,6 +1,278 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Aim at a clear wall section. Move sideways between views.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf eine freie Wandfläche zielen. Zwischen den Aufnahmen seitlich bewegen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aim at a clear wall section. Move sideways between views."
+          }
+        }
+      }
+    },
+    "Scan the same spot from the other side.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieselbe Stelle von der anderen Seite scannen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan the same spot from the other side."
+          }
+        }
+      }
+    },
+    "From nearest wall end": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vom nächsten Wandende"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From nearest wall end"
+          }
+        }
+      }
+    },
+    "Local finished thickness · temporary": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokale fertige Wanddicke · vorläufig"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local finished thickness · temporary"
+          }
+        }
+      }
+    },
+    "Scan the clear wall centre twice from each side. Move between views.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die freie Wandmitte von jeder Seite zweimal scannen. Dazwischen die Position wechseln."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan the clear wall centre twice from each side. Move between views."
+          }
+        }
+      }
+    },
+    "Wall centre · temporary finished thickness": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wandmitte · vorläufige fertige Wanddicke"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wall centre · temporary finished thickness"
+          }
+        }
+      }
+    },
+    "Approximate colours from the camera. Lighting and shadows affect the match.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geschätzte Kamerafarben. Licht und Schatten beeinflussen die Farbwiedergabe."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approximate colours from the camera. Lighting and shadows affect the match."
+          }
+        }
+      }
+    },
+    "Use scan colours": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scanfarben verwenden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use scan colours"
+          }
+        }
+      }
+    },
+    "Both faces and jambs · temporary estimate · verify on site": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beide Wandseiten und Laibungen · vorläufige Schätzung · vor Ort prüfen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Both faces and jambs · temporary estimate · verify on site"
+          }
+        }
+      }
+    },
+    "Estimated wall thickness at this opening": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geschätzte Wandstärke an dieser Öffnung"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estimated wall thickness at this opening"
+          }
+        }
+      }
+    },
+    "Wall thickness at openings": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wandstärke an Öffnungen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wall thickness at openings"
+          }
+        }
+      }
+    },
+    "Scan both wall faces and both jambs from several positions.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beide Wandseiten und Laibungen aus mehreren Positionen scannen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan both wall faces and both jambs from several positions."
+          }
+        }
+      }
+    },
+    "View both jambs at an angle from each side.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beide Laibungen von jeder Seite schräg erfassen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View both jambs at an angle from each side."
+          }
+        }
+      }
+    },
+    "Face readings disagree. Verify with a tape.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Messungen der Wandflächen weichen ab. Mit Maßband prüfen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Face readings disagree. Verify with a tape."
+          }
+        }
+      }
+    },
+    "Review or remove the existing wall length before changing it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vor einer Änderung die vorhandene Wandlänge prüfen oder entfernen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review or remove the existing wall length before changing it."
+          }
+        }
+      }
+    },
+    "Check opening dimensions": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnungsmaße prüfen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check opening dimensions"
+          }
+        }
+      }
+    },
+    "Walls show length × height. Doors and windows show width × height. Verify critical dimensions with a laser or tape.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wände zeigen Länge × Höhe. Türen und Fenster zeigen Breite × Höhe. Kritische Maße mit Laser oder Maßband prüfen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Walls show length × height. Doors and windows show width × height. Verify critical dimensions with a laser or tape."
+          }
+        }
+      }
+    },
     "%@ · %@": {
       "localizations": {
         "de": {
@@ -2451,6 +2723,22 @@
         }
       }
     },
+    "Automatic center cuts": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic center cuts"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatische Mittelschnitte"
+          }
+        }
+      }
+    },
     "Automatically detect radiators (Heizkörper)": {
       "localizations": {
         "de": {
@@ -2947,6 +3235,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Building declarative layout…"
+          }
+        }
+      }
+    },
+    "Building elevation unknown; local floor datum used.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Building elevation unknown; local floor datum used."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gebäudehöhe unbekannt; lokaler Fußbodenbezug wird verwendet."
           }
         }
       }
@@ -4096,6 +4400,22 @@
         }
       }
     },
+    "Choose two drawing positions for a vertical section. These are not measured points.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose two drawing positions for a vertical section. These are not measured points."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zwei Zeichnungspositionen für einen vertikalen Schnitt wählen. Dies sind keine Messpunkte."
+          }
+        }
+      }
+    },
     "Choose wall": {
       "extractionState": "manual",
       "localizations": {
@@ -4271,6 +4591,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Clear corner matches"
+          }
+        }
+      }
+    },
+    "Clear cut points": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear cut points"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schnittpunkte löschen"
           }
         }
       }
@@ -4528,6 +4864,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Closed wall loop suggests a pillar or shaft. Confirm floor contact and height."
+          }
+        }
+      }
+    },
+    "Coincident surfaces omitted; review the cut location.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coincident surfaces omitted; review the cut location."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In der Schnittebene liegende Flächen ausgelassen; Schnittlage prüfen."
           }
         }
       }
@@ -5548,12 +5900,60 @@
         }
       }
     },
+    "Custom section cut": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom section cut"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Benutzerdefinierter Schnitt"
+          }
+        }
+      }
+    },
+    "Cut location": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cut location"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schnittlage"
+          }
+        }
+      }
+    },
     "Cutaway view · hide front walls": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Schnittansicht · vordere Wände ausblenden"
+          }
+        }
+      }
+    },
+    "Cuts affect drawings only. Saved geometry and measurements are unchanged.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuts affect drawings only. Saved geometry and measurements are unchanged."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schnitte betreffen nur Zeichnungen. Gespeicherte Geometrie und Messungen bleiben unverändert."
           }
         }
       }
@@ -6043,6 +6443,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abdeckung mit Tiefensicherheit"
+          }
+        }
+      }
+    },
+    "Derived from a closed observed room envelope; physical accuracy unknown.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Derived from a closed observed room envelope; physical accuracy unknown."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aus einer geschlossenen beobachteten Raumhülle abgeleitet; physikalische Genauigkeit unbekannt."
           }
         }
       }
@@ -6938,6 +7354,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ziehen zum Drehen. Nutze Ansicht zurücksetzen oder die nummerierten Fototasten unten."
+          }
+        }
+      }
+    },
+    "Drawing coordinates in metres": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drawing coordinates in metres"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeichnungskoordinaten in Metern"
+          }
+        }
+      }
+    },
+    "Drawing page": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drawing page"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeichnungsseite"
           }
         }
       }
@@ -10374,6 +10822,22 @@
         }
       }
     },
+    "Include observed section sheets": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Include observed section sheets"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beobachtete Schnittblätter einschließen"
+          }
+        }
+      }
+    },
     "Include observed vertical dormer windows": {
       "extractionState": "manual",
       "localizations": {
@@ -10699,6 +11163,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Individual scans"
+          }
+        }
+      }
+    },
+    "Inferred surfaces are dashed. Physical accuracy unknown.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inferred surfaces are dashed. Physical accuracy unknown."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abgeleitete Flächen sind gestrichelt. Physikalische Genauigkeit unbekannt."
           }
         }
       }
@@ -14665,6 +15145,38 @@
         }
       }
     },
+    "Observed enclosed volume (m³)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Observed enclosed volume (m³)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beobachtetes umschlossenes Volumen (m³)"
+          }
+        }
+      }
+    },
+    "Observed envelope section; no hidden construction or thickness inferred.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Observed envelope section; no hidden construction or thickness inferred."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schnitt durch die beobachtete Raumhülle; verdeckte Konstruktion und Dicke werden nicht abgeleitet."
+          }
+        }
+      }
+    },
     "Observed face": {
       "extractionState": "manual",
       "localizations": {
@@ -15751,6 +16263,22 @@
         }
       }
     },
+    "PDF sections": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PDF sections"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PDF-Schnitte"
+          }
+        }
+      }
+    },
     "PNG": {
       "extractionState": "manual",
       "localizations": {
@@ -15774,6 +16302,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "PNG-Bild · aktuelle Ansicht"
+          }
+        }
+      }
+    },
+    "Page %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page %lld"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seite %lld"
           }
         }
       }
@@ -22456,12 +23000,60 @@
         }
       }
     },
+    "Section": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Section"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schnitt"
+          }
+        }
+      }
+    },
+    "Section cut": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Section cut"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schnittlinie"
+          }
+        }
+      }
+    },
     "Section height (m)": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Querschnittshöhe (m)"
+          }
+        }
+      }
+    },
+    "Sections require stair-void review.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sections require stair-void review."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schnitte erfordern eine Prüfung der Treppenöffnung."
           }
         }
       }
@@ -22747,12 +23339,44 @@
         }
       }
     },
+    "Selected cut does not produce a drawable observed section.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected cut does not produce a drawable observed section."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der gewählte Schnitt erzeugt keinen darstellbaren beobachteten Schnitt."
+          }
+        }
+      }
+    },
     "Selected object": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Ausgewähltes Objekt"
+          }
+        }
+      }
+    },
+    "Selected paper is too small for observed sections.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected paper is too small for observed sections."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das gewählte Papier ist zu klein für beobachtete Schnitte."
           }
         }
       }
@@ -22804,6 +23428,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Selected scale clips this floor. Choose a smaller scale or larger paper."
+          }
+        }
+      }
+    },
+    "Selected scale clips this section. Choose a smaller scale or larger paper.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected scale clips this section. Choose a smaller scale or larger paper."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der gewählte Maßstab schneidet diesen Schnitt ab. Einen kleineren Maßstab oder größeres Papier wählen."
           }
         }
       }
@@ -26830,6 +27470,22 @@
         }
       }
     },
+    "Use automatic center cuts": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use automatic center cuts"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatische Mittelschnitte verwenden"
+          }
+        }
+      }
+    },
     "Use estimate": {
       "extractionState": "manual",
       "localizations": {
@@ -26843,6 +27499,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Use estimate"
+          }
+        }
+      }
+    },
+    "Use floor diagonal": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use floor diagonal"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geschossdiagonale verwenden"
           }
         }
       }
@@ -26897,6 +27569,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Use processed result only"
+          }
+        }
+      }
+    },
+    "Use section cut": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use section cut"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schnitt verwenden"
           }
         }
       }

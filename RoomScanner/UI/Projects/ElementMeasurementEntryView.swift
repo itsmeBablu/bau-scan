@@ -37,11 +37,12 @@ struct ElementMeasurementEntryView:View {
     @State private var worker:Task<Void,Never>?
     @Environment(\.locale) private var locale
     @AppStorage("measurementUnit") private var displayUnit:MeasurementUnit = .both
-    init(floor:Binding<ProjectLayoutRevision.Floor>,context:ElementCheckReviewView.Context,roomID:UUID,initialElementID:UUID? = nil,allowsApplying:Bool = true) {
+    init(floor:Binding<ProjectLayoutRevision.Floor>,context:ElementCheckReviewView.Context,roomID:UUID,initialElementID:UUID? = nil,initialQuantity:ElementMeasurement.Quantity? = nil,allowsApplying:Bool = true) {
         _floor = floor;self.context = context;self.roomID = roomID;self.allowsApplying = allowsApplying
         let room = floor.wrappedValue.observationHouse.allRooms.first(where:{$0.id == roomID})
-        _quantity = State(initialValue:room?.openings.contains(where:{$0.id == initialElementID}) == true ? .openingWidth : .wallLength)
-        _selected = State(initialValue:initialElementID)
+        let target = ElementMeasurementEntry.target(room:room,elementID:initialElementID,quantity:initialQuantity)
+        _quantity = State(initialValue:target.quantity)
+        _selected = State(initialValue:target.elementID)
     }
     private var room:FloorPlan? { floor.observationHouse.allRooms.first(where:{$0.id == roomID}) }
     private var input:Double? { ElementMeasurementEntry.metres(entered,inches:inches,unit:unit,locale:locale) }

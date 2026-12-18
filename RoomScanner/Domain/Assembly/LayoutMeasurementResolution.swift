@@ -9,6 +9,27 @@ enum LayoutMeasurementResolution {
         result.house = PlanAdjustmentEngine.propose(floor.house,lockedWalls:lockedWalls(floor)).adjusted
         return result
     }
+    /// Direct field entry must not bypass a previous measurement or lose its
+    /// tolerance and source. Replacement requires the explicit removal flow.
+    static func recordingLength(_ field: FieldWallLength, in floor: ProjectLayoutRevision.Floor) throws -> ProjectLayoutRevision.Floor {
+        try field.validate()
+        guard LayoutWallInventory.items(floor.house).contains(where: { $0.id == field.wallID }) else {
+            throw ProjectLayoutStore.Failure.invalid
+        }
+        let existing = floor.fieldWallLengths ?? []
+        let typed = (floor.elementDimensionOverrides ?? []).filter { record in
+            record.quantity == .wallLength && record.targets.contains { $0.elementID == field.wallID }
+        }
+        guard typed.allSatisfy({ abs($0.metres - field.metres) <= 1e-8 }) else { throw ProjectLayoutStore.Failure.stale }
+        if let saved = existing.first(where: { $0.wallID == field.wallID && $0.locked }) {
+            guard abs(saved.metres - field.metres) <= 1e-8 else { throw ProjectLayoutStore.Failure.stale }
+            return floor
+        }
+        var result = floor
+        result.fieldWallLengths = existing.filter { $0.wallID != field.wallID } + [field]
+        return result
+    }
+
     /// A competing measurement never replaces a locked field measurement.
     static func merging(_ proposed:SharedWallMeasurement,into floor:ProjectLayoutRevision.Floor) throws -> ProjectLayoutRevision.Floor {
         let existing = floor.wallMeasurements ?? []

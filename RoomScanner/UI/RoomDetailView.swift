@@ -102,7 +102,7 @@ struct RoomDetailView: View {
                     ViewerView(house: House(room: plan), state: viewerState,photoPackageURL:store.packageURL(for:currentRecord))
                     ViewerControls(state: viewerState, usdzURL: RoomPackage.usdzURL(in: store.packageURL(for: currentRecord)),onVoiceNote: { showingVoiceNotes = true })
                 }
-            case .measures: MeasuresView(plan: plan,onRename: { newName = currentRecord.name; renaming = true })
+            case .measures: MeasuresView(plan: plan, reveals: store.latestRevealSummary?.captureID == currentRecord.id ? store.latestRevealSummary : nil, onRename: { newName = currentRecord.name; renaming = true })
             case .photos:
                 HousePhotosTabView(house: House(room: plan), packageURL: store.packageURL(for: currentRecord))
             }
@@ -143,6 +143,7 @@ struct RoomDetailView: View {
 /// Structured list of measurements (area, perimeter, height, walls, openings, objects).
 struct MeasuresView: View {
     let plan: FloorPlan
+    var reveals: OpeningRevealReview.Summary? = nil
     var onRename: (() -> Void)? = nil
     @AppStorage("measurementUnit") private var appUnit: MeasurementUnit = .both
     @Environment(\.projectPreferences) private var projectPreferences
@@ -153,6 +154,7 @@ struct MeasuresView: View {
     var body: some View {
         List {
             Section("measures.summary") {
+                Text("Walls show length × height. Doors and windows show width × height. Verify critical dimensions with a laser or tape.").font(.footnote).foregroundStyle(.secondary)
                 if let onRename { Button(action: onRename) { LabeledContent("Room name",value: plan.name) } }
                 row("measures.area", MeasurementFormat.squareMeters(m.floorArea,locale:locale))
                 row("measures.perimeter", MeasurementFormat.length(m.perimeter, unit:unit,locale:locale))
@@ -160,12 +162,12 @@ struct MeasuresView: View {
             }
             Section("measures.walls") {
                 ForEach(Array(m.walls.enumerated()), id: \.element.id) { i, w in
-                    WallMeasurementValueRow(index:i+1,wall:w,unit:unit)
+                    WallMeasurementValueRow(index:i+1,wall:w,unit:unit,patch:reveals?.patch(for:w.id,in:plan))
                 }
             }
             if !m.openings.isEmpty {
                 Section("measures.openings") {
-                    ForEach(m.openings) { o in row(openingName(o.kind), openingText(o), o.confidence) }
+                    ForEach(m.openings) { OpeningMeasurementValueRow(opening: $0, room: plan, unit: unit, reveal: reveals?.value(for: $0.id, in: plan)) }
                 }
             }
             if !m.objects.isEmpty {
@@ -184,20 +186,6 @@ struct MeasuresView: View {
         return abs(r.upperBound - r.lowerBound) < 0.02
             ? MeasurementFormat.length(r.lowerBound, unit:unit,locale:locale)
             : "\(MeasurementFormat.length(r.lowerBound, unit:unit,locale:locale)) – \(MeasurementFormat.length(r.upperBound, unit:unit,locale:locale))"
-    }
-
-    private func openingName(_ kind: Opening.Kind) -> String {
-        switch kind {
-        case .door: AppLanguage.text("opening.door")
-        case .window: AppLanguage.text("opening.window")
-        case .opening: AppLanguage.text("opening.opening")
-        }
-    }
-
-    private func openingText(_ o: RoomMeasurements.OpeningMeasure) -> String {
-        var t = "\(MeasurementFormat.length(o.width, unit:unit,locale:locale)) × \(MeasurementFormat.length(o.height, unit:unit,locale:locale))"
-        if o.kind == .window { t += " · " + String(localized:"measures.sill \(MeasurementFormat.length(o.sillHeight, unit:unit,locale:locale))",locale:locale) }
-        return t
     }
 
     private func row(_ title: LocalizedStringKey, _ value: String, _ confidence: Confidence? = nil) -> some View { row(Text(title), value, confidence) }
@@ -221,10 +209,95 @@ struct MeasuresView: View {
 }
 
 
+struct RevealMeasurementRow: View {
+    let result: OpeningRevealReview.Result
+    let unit: MeasurementUnit
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Spacing.xs) {
+            Text("Estimated wall thickness at this opening").font(.caption)
+            Text(MeasurementFormat.length(result.metres, unit: unit, locale: locale)).monospacedDigit()
+            HStack {
+                Text("Repeat spread")
+                Text(MeasurementFormat.length(result.spread, unit: unit == .meters ? .millimeters : unit, locale: locale))
+                    .monospacedDigit()
+            }.font(.caption2).foregroundStyle(.secondary)
+            Text("Both faces and jambs · temporary estimate · verify on site")
+                .font(.caption2).foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct OpeningMeasurementValueRow: View {
+    let opening: RoomMeasurements.OpeningMeasure
+    let room: FloorPlan
+    let unit: MeasurementUnit
+    var reveal: OpeningRevealReview.Result? = nil
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        let host = room.openings.first(where: { $0.id == opening.id })?.wallID
+        VStack(alignment: .leading, spacing: DS.Spacing.xs) {
+            HStack {
+                Text(openingName(opening.kind))
+                if let index = room.walls.firstIndex(where: { $0.id == host }) {
+                    Text("measures.wall \(index + 1)").foregroundStyle(.secondary)
+                }
+                if opening.confidence != .high || host == nil {
+                    Image(systemName: "exclamationmark.triangle")
+                        .foregroundStyle(DS.ColorToken.warning.color)
+                        .accessibilityLabel(Text("Check opening dimensions"))
+                }
+            }
+            Text(openingText(opening)).monospacedDigit().foregroundStyle(.secondary)
+            if let reveal { RevealMeasurementRow(result: reveal, unit: unit) }
+        }
+    }
+
+    private func openingName(_ kind: Opening.Kind) -> String {
+        switch kind {
+        case .door: AppLanguage.text("opening.door",locale:locale)
+        case .window: AppLanguage.text("opening.window",locale:locale)
+        case .opening: AppLanguage.text("opening.opening",locale:locale)
+        }
+    }
+
+    private func openingText(_ o: RoomMeasurements.OpeningMeasure) -> String {
+        var t = "\(MeasurementFormat.length(o.width, unit:unit,locale:locale)) × \(MeasurementFormat.length(o.height, unit:unit,locale:locale))"
+        if o.kind == .window { t += " · " + String(localized:"measures.sill \(MeasurementFormat.length(o.sillHeight, unit:unit,locale:locale))",locale:locale) }
+        return t
+    }
+
+}
+
+struct WallPatchValueRow: View {
+    let result: WallPatchReview.Result
+    let unit: MeasurementUnit
+    @Environment(\.locale) private var locale
+    var body: some View {
+        VStack(alignment:.leading,spacing:DS.Spacing.xs) {
+            Text("Local finished thickness · temporary").font(.caption)
+            Text(MeasurementFormat.length(result.metres,unit:unit,locale:locale)).monospacedDigit()
+            HStack {
+                Text("From nearest wall end")
+                Text(MeasurementFormat.length(result.distanceFromNearEnd,unit:unit,locale:locale)).monospacedDigit()
+            }.font(.caption2).foregroundStyle(.secondary)
+            HStack {
+                Text("Repeat spread")
+                Text(MeasurementFormat.length(result.spread,unit:unit == .meters ? .millimeters : unit,locale:locale))
+                    .monospacedDigit()
+            }.font(.caption2).foregroundStyle(.secondary)
+        }
+    }
+}
+
 struct WallMeasurementValueRow:View {
     let index:Int
     let wall:RoomMeasurements.WallMeasure
     let unit:MeasurementUnit
+    var reviewThickness: Double? = nil
+    var patch: WallPatchReview.Result? = nil
     @Environment(\.locale) private var locale
     var body:some View {
         VStack(alignment:.leading,spacing:DS.Spacing.xs) {
@@ -238,13 +311,18 @@ struct WallMeasurementValueRow:View {
                         .accessibilityLabel(Text(wall.confidence == .medium ? "confidence.medium" : "confidence.low"))
                 }
             }
-            HStack(alignment:.top) {
-                Text("Wall thickness")
-                Spacer()
-                if let thickness = wall.thickness { Text(MeasurementFormat.length(thickness,unit:unit,locale:locale)).monospacedDigit() }
-                else { Text("Not established from this scan") }
-            }.font(.caption).foregroundStyle(.secondary)
-            if wall.thickness != nil {
+            if let patch, wall.thickness == nil {
+                WallPatchValueRow(result:patch,unit:unit)
+            }
+            if patch == nil || wall.thickness != nil || reviewThickness != nil {
+                HStack(alignment:.top) {
+                    Text("Wall thickness")
+                    Spacer()
+                    if let thickness = wall.thickness ?? reviewThickness { Text(MeasurementFormat.length(thickness,unit:unit,locale:locale)).monospacedDigit() }
+                    else { Text("Not established from this scan") }
+                }.font(.caption).foregroundStyle(.secondary)
+            }
+            if wall.thickness != nil || reviewThickness != nil || patch != nil {
                 Text(wall.thicknessSource == .manuallyVerified ? "Entered thickness · accuracy not certified" : "Scan-derived thickness estimate · accuracy not certified").font(.caption2).foregroundStyle(.secondary)
             }
         }

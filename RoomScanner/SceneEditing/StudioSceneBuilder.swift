@@ -76,10 +76,22 @@ enum StudioVisualStyle:String,CaseIterable {
             ambient.light?.intensity = night ? 220 : 400
             ambient.light?.color = platformColor(CGColor(red: 1,green: winter ? 0.87 : 0.96,blue: winter ? 0.73 : 0.94,alpha: 1))
             scene.rootNode.addChildNode(ambient)
+            if document.source != .technical, visualStyle == .realistic {
+                // Broad cool bounce opposite the key light reveals rounded
+                // edges and surfaces otherwise lit only by flat ambient light.
+                ambient.light?.intensity = night ? 175 : 300
+                let fill = SCNNode()
+                fill.light = SCNLight()
+                fill.light?.type = .directional
+                fill.light?.color = platformColor(CGColor(red:0.82,green:0.91,blue:1,alpha:1))
+                fill.light?.intensity = night ? 95 : 260
+                fill.eulerAngles = SCNVector3(-Double.pi/6,Double.pi*0.73,0)
+                scene.rootNode.addChildNode(fill)
+            }
             let light = SCNNode(); light.light = SCNLight(); light.light?.type = .directional
             light.light?.intensity = night ? 500 : 850; light.light?.castsShadow = document.source != .technical
             light.light?.shadowMode = .deferred; light.light?.shadowRadius = 6
-            light.light?.shadowSampleCount = 8; light.light?.shadowMapSize = .init(width: 1024,height: 1024)
+            light.light?.shadowSampleCount = visualStyle == .realistic ? 12 : 8; light.light?.shadowMapSize = .init(width: 1024,height: 1024)
             light.light?.automaticallyAdjustsShadowProjection = true
             light.light?.shadowBias = 0.005
             light.light?.shadowColor = platformColor(CGColor(gray: 0,alpha: 0.24))
@@ -270,7 +282,7 @@ enum StudioVisualStyle:String,CaseIterable {
         geometry.materials = [material]
         let node = SCNNode(geometry: geometry); node.name = name; return node
     }
-    private static func floorTexture(_ base: TechnicalPoint3,tile: Bool = false) -> CGImage? {
+    private static func floorTexture(_ base: TechnicalPoint3,tile: Bool = false, continuous: Bool = false) -> CGImage? {
         guard let context = CGContext(data: nil,width: 512,height: 512,bitsPerComponent: 8,bytesPerRow: 2048,space: CGColorSpaceCreateDeviceRGB(),bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         if tile {
             context.setFillColor(CGColor(red: base.x,green: base.y,blue: base.z,alpha: 1)); context.fill(CGRect(x: 0,y: 0,width: 512,height: 512))
@@ -285,21 +297,94 @@ enum StudioVisualStyle:String,CaseIterable {
             return context.makeImage()
         }
         for row in 0..<4 {
-            let variation = Double(row%3-1)*0.025
+            let variation = continuous ? 0 : Double(row%3-1)*0.025
             context.setFillColor(CGColor(red: min(1,max(0,base.x+variation)),green: min(1,max(0,base.y+variation)),blue: min(1,max(0,base.z+variation)),alpha: 1))
             context.fill(CGRect(x: 0,y: row*128,width: 512,height: 128))
-            context.setStrokeColor(CGColor(gray: 0.12,alpha: 0.20)); context.setLineWidth(2)
-            context.move(to: CGPoint(x: 0,y: row*128)); context.addLine(to: CGPoint(x: 512,y: row*128))
-            let split = row%2 == 0 ? 170 : 350
-            context.move(to: CGPoint(x: split,y: row*128)); context.addLine(to: CGPoint(x: split,y: (row+1)*128)); context.strokePath()
-            context.setStrokeColor(CGColor(gray: 0.15,alpha: 0.045)); context.setLineWidth(1)
-            for line in 1..<12 {
-                let y = CGFloat(row*128+line*10)
-                context.move(to: CGPoint(x: 0,y: y)); context.addCurve(to: CGPoint(x: 512,y: y+3),control1: CGPoint(x: 170,y: y-4),control2: CGPoint(x: 340,y: y+6)); context.strokePath()
+            if !continuous {
+                context.setStrokeColor(CGColor(gray: 0.12,alpha: 0.20)); context.setLineWidth(2)
+                context.move(to: CGPoint(x: 0,y: row*128)); context.addLine(to: CGPoint(x: 512,y: row*128))
+                let split = row%2 == 0 ? 170 : 350
+                context.move(to: CGPoint(x: split,y: row*128)); context.addLine(to: CGPoint(x: split,y: (row+1)*128)); context.strokePath()
+            }
+            // Fine, periodic latewood grain with a different phase per board.
+            for line in 0..<94 {
+                let t = CGFloat(line) * 1.36
+                let phase = Double(line) * 0.15 + Double(row) * 1.7
+                let bend = CGFloat(sin(phase) * 3.7 + cos(phase * 0.41) * 2)
+                let y = CGFloat(row * 128) + t
+                context.setLineWidth(line.isMultiple(of: 7) ? 1.1 : 0.55)
+                context.setStrokeColor(CGColor(gray:line.isMultiple(of:3) ? 1 : 0.08,alpha:continuous ? 0.13 : 0.065))
+                context.move(to: CGPoint(x:0,y:y))
+                context.addCurve(to: CGPoint(x:512,y:y),control1: CGPoint(x:160,y:y+bend),control2: CGPoint(x:345,y:y-bend))
+                context.strokePath()
             }
         }
         return context.makeImage()
     }
+    /// Project six regular grids onto x⁴ + y⁴ + z⁴ = 1. Matching edge
+    /// normals keep the upholstered corners smooth at a fixed mesh cost.
+    /// Lean and wrap are fractions of depth, independent of aspect ratio.
+    private static func upholstery(_ size: SIMD3<Float>, lean: Float, wrap: Float) -> SCNGeometry {
+        let steps = 8
+        var positions = [SCNVector3](), normals = [SCNVector3]()
+        var texture = [CGPoint](), indices = [UInt16]()
+        let half = size * 0.5
+        let core = 1 - abs(lean) - abs(wrap)
+        for axis in 0..<3 {
+            for sign: Float in [-1, 1] {
+                for row in 0...steps {
+                    for column in 0...steps {
+                        let u = Float(column) / Float(steps), v = Float(row) / Float(steps)
+                        var p = SIMD3<Float>.zero
+                        p[axis] = sign
+                        p[(axis+1)%3] = sign * (2*u-1)
+                        p[(axis+2)%3] = 2*v-1
+                        let square = p*p
+                        p /= sqrt(sqrt(simd_dot(square,square)))
+                        // Transform the gradient by the inverse transpose of the bend.
+                        var n = p*p*p
+                        n.z /= core
+                        n.x -= 2*wrap*p.x*n.z
+                        n.y -= lean*n.z
+                        let normal = simd_normalize(n / half)
+                        normals.append(SCNVector3(normal.x,normal.y,normal.z))
+                        p.z = core*p.z + lean*p.y + wrap*p.x*p.x
+                        let point = p * half
+                        positions.append(SCNVector3(point.x,point.y,point.z))
+                        texture.append(CGPoint(x:CGFloat(u),y:CGFloat(v)))
+                        if row > 0 && column > 0 {
+                            let end = UInt16(positions.count-1), start = end - UInt16(steps+2)
+                            indices += [start,start+1,end,start,end,end-1]
+                        }
+                    }
+                }
+            }
+        }
+        return SCNGeometry(sources:[SCNGeometrySource(vertices:positions), SCNGeometrySource(normals:normals),
+                                    SCNGeometrySource(textureCoordinates:texture)],
+                           elements:[SCNGeometryElement(indices:indices,primitiveType:.triangles)])
+    }
+
+    private static let tableGrain = floorTexture(.init(x:0.98,y:0.98,z:0.98), continuous:true)
+    /// Shared neutral weave preserves the editable tint.
+    private static let weave: CGImage? = {
+        guard let context = CGContext(data:nil,width:128,height:128,bitsPerComponent:8,bytesPerRow:512,
+                                      space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue),
+              let base = context.data else { return nil }
+        let pixels = base.assumingMemoryBound(to:UInt8.self)
+        for y in 0..<128 { for x in 0..<128 {
+            let grain = (x * 137 + y * 79 + x * y * 27) % 11
+            let thread = ((x / 2 + y / 2) % 2 == 0 ? x : y) % 2
+            let offset = (y * 128 + x) * 4
+            let value = UInt8(232 + grain + thread * 13)
+            pixels[offset] = value
+            pixels[offset+1] = value
+            pixels[offset+2] = value
+            pixels[offset+3] = 255
+        } }
+        return context.makeImage()
+    }()
+
     static func model(_ item: SceneEditObject,technical: Bool = false,refinedTechnical: Bool = false) -> SCNNode {
         let root = SCNNode(); root.name = "object:"+item.id.uuidString
         root.simdPosition = SIMD3(Float(item.position.x),Float(item.position.y),Float(item.position.z))
@@ -324,7 +409,30 @@ enum StudioVisualStyle:String,CaseIterable {
             root.addChildNode(child); return root
         }
         let cream = material(.init(x: 0.90,y: 0.87,z: 0.77),roughness: 0.8)
-        let wood = material(.init(x: 0.64,y: 0.43,z: 0.23))
+        let wood = material(.init(x: 0.51,y: 0.34,z: 0.22),roughness:0.48)
+        func grain(_ surface: SCNMaterial) {
+            surface.multiply.contents = tableGrain
+            surface.multiply.mipFilter = .linear
+        }
+        grain(wood)
+        if item.finish == .wood || (item.finish == .matte && [.table,.desk,.conferenceTable,.cabinet].contains(item.family)) {
+            grain(main)
+        } else if item.finish == .fabric {
+            main.multiply.contents = weave
+            main.multiply.mipFilter = .linear
+        }
+        let top = item.colorSource == .preset && item.finish == .matte ? wood : main
+        func textile(_ factor: Double) -> SCNMaterial {
+            guard item.finish == .fabric || item.finish == .matte else { return main }
+            let cloth = material(.init(x:min(1,item.color.x * factor), y:min(1,item.color.y * factor),
+                                       z:min(1,item.color.z * factor)), roughness:0.94)
+            cloth.multiply.contents = weave
+            cloth.multiply.mipFilter = .linear
+            cloth.multiply.wrapS = .repeat
+            cloth.multiply.wrapT = .repeat
+            cloth.multiply.contentsTransform = SCNMatrix4MakeScale(2,2,1)
+            return cloth
+        }
         let dark = material(.init(x: 0.11,y: 0.14,z: 0.15),roughness: 0.3)
         let metal = material(.init(x: 0.65,y: 0.67,z: 0.68),roughness: 0.25,metal: 0.8)
         func box(_ x: Double,_ y: Double,_ z: Double,_ width: Double,_ height: Double,_ depth: Double,_ m: SCNMaterial? = nil,_ rounded: Bool = true) {
@@ -333,14 +441,30 @@ enum StudioVisualStyle:String,CaseIterable {
             geometry.chamferSegmentCount = 3; geometry.materials = [m ?? main]
             let node = SCNNode(geometry: geometry); node.position = SCNVector3(x*w,(y-0.5)*h,z*d); root.addChildNode(node)
         }
+        func cushion(_ x:Double,_ y:Double,_ z:Double,_ sx:Double,_ sy:Double,_ sz:Double,_ fabric:SCNMaterial, lean:Float = 0, wrap:Float = 0) {
+            let size = SIMD3(Float(sx*w), Float(sy*h), Float(sz*d))
+            let shape = upholstery(size,lean:lean,wrap:wrap)
+            shape.materials = [fabric]
+            let node = SCNNode(geometry:shape)
+            node.simdPosition = SIMD3(Float(x*w),Float((y-0.5)*h),Float(z*d))
+            root.addChildNode(node)
+        }
         func cylinder(_ x: Double,_ y: Double,_ z: Double,_ radius: Double,_ height: Double,_ m: SCNMaterial? = nil) {
             let geometry = SCNCylinder(radius: radius*min(w,d),height: height*h)
             geometry.radialSegmentCount = 20; geometry.heightSegmentCount = 1; geometry.materials = [m ?? main]
             let node = SCNNode(geometry: geometry); node.position = SCNVector3(x*w,(y-0.5)*h,z*d); root.addChildNode(node)
         }
-        func legs(_ top: Double) {
-            let thickness = min(min(w,d)*0.15,min(0.06,max(0.015,min(w,d)*0.07)))
-            for x in [-0.40,0.40] { for z in [-0.38,0.38] { box(x,top/2,z,thickness/w,top,thickness/d,wood) } }
+        func legs(_ height: Double) {
+            let radius = min(0.038, min(w,d)*0.047)
+            let support = SCNCone(topRadius:radius,bottomRadius:radius*0.60,height:height*h)
+            support.radialSegmentCount = 16
+            let finish = item.finish == .metal || item.family == .table ? top : wood
+            support.materials = [finish,finish,finish]
+            for x in [-0.4,0.4] { for z in [-0.38,0.38] {
+                let node = SCNNode(geometry:support.copy() as? SCNGeometry)
+                node.position = SCNVector3(x*w,(height-1)*h/2,z*d)
+                root.addChildNode(node)
+            } }
         }
         switch item.family {
         case .car:
@@ -365,22 +489,43 @@ enum StudioVisualStyle:String,CaseIterable {
                 box(0,rise/2,-0.5+(Double(i)+0.5)/12,0.96,rise,1.0/12,wood,false)
             }
         case .sofa:
-            legs(0.17); box(0,0.32,0,0.98,0.30,0.96)
-            box(0,0.73,-0.39,0.98,0.54,0.22)
-            let arm = min(w*0.18,min(0.18,max(0.03,w*0.08)))/w
-            for x in [-0.5+arm/2,0.5-arm/2] { box(x,0.55,0,arm,0.44,0.96) }
+            legs(0.14)
+            box(0,0.25,0,0.96,0.24,0.92,textile(0.84))
+            box(0,0.565,-0.43,0.94,0.61,0.14,textile(0.86))
+            let arm = min(0.15, max(0.055,0.14 / w))
+            for x in [-0.5+arm/2,0.5-arm/2] { cushion(x,0.44,0,arm,0.59,0.98,textile(0.93)) }
             let count = max(1,min(4,Int((w/0.7).rounded())))
-            for i in 0..<count { box(-0.37+0.74*(Double(i)+0.5)/Double(count),0.51,0.07,0.74/Double(count)-0.01,0.12,0.70,cream) }
+            let span = (1 - 2 * arm) / Double(count)
+            let seat = textile(1.04), back = textile(0.97)
+            for i in 0..<count {
+                let x = -0.5 + arm + (Double(i)+0.5)*span
+                cushion(x,0.445,0.085,span-0.003,0.21,0.83,seat)
+                cushion(x,0.757,-0.263,span-0.003,0.486,0.30,back,lean:-0.23)
+            }
         case .bed:
-            legs(0.12); box(0,0.28,0,0.98,0.32,0.98,wood)
-            box(0,0.50,0.02,0.94,0.20,0.94,cream); box(0,0.74,-0.46,0.98,0.52,0.08)
-            for x in w >= 1.2 ? [-0.23,0.23] : [0] { box(x,0.65,-0.28,w >= 1.2 ? 0.40 : 0.80,0.12,0.22) }
+            legs(0.12)
+            box(0,0.235,0,0.98,0.24,0.98,wood)
+            box(0,0.455,0.02,0.94,0.20,0.94,cream)
+            box(0,0.68,-0.46,0.98,0.64,0.08,textile(0.78))
+            cushion(0,0.553,0.15,0.98,0.12,0.695,textile(1.03))
+            box(0,0.606,-0.155,0.98,0.06,0.10,textile(1.12))
+            for x in w >= 1.2 ? [-0.23,0.23] : [0] {
+                cushion(x,0.63,-0.297,w >= 1.2 ? 0.425 : 0.79,0.165,0.19,cream,lean:-0.08)
+            }
+            box(0,0.621,0.32,0.99,0.042,0.20,textile(0.76))
         case .chair:
-            legs(0.46); box(0,0.48,0,0.98,0.12,0.96); box(0,0.76,-0.40,0.96,0.48,0.16)
+            legs(0.44)
+            box(0,0.45,0,0.90,0.055,0.88,item.finish == .metal ? main : wood)
+            cushion(0,0.509,0.045,1.0,0.11,0.91,textile(1.06))
+            for x in [-0.39,0.39] { box(x,0.65,-0.36,0.065,0.46,0.075,item.finish == .metal ? main : wood) }
+            cushion(0,0.835,-0.38,1,0.33,0.24,textile(0.98),lean:-0.14,wrap:0.42)
         case .table:
-            legs(0.92); box(0,0.95,0,1,0.10,1,wood)
+            legs(0.93)
+            for z in [-0.38,0.38] { box(0,0.88,z,0.82,0.095,0.04,top) }
+            for x in [-0.4,0.4] { box(x,0.88,0,0.025,0.095,0.76,top) }
+            box(0,0.965,0,1,0.07,1,top)
         case .desk:
-            box(0,0.96,0,1.0,0.08,1.0,wood)
+            box(0,0.96,0,1.0,0.08,1.0,top)
             box(-0.46,0.46,0,0.06,0.92,0.90,metal)
             box(0.46,0.46,0,0.06,0.92,0.90,metal)
             box(0,0.60,-0.42,0.86,0.50,0.04,main)
@@ -392,16 +537,23 @@ enum StudioVisualStyle:String,CaseIterable {
             for i in 0..<5 {
                 let a = Double(i) * 2 * .pi / 5
                 let dx = sin(a) * 0.30, dz = cos(a) * 0.30
-                box(dx/2,0.06,dz/2,0.06,0.05,0.32,dark)
+                let spoke = SCNBox(width:0.055*w,height:0.045*h,length:0.32*d,chamferRadius:0)
+                spoke.materials = [dark]
+                let node = SCNNode(geometry:spoke)
+                node.simdEulerAngles.y = Float(atan2(dx*w,dz*d))
+                node.simdPosition = SIMD3(Float(dx/2*w),Float(-0.42*h),Float(dz/2*d))
+                node.simdScale.z = Float(hypot(dx*w,dz*d)/(0.30*d))
+                root.addChildNode(node)
+                cylinder(dx,0.032,dz,0.045,0.064,dark)
             }
             cylinder(0,0.25,0,0.05,0.30,metal)
-            box(0,0.45,0.02,0.88,0.10,0.88,dark)
+            cushion(0,0.45,0.02,0.88,0.12,0.88,textile(1.0))
             box(0,0.66,-0.40,0.08,0.45,0.05,metal)
-            box(0,0.74,-0.36,0.82,0.48,0.06,dark)
+            cushion(0,0.74,-0.36,0.82,0.52,0.22,textile(0.93),lean:-0.18,wrap:0.42)
             box(-0.42,0.58,0.02,0.08,0.20,0.52,dark)
             box(0.42,0.58,0.02,0.08,0.20,0.52,dark)
         case .conferenceTable:
-            box(0,0.95,0,1.0,0.10,1.0,wood)
+            box(0,0.95,0,1.0,0.10,1.0,top)
             box(-0.35,0.45,0,0.20,0.88,0.65,metal)
             box(0.35,0.45,0,0.20,0.88,0.65,metal)
             box(0,0.45,0,0.50,0.10,0.10,metal)

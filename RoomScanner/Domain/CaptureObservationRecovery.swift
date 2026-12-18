@@ -80,11 +80,11 @@ enum CaptureObservationRecovery {
             wall.surface.category == .wall && stable.contains { door in
                 door.surface.category == .door && door.surface.parentID == wall.surface.id &&
                 Set(door.snapshots).intersection(wall.snapshots).count >= 3 &&
-                segment(wall.surface).distance(to:center(door.surface)) <= 0.2
+                hosted(door.surface,on:wall.surface)
             }
         }
-        let wallIDs = Set(finalWalls.map(\.id)+supportedWalls.map { $0.surface.id })
-        let doors = stable.filter { $0.surface.category == .door && $0.surface.parentID.map(wallIDs.contains) == true }
+        let hosts = finalWalls.filter { wall in !supportedWalls.contains {$0.surface.id == wall.id} }+supportedWalls.map(\.surface)
+        let doors = stable.filter { door in door.surface.category == .door && hosts.contains { hosted(door.surface,on:$0) } }
         let recovered = supportedWalls+doors
         guard recovered.count <= 64 else { return (final,Report()) }
         var result = final
@@ -121,17 +121,29 @@ enum CaptureObservationRecovery {
         guard walls.allSatisfy({Double($0.surface.dimensions.x)>=1 && missingLength($0.surface,among:room.walls)>=0.8}) else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        let wallIDs = Set(room.walls.map(\.id)+walls.map { $0.surface.id })
-        guard doors.allSatisfy({ $0.surface.parentID.map(wallIDs.contains) == true }),
+        let hosts = room.walls.filter { wall in !walls.contains {$0.surface.id == wall.id} }+walls.map(\.surface)
+        guard doors.allSatisfy({ door in hosts.contains { hosted(door.surface,on:$0) } }),
               walls.allSatisfy({ wall in doors.contains { door in
                   door.surface.parentID == wall.surface.id && Set(door.snapshots).intersection(wall.snapshots).count >= 3 &&
-                  segment(wall.surface).distance(to:center(door.surface)) <= 0.2
+                  hosted(door.surface,on:wall.surface)
               } }) else { throw CocoaError(.fileReadCorruptFile) }
         guard report.applied else { return final }
         var result = final
         let recoveredIDs = Set(report.surfaces.map { $0.surface.id })
         result.rooms[0].surfaces.removeAll { recoveredIDs.contains($0.id) }
         result.rooms[0].surfaces += report.surfaces.map(\.surface); return result
+    }
+    private static func hosted(_ door:ScanSurface,on wall:ScanSurface) -> Bool {
+        guard door.parentID == wall.id,parallel(door,wall) else { return false }
+        let host = segment(wall),aperture = segment(door)
+        // A nearby midpoint alone can attach a perpendicular or overhanging
+        // aperture. Both jambs must be supported by the observed host extent.
+        guard host.distance(to:aperture.start) <= 0.2,host.distance(to:aperture.end) <= 0.2 else { return false }
+        let doorBottom = Double(door.transform.translation.y-door.dimensions.y/2)
+        let doorTop = Double(door.transform.translation.y+door.dimensions.y/2)
+        let wallBottom = Double(wall.transform.translation.y-wall.dimensions.y/2)
+        let wallTop = Double(wall.transform.translation.y+wall.dimensions.y/2)
+        return doorBottom >= wallBottom-0.2 && doorTop <= wallTop+0.2
     }
     private static func extends(_ observed:ScanSurface,_ final:ScanSurface) -> Bool {
         guard parallel(observed,final),observed.dimensions.x > final.dimensions.x+0.8 else { return false }

@@ -5,6 +5,7 @@ import SwiftUI
 struct Plan2DView: View {
     let house: House
     var highlightedWallIDs:Set<UUID> = []
+    var highlightedOpeningIDs:Set<UUID> = []
     var resetRequest:Int = 0
     var architecturalFeatures:[ArchitecturalFeature] = []
     var roofWindows:[InclinedOpening] = []
@@ -334,6 +335,7 @@ struct Plan2DView: View {
         _ = decimalPlaces // Invalidate the drawing when display precision changes.
         var r = PlanRenderer()
         r.options.highlightedWallIDs = highlightedWallIDs
+        r.options.highlightedOpeningIDs = highlightedOpeningIDs
         r.options.architecturalFeatures = architecturalFeatures
         r.options.roofWindows = roofWindows
         r.options.avoidRoomLabelCollisions = avoidRoomLabelCollisions

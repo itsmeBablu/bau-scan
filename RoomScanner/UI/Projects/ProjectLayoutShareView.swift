@@ -49,7 +49,10 @@ struct ProjectExportSheetContent<TopContent: View>: View {
     @State private var busy = false
     @State private var scratch: URL?
     @State private var includeSourceMeshes = false
+    @State private var includeSectionSheets = true
+    @State private var customSectionCuts:[UUID:Segment2D] = [:]
     @State private var savingZIP = false
+    @State private var pendingInvalidation = false
     @State private var requestID = UUID()
 
     @Environment(\.locale) private var locale
@@ -97,6 +100,9 @@ struct ProjectExportSheetContent<TopContent: View>: View {
                 }
                 if needsFloors, let revision {
                     floorsSection(revision)
+                    if selectedItems.contains(.pdf),revision.floors.contains(where:{selectedFloors.contains($0.id) && $0.envelope != nil}) {
+                        sectionOptions(revision)
+                    }
                 }
             }
             .formStyle(.grouped)
@@ -108,15 +114,20 @@ struct ProjectExportSheetContent<TopContent: View>: View {
         .task(id: projectID.uuidString + root.path) {
             await loadProjectState()
         }
+        .onChange(of:sheetWidth) { _,_ in invalidatePreparedFile() }
+        .onChange(of:sheetHeight) { _,_ in invalidatePreparedFile() }
+        .onChange(of:sheetScale) { _,_ in invalidatePreparedFile() }
+        .onChange(of:sheetMargin) { _,_ in invalidatePreparedFile() }
+        .onChange(of:appUnit) { _,_ in invalidatePreparedFile() }
+        .onChange(of:preferences?.units) { _,_ in invalidatePreparedFile() }
+        .onChange(of:locale.identifier) { _,_ in invalidatePreparedFile() }
         .onDisappear {
-            if !busy, let scratch {
-                try? FileManager.default.removeItem(at: scratch)
-            }
+            if !busy,!savingZIP { invalidatePreparedFile() }
         }
         .fileExporter(isPresented: $savingZIP, items: file.map { [$0] } ?? [], contentTypes: [.zip]) { result in
-            if case .failure(let failure) = result {
-                error = failure.localizedDescription
-            }
+            savingZIP = false
+            if case .failure(let failure) = result { error = failure.localizedDescription }
+            if pendingInvalidation { pendingInvalidation = false;invalidatePreparedFile() }
         }
     }
 
@@ -281,7 +292,34 @@ struct ProjectExportSheetContent<TopContent: View>: View {
             }
             if usingAcceptedRevision {
                 NavigationLink("Preview drawing sheets") {
-                    ProjectSheetPreview(revision: revision, projectName: projectName)
+                    ProjectSheetPreview(revision:previewRevision(revision),projectName:projectName,includeSections:includeSectionSheets,sectionCuts:customSectionCuts.filter {selectedFloors.contains($0.key)}.mapValues {[$0]})
+                }.disabled(selectedFloors.isEmpty)
+            }
+        }
+    }
+
+    private func previewRevision(_ source:ProjectLayoutRevision) -> ProjectLayoutRevision {
+        var value = source;value.floors.removeAll {!selectedFloors.contains($0.id)}
+        value.stairLinks?.removeAll {!selectedFloors.contains($0.lowerFloorID) || !selectedFloors.contains($0.upperFloorID)}
+        return value
+    }
+
+    private func sectionOptions(_ revision:ProjectLayoutRevision) -> some View {
+        Section("PDF sections") {
+            Toggle("Include observed section sheets",isOn:Binding(get:{includeSectionSheets},set:{includeSectionSheets = $0;invalidatePreparedFile()}))
+            if includeSectionSheets {
+                Text("Cuts affect drawings only. Saved geometry and measurements are unchanged.").font(.caption).foregroundStyle(.secondary)
+                ForEach(revision.floors.filter {selectedFloors.contains($0.id) && $0.envelope != nil}) { floor in
+                    NavigationLink {
+                        ProjectSectionCutEditor(floor:floor,cut:Binding(get:{customSectionCuts[floor.id]},set:{value in
+                            customSectionCuts[floor.id] = value;invalidatePreparedFile()
+                        }))
+                    } label: {
+                        VStack(alignment:.leading) {
+                            Text(floor.name)
+                            Text(LocalizedStringKey(customSectionCuts[floor.id] == nil ? "Automatic center cuts" : "Custom section cut")).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
                 }
             }
         }
@@ -344,6 +382,10 @@ struct ProjectExportSheetContent<TopContent: View>: View {
     }
 
     private func invalidatePreparedFile() {
+        // A save panel may still be copying this URL. Defer retirement until
+        // that handoff ends; changes must not delete its source mid-copy.
+        if savingZIP { pendingInvalidation = true;return }
+        requestID = UUID()
         if !busy, let scratch {
             try? FileManager.default.removeItem(at: scratch)
             self.scratch = nil
@@ -399,9 +441,9 @@ struct ProjectExportSheetContent<TopContent: View>: View {
 
     private func prepare() async {
         guard canExport else { return }
+        invalidatePreparedFile()
         let request = UUID()
         requestID = request
-        invalidatePreparedFile()
         busy = true
         error = nil
         defer { busy = false }
@@ -425,6 +467,8 @@ struct ProjectExportSheetContent<TopContent: View>: View {
             marginPoints: sheetMargin
         )
         let items = selectedItems
+        let includeSections = includeSectionSheets
+        let sectionCuts = customSectionCuts.filter {selectedFloors.contains($0.key)}.mapValues {[$0]}
         let accepted = usingAcceptedRevision
         let includeCombined = items.count > 1 || items.contains(.pdf) || items.contains(.ifc) || items.contains(.usdz) || items.contains(.usdc) || items.contains(.obj)
         let includeMeshes = hasModelSelection && includeSourceMeshes
@@ -456,6 +500,8 @@ struct ProjectExportSheetContent<TopContent: View>: View {
                     locale: locale,
                     unit: unit,
                     preset: preset,
+                    includeSections: includeSections,
+                    sectionCuts: sectionCuts,
                     floorFolders: false,
                     groupByFormatFolder: true,
                     items: items,
@@ -481,5 +527,51 @@ struct ProjectExportSheetContent<TopContent: View>: View {
                 self.error = error.localizedDescription
             }
         }
+    }
+}
+
+
+private struct ProjectSectionCutEditor:View {
+    let floor:ProjectLayoutRevision.Floor
+    @Binding var cut:Segment2D?
+    @State private var points:[Point2D] = []
+    @Environment(\.dismiss) private var dismiss
+    private var selected:Segment2D? {
+        guard points.count == 2 else { return nil }
+        let value = Segment2D(start:points[0],end:points[1])
+        return value.length.isFinite && value.length>0.001 ? value : nil
+    }
+    var body:some View {
+        Form {
+            Section {
+                Text("Choose two drawing positions for a vertical section. These are not measured points.").font(.caption)
+                FeatureSelectionPlan(house:floor.architecturalHouse,selected:$points,maximumSelectionCount:2,allowsDrawingPositions:true).frame(height:350)
+                Button("Use floor diagonal") {
+                    let b = floor.architecturalHouse.bounds
+                    points = [.init(x:b.minX,y:b.minY),.init(x:b.maxX,y:b.maxY)]
+                }
+                Button("Clear cut points") { points = [] }
+            }
+            if points.count == 2 {
+                Section("Drawing coordinates in metres") {
+                    coordinate("Start X",index:0,x:true)
+                    coordinate("Start Y",index:0,x:false)
+                    coordinate("End X",index:1,x:true)
+                    coordinate("End Y",index:1,x:false)
+                }
+                Button("Use section cut") { if let selected { cut = selected;dismiss() } }.disabled(selected == nil)
+            }
+            Button("Use automatic center cuts") { cut = nil;dismiss() }
+        }.navigationTitle("Section cut")
+            .onAppear { if let cut { points = [cut.start,cut.end] } }
+    }
+    private func coordinate(_ title:String,index:Int,x:Bool) -> some View {
+        TextField(LocalizedStringKey(title),value:Binding(get:{
+            guard points.indices.contains(index) else { return 0 }
+            return x ? points[index].x : points[index].y
+        },set:{value in
+            guard points.indices.contains(index),value.isFinite else { return }
+            if x { points[index].x = value } else { points[index].y = value }
+        }),format:.number)
     }
 }

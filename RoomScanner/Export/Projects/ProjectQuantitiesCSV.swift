@@ -1,6 +1,14 @@
 import Foundation
 
 enum ProjectQuantitiesCSV {
+    static func observedVolumeLines(_ floor:ProjectLayoutRevision.Floor,locale:Locale) -> [String] {
+        let spaces = floor.closedRoomEnvelopes
+        let lines = floor.architecturalHouse.allRooms.sorted {$0.id.uuidString<$1.id.uuidString}.compactMap { room -> String? in
+            guard let volume = spaces[room.id]?.analyze().volume else { return nil }
+            return room.name+" · "+AppLanguage.text("Observed enclosed volume (m³)",locale:locale)+": "+volume.formatted(.number.locale(locale).precision(.fractionLength(3)))
+        }
+        return lines.isEmpty ? [] : lines+[AppLanguage.text("Derived from a closed observed room envelope; physical accuracy unknown.",locale:locale)]
+    }
     static func data(_ report: ProjectReport, locale: Locale, wastePercent: Double? = nil) -> Data {
         let wastePercent = wastePercent ?? report.wastePercent
         let headers = ["Scan","Room","Floor area (m²)","Net wall area (m²)","Projected ceiling area (m²)","Perimeter (m)","Height min (m)","Height max (m)","Volume min (m³)","Volume max (m³)","Doors","Windows","Other openings","Flooring incl. waste (m²)","Paint area incl. waste (m²)"]

@@ -2,6 +2,23 @@ import XCTest
 @testable import RoomScanner
 
 final class ElementMeasurementEntryTests:XCTestCase {
+    func testReviewTargetKeepsHeightSeparateFromWidthAndRequiresCorrectIdentity() {
+        var room = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"Review")
+        let wall = room.walls[0].id,opening = UUID()
+        room.openings = [.init(id:opening,kind:.door,wallID:wall,center:.zero,width:0.9,height:2,sillHeight:0,angle:0,confidence:.high)]
+        let original = room
+        XCTAssertEqual(ElementMeasurementEntry.target(room:room,elementID:opening,quantity:.openingHeight),.init(quantity:.openingHeight,elementID:opening))
+        XCTAssertEqual(ElementMeasurementEntry.target(room:room,elementID:opening),.init(quantity:.openingWidth,elementID:opening))
+        XCTAssertEqual(ElementMeasurementEntry.target(room:room,elementID:wall),.init(quantity:.wallLength,elementID:wall))
+        XCTAssertEqual(ElementMeasurementEntry.target(room:room,elementID:wall,quantity:.clearCeilingHeight),.init(quantity:.clearCeilingHeight,elementID:nil))
+        XCTAssertNil(ElementMeasurementEntry.target(room:room,elementID:wall,quantity:.openingHeight).elementID)
+        XCTAssertNil(ElementMeasurementEntry.target(room:room,elementID:opening,quantity:.wallLength).elementID)
+        XCTAssertNil(ElementMeasurementEntry.target(room:room,elementID:UUID()).elementID)
+        XCTAssertEqual(room,original)
+        room.openings[0].id = wall
+        XCTAssertNil(ElementMeasurementEntry.target(room:room,elementID:wall).elementID)
+    }
+
     func testLocaleAndUnitEntryConvertToMetresWithoutPartialParsing() throws {
         let en = Locale(identifier:"en_US"),de = Locale(identifier:"de_DE")
         XCTAssertEqual(try XCTUnwrap(ElementMeasurementEntry.metres("1,25",unit:.meters,locale:de)),1.25,accuracy:1e-10)

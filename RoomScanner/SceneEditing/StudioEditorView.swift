@@ -14,11 +14,12 @@ struct StudioProjectView: View {
     let storageRoot: URL
     @State private var notes:[ARNote] = []
     @State private var loaded: SceneEditDocument?
+    @State private var scanColors = StudioScanPalette()
     @State private var photos: [SurveyPhotoImage] = []
     @State private var error: String?
     var body: some View {
         Group {
-            if let loaded { StudioEditorView(document: loaded,storageURL: SceneEditStore.url(root: storageRoot,source: seed.source,id: seed.sourceID),photos:photos,notes:notes,notesRoot:ScanVoiceNoteLibrary.root) }
+            if let loaded { StudioEditorView(document: loaded,scanColors: scanColors,storageURL: SceneEditStore.url(root: storageRoot,source: seed.source,id: seed.sourceID),photos:photos,notes:notes,notesRoot:ScanVoiceNoteLibrary.root) }
             else if let error { ContentUnavailableView("Could not open design",systemImage: "exclamationmark.triangle",description: Text(error)) }
             else { DWalkLoadingView(title:"Opening Studio…") }
         }
@@ -52,26 +53,34 @@ struct StudioProjectView: View {
             guard !Task.isCancelled else { return }
             do {
                 let url = SceneEditStore.url(root: storageRoot,source: seed.source,id: seed.sourceID)
-                let document = try await Task.detached { () throws -> SceneEditDocument in
-                    var value = try SceneEditStore.read(url,source: seed.source,id: seed.sourceID) ?? seed
+                let recent = StudioRecentColors.latest
+                let (document, colors) = try await Task.detached { () throws -> (SceneEditDocument,StudioScanPalette) in
+                    let saved = try SceneEditStore.read(url,source: seed.source,id: seed.sourceID)
+                    var value = saved ?? seed
+                    var colors = recent?.id == id ? recent?.palette ?? StudioScanPalette() : StudioScanPalette()
                     if value.originalScanID == nil, id != value.sourceID { value.originalScanID = id }
                     if value.source != .technical {
                         let location = StorageLocation(kind: .local,documentsURL: storageRoot)
                         if value.source == .house {
                             let package = location.housesURL.appendingPathComponent(id.uuidString).appendingPathExtension(FileLayout.housePackageExtension)
+                            value.applyFurnitureShapes(StudioFurnitureShape.read(package:package,house:true))
                             let scans = (try? HousePackage.readStructure(from: package))?.rooms ?? []
+                            colors.fillMissing(from: StudioScanPalette.fromPhotos(loadedPhotos, scans: scans))
                             value.recoverFloorRegions(scans:scans)
                             value.recoverObjectElevations(scans:scans)
                         } else if value.source == .room {
                             let package = location.roomsURL.appendingPathComponent(id.uuidString).appendingPathExtension(FileLayout.packageExtension)
+                            value.applyFurnitureShapes(StudioFurnitureShape.read(package:package,house:false))
                             let scans = (try? RoomPackage.readScan(from: package)).map { [$0] } ?? []
+                            colors.fillMissing(from: StudioScanPalette.fromPhotos(loadedPhotos, scans: scans))
                             value.recoverFloorRegions(scans:scans)
                             value.recoverObjectElevations(scans:scans)
                         }
                     }
-                    return value
+                    if saved == nil { colors.apply(to: &value) }
+                    return (value,colors)
                 }.value
-                try document.validate(); guard !Task.isCancelled else { return }; loaded = document; photos = loadedPhotos; notes = loadedNotes
+                try document.validate(); guard !Task.isCancelled else { return }; scanColors = colors; loaded = document; photos = loadedPhotos; notes = loadedNotes
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
     }
@@ -85,6 +94,7 @@ struct StudioEditorView: View {
     var notesRoot:URL = ScanVoiceNoteLibrary.root
     @State private var selectedNote:ARNote?
     var photos: [SurveyPhotoImage] = []
+    var scanColors = StudioScanPalette()
     @AppStorage("evidence.3d.photos") private var showPhotos = true
     @AppStorage("evidence.3d.audio") private var showNotes = true
     @AppStorage("evidence.3d.pins") private var showPins = true
@@ -128,9 +138,10 @@ struct StudioEditorView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.locale) private var locale
     @Environment(\.colorScheme) private var colorScheme
-    init(document: SceneEditDocument,storageURL: URL,photos: [SurveyPhotoImage] = [],notes:[ARNote] = [],notesRoot:URL = ScanVoiceNoteLibrary.root) {
+    init(document: SceneEditDocument,scanColors: StudioScanPalette = .init(),storageURL: URL,photos: [SurveyPhotoImage] = [],notes:[ARNote] = [],notesRoot:URL = ScanVoiceNoteLibrary.root) {
         self.notes = notes; self.notesRoot = notesRoot
         self.photos = photos
+        self.scanColors = scanColors
         self.storageURL = storageURL
         _session = State(initialValue: SceneEditSession(document))
         _story = State(initialValue: document.shell.stories.first?.index ?? 0)
@@ -840,6 +851,12 @@ struct StudioEditorView: View {
                 }
                 Section("Interior") {
                   if session.document.source != .technical {
+                    if !scanColors.isEmpty {
+                        Button("Use scan colours") {
+                            perform { try session.change { scanColors.apply(to: &$0) } }
+                        }
+                        Text("Approximate colours from the camera. Lighting and shadows affect the match.").font(.caption).foregroundStyle(.secondary)
+                    }
                     Picker("Style",selection: Binding(get: { session.document.interior },set: { value in perform { try session.change { $0.apply(value) } } })) {
                         ForEach(SceneEditDocument.Interior.allCases,id: \.self) { Text(AppLanguage.text($0.rawValue)).tag($0) }
                     }

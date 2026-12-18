@@ -139,13 +139,15 @@ enum ProjectLayoutExporter {
         var areas:ProjectLayoutRevision.Floor.Areas? = nil
     }
 
-    static func write(_ revision:ProjectLayoutRevision,projectName:String,locale:Locale,unit:MeasurementUnit,preset:ProjectSheetPreset = .init(),floorFolders:Bool = false,selection:Selection = .everything,savedReports:[SavedProjectReports.Report] = [],sourceMeshes:ProjectSourceMeshes.Snapshot? = nil,measurementEvidence:ElementMeasurement.Document? = nil,to destination:URL) throws {
+    static func write(_ revision:ProjectLayoutRevision,projectName:String,locale:Locale,unit:MeasurementUnit,preset:ProjectSheetPreset = .init(),includeSections:Bool = true,sectionCuts:[UUID:[Segment2D]] = [:],floorFolders:Bool = false,selection:Selection = .everything,savedReports:[SavedProjectReports.Report] = [],sourceMeshes:ProjectSourceMeshes.Snapshot? = nil,measurementEvidence:ElementMeasurement.Document? = nil,to destination:URL) throws {
         try writeCustom(
             revision,
             projectName:projectName,
             locale:locale,
             unit:unit,
             preset:preset,
+            includeSections:includeSections,
+            sectionCuts:sectionCuts,
             floorFolders:floorFolders,
             items:selection.items,
             acceptedRevision:true,
@@ -165,6 +167,8 @@ enum ProjectLayoutExporter {
         locale:Locale,
         unit:MeasurementUnit,
         preset:ProjectSheetPreset = .init(),
+        includeSections:Bool = true,
+        sectionCuts:[UUID:[Segment2D]] = [:],
         floorFolders:Bool = true,
         groupByFormatFolder:Bool = false,
         items:Set<ExportItem>,
@@ -185,6 +189,14 @@ enum ProjectLayoutExporter {
                 guard let measurementEvidence else { throw ElementDimensionOverride.Failure.invalid }
                 try ElementDimensionOverride.validateEvidence(revision,document:measurementEvidence)
             }
+        }
+        if items.contains(.pdf),includeSections {
+            let ids = Set(revision?.floors.map(\.id) ?? [])
+            guard Set(sectionCuts.keys).isSubset(of:ids),sectionCuts.values.allSatisfy({cuts in
+                (1...8).contains(cuts.count) && cuts.allSatisfy {cut in
+                    cut.length.isFinite && cut.length>0.001 && [cut.start.x,cut.start.y,cut.end.x,cut.end.y].allSatisfy(\.isFinite)
+                }
+            }) else { throw CocoaError(.fileWriteInvalidFileName) }
         }
         if items.contains(.photos) {
             guard photoBundle != nil else { throw CocoaError(.fileNoSuchFile) }
@@ -269,7 +281,7 @@ enum ProjectLayoutExporter {
                     let data:Data
                     if format == .pdf {
                         var sheet = revision; sheet.floors = [floor]; sheet.stairLinks = nil
-                        data = try ProjectDrawingSet.pdf(sheet,projectName:projectName,preset:preset,locale:locale,unit:unit)
+                        data = try ProjectDrawingSet.pdf(sheet,projectName:projectName,preset:preset,locale:locale,unit:unit,includeSections:includeSections,sectionCuts:sectionCuts)
                     } else if format == .png {
                         data = try ProjectDrawingSet.png(revision,floorID:floor.id,projectName:projectName,preset:preset,locale:locale,unit:unit)
                     } else if format == .svg {
@@ -309,7 +321,7 @@ enum ProjectLayoutExporter {
                         AppLanguage.text("Observed floor area",locale:locale)+": "+MeasurementFormat.squareMeters(floor.areas.observedFloorArea,locale:locale),
                         AppLanguage.text("Confirmed stair void area",locale:locale)+": "+MeasurementFormat.squareMeters(floor.areas.confirmedStairVoidArea,locale:locale),
                         AppLanguage.text("Net floor area",locale:locale)+": "+MeasurementFormat.squareMeters(floor.areas.netFloorArea,locale:locale)
-                    ]+RegistrationQuality.lines(floor,locale:locale)+RegistrationQuality.lengthLines(floor,locale:locale)
+                    ]+RegistrationQuality.lines(floor,locale:locale)+RegistrationQuality.lengthLines(floor,locale:locale)+ProjectQuantitiesCSV.observedVolumeLines(floor,locale:locale)
                     let report = ProjectReport(
                         name:projectName+" — "+floor.name,
                         generatedAt:Date(),
@@ -404,7 +416,7 @@ enum ProjectLayoutExporter {
                 try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
                 let name = try combinedFilename(ArchivePath.component(projectName)+"-Drawings",extension:"pdf",in:dir)
                 let rel = groupByFormatFolder ? "PDF/"+name : name
-                try ProjectDrawingSet.pdf(revision,projectName:projectName,preset:preset,locale:locale,unit:unit).write(to:dir.appendingPathComponent(name),options:.atomic)
+                try ProjectDrawingSet.pdf(revision,projectName:projectName,preset:preset,locale:locale,unit:unit,includeSections:includeSections,sectionCuts:sectionCuts).write(to:dir.appendingPathComponent(name),options:.atomic)
                 manifest.files.append(rel)
             }
             if items.contains(.reports) && !savedReports.isEmpty {

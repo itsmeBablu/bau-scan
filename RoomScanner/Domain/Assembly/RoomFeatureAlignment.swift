@@ -196,6 +196,16 @@ struct FeatureSelectionViewport:Equatable {
         return .init(x:size.width/2+(point.x-bounds.center.x)*scale+offset.x,
                      y:size.depth/2-(point.y-bounds.center.y)*scale+offset.y)
     }
+    /// Drawing-coordinate selection only; a screen tap is not measured evidence.
+    func planPoint(at location:Point2D,bounds:Rect2D,size:Size2D) -> Point2D? {
+        guard !bounds.isEmpty,zoom.isFinite,zoom>0,offset.x.isFinite,offset.y.isFinite,
+              location.x.isFinite,location.y.isFinite,size.width>0,size.depth>0 else { return nil }
+        let scale = fitScale(bounds:bounds,size:size)*zoom
+        guard scale.isFinite,scale>0 else { return nil }
+        let result = Point2D(x:bounds.center.x+(location.x-size.width/2-offset.x)/scale,
+                            y:bounds.center.y-(location.y-size.depth/2-offset.y)/scale)
+        return result.x.isFinite && result.y.isFinite ? result : nil
+    }
     private func fitScale(bounds:Rect2D,size:Size2D) -> Double {
         max(0.001,min(max(1,size.width-32)/max(bounds.width,0.1),max(1,size.depth-32)/max(bounds.height,0.1)))
     }

@@ -16,6 +16,63 @@ enum NativeWallFaceReview {
             evaluations.compactMap { $0.reason == nil ? $0.measurement : nil }
         }
     }
+    /// Review only unchanged observations. A split wall or competing matches
+    /// require a local check before a single thickness can represent the wall.
+    static func displayEstimates(_ capture: Capture, for house: House) -> [UUID: Double] {
+        guard house.id == capture.id else { return [:] }
+        let estimates = capture.estimates
+        let counts = Dictionary(grouping: estimates.flatMap(\.wallIDs), by: { $0 })
+        let current = Dictionary(grouping: house.allRooms, by: \.id)
+        var result: [UUID: Double] = [:]
+        for estimate in estimates {
+            guard let value = estimate.thickness, value >= 0.05, value <= 0.60,
+                  let spread = estimate.spread, spread <= 0.02,
+                  estimate.wallIDs.allSatisfy({ counts[$0]?.count == 1 }),
+                  estimate.roomIDs.allSatisfy({ id in
+                      guard let original = capture.house.allRooms.first(where: { $0.id == id }),
+                            let rooms = current[id], rooms.count == 1 else { return false }
+                      let room = rooms[0]
+                      return room.story == original.story && room.transform == original.transform &&
+                          room.walls == original.walls && room.openings == original.openings &&
+                          room.floorPolygon == original.floorPolygon
+                  }) else { continue }
+            for id in estimate.wallIDs { result[id] = value }
+        }
+        return result
+    }
+
+    /// A local reveal can veto a conflicting pair. It cannot establish the
+    /// thickness of the rest of a wall or move either captured face.
+    static func reconciled(_ capture: Capture, for house: House, reveals: OpeningRevealReview.Summary?)
+        -> (estimates: [UUID: Double], conflicts: Set<UUID>) {
+        var estimates = displayEstimates(capture, for: house)
+        var conflicts = Set<UUID>()
+        guard let reveals, reveals.captureID == house.id else { return (estimates, conflicts) }
+        for room in house.allRooms {
+            for wall in room.walls {
+                if let patch = reveals.patch(for:wall.id,in:room), let paired = estimates[wall.id],
+                   abs(patch.metres - paired) > 0.020 { conflicts.insert(wall.id) }
+            }
+            var ranges: [UUID:ClosedRange<Double>] = [:]
+            for opening in room.openings {
+                guard let local = reveals.value(for: opening.id, in: room) else { continue }
+                let id = local.wallID
+                let patch = reveals.patch(for:id,in:room)?.metres
+                let prior = ranges[id]
+                let values = [patch,estimates[id],prior?.lowerBound,prior?.upperBound,local.metres].compactMap { $0 }
+                if let low = values.min(), let high = values.max() {
+                    ranges[id] = low...high
+                    if high - low > 0.020 { conflicts.insert(id) }
+                }
+            }
+        }
+        for pair in capture.estimates where !conflicts.isDisjoint(with: pair.wallIDs) {
+            conflicts.formUnion(pair.wallIDs)
+            for id in pair.wallIDs { estimates[id] = nil }
+        }
+        return (estimates, conflicts)
+    }
+
     /// Caller must supply the original shared-frame StructureBuilder snapshot,
     /// never concatenate independently placed ScanInputs to manufacture a frame.
     static func review(originalSharedFrame original:StructureInput) throws -> Capture {
@@ -60,10 +117,27 @@ enum NativeWallFaceReview {
         return .init(id:original.id,house:house,sourceWallCount:grouped.count,eligibleFaceCount:faces.count,
                      evaluations:SharedWallEstimator.evaluatePairs(faces,occupiedFloors:SharedWallEstimator.occupiedFloors(in:house)))
     }
-    private static func verticalExtent(_ surface:ScanSurface) -> ClosedRange<Double>? {
+    private static func rectangularOutline(_ surface: ScanSurface) -> Bool {
+        var corners = surface.polygonCorners
+        if corners.isEmpty { return true }
+        if corners.count == 5, simd_distance(corners[0], corners[4]) < 1e-6 { corners.removeLast() }
+        guard corners.count == 4 else { return false }
+        let x = surface.dimensions.x / 2, y = surface.dimensions.y / 2
+        let expected: [SIMD3<Float>] = [.init(-x,-y,0), .init(x,-y,0), .init(x,y,0), .init(-x,y,0)]
+        // Permit either winding and any starting vertex, never a crossed quad.
+        return [1, -1].contains { step in
+            (0..<4).contains { start in
+                corners.indices.allSatisfy { i in
+                    simd_distance(corners[i], expected[(start + step * i + 4) % 4]) < 0.001
+                }
+            }
+        }
+    }
+
+    static func verticalExtent(_ surface:ScanSurface) -> ClosedRange<Double>? {
         // Sloped/nonrectangular faces require per-position coverage, not an
         // axis-aligned height box. Leave them unresolved in this first adapter.
-        guard surface.polygonCorners.isEmpty,surface.confidence >= .medium,
+        guard rectangularOutline(surface),surface.confidence >= .medium,
               surface.dimensions.x.isFinite,surface.dimensions.x > 0,
               surface.dimensions.y.isFinite,surface.dimensions.y > 0 else { return nil }
         let up = SIMD3(surface.transform.columns.1.x,surface.transform.columns.1.y,surface.transform.columns.1.z)

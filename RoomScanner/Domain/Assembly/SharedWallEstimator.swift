@@ -50,6 +50,38 @@ enum SharedWallEstimator {
         /// room transforms do not establish a shared native coordinate frame.
         var originalCaptureID:UUID? = nil
     }
+    /// Pair points on a common transverse line. Projecting onto only the
+    /// first face biases tapered walls when room enumeration is reversed.
+    private struct Overlap {
+        let first: Segment2D
+        let second: Segment2D
+        let length: Double
+
+        init?(_ a: Segment2D, _ b: Segment2D) {
+            let u = a.direction, v = b.direction
+            let axis = (u + v * (u.x * v.x + u.y * v.y < 0 ? -1 : 1)).normalized
+            func along(_ point: Point2D) -> Double {
+                let d = point - a.start
+                return d.x * axis.x + d.y * axis.y
+            }
+            let x = along(a.end), y = along(b.start), z = along(b.end)
+            let low = max(0, min(y, z)), high = min(x, max(y, z))
+            guard high > low, x.isFinite, y.isFinite, z.isFinite, abs(z - y) > 1e-10 else { return nil }
+            func onB(_ t: Double) -> Point2D { b.start + (b.end - b.start) * ((t - y) / (z - y)) }
+            length = high - low
+            first = .init(start: a.start + (a.end - a.start) * (low / x), end: a.start + (a.end - a.start) * (high / x))
+            second = .init(start: onB(low), end: onB(high))
+        }
+
+        /// Exclude the same 1 mm boundary band as the previous ray check.
+        /// Float transforms can otherwise make a face overlap its own floor.
+        var interior: [Point2D] {
+            let start = (second.start - first.start).normalized * 0.001
+            let end = (second.end - first.end).normalized * 0.001
+            return [first.start + start, first.end + end, second.end - end, second.start - start]
+        }
+    }
+
     static func estimate(_ a:Face,_ b:Face) -> SharedWallMeasurement {
         evaluate(a,b).measurement
     }
@@ -80,28 +112,33 @@ enum SharedWallEstimator {
               abs(u.x*a.inward.x+u.y*a.inward.y) <= 1e-6,
               abs(v.x*b.inward.x+v.y*b.inward.y) <= 1e-6 else { return unknown(.invalidGeometry) }
         guard a.inward.x*b.inward.x+a.inward.y*b.inward.y < -0.9 else { return unknown(.notOpposing) }
-        func along(_ point:Point2D) -> Double { let d=point-a.segment.start;return d.x*u.x+d.y*u.y }
-        let low = max(0,min(along(b.segment.start),along(b.segment.end)))
-        let high = min(a.segment.length,max(along(b.segment.start),along(b.segment.end)))
-        guard high-low >= settings.minimumOverlap else { return unknown(.shortOverlap) }
+        guard let overlap = Overlap(a.segment, b.segment), overlap.length >= settings.minimumOverlap else {
+            return unknown(.shortOverlap)
+        }
+        // Signed separation varies linearly. Check both limits, even if an
+        // opening hides the crossing or it falls before the first sample.
+        for gap in [overlap.second.start - overlap.first.start, overlap.second.end - overlap.first.end] {
+            guard gap.length > 0.002, gap.x * a.inward.x + gap.y * a.inward.y < 0,
+                  gap.x * b.inward.x + gap.y * b.inward.y > 0 else { return unknown(.wrongSide) }
+        }
         var separations:[Double] = []
         var occluded = 0
-        var wrongSide = 0
         for i in 0..<settings.sampleCount {
-            let p = a.segment.start+u*(low+(high-low)*(Double(i)+0.5)/Double(settings.sampleCount))
-            let q = b.segment.closestPoint(to:p)
+            let t = (Double(i) + 0.5) / Double(settings.sampleCount)
+            let p = overlap.first.start + (overlap.first.end - overlap.first.start) * t
+            let q = overlap.second.start + (overlap.second.end - overlap.second.start) * t
             guard !a.openings.contains(where:{ $0.distance(to:p) < settings.openingExclusion }),!b.openings.contains(where:{ $0.distance(to:q) < settings.openingExclusion }) else { occluded += 1;continue }
-            // Neighboring finished faces must lie behind each room's inward normal.
-            let gap = q-p
-            guard gap.x*a.inward.x+gap.y*a.inward.y < 0,
-                  (-gap.x)*b.inward.x+(-gap.y)*b.inward.y < 0 else { wrongSide += 1;continue }
             separations.append(p.distance(to:q))
         }
-        // A visible contradiction is not an isolated thickness outlier. Keeping
-        // only the convenient half of crossing faces fabricates a narrow wall.
-        guard wrongSide == 0 else { return unknown(.wrongSide,samples:separations.count) }
         guard separations.count >= 3 else { return unknown(occluded > 0 ? .openingOcclusion : .wrongSide,samples:separations.count) }
-        let measurement = SharedWallMeasurement.estimate(roomIDs:[a.roomID,b.roomID],wallIDs:[a.wallID,b.wallID],separations:separations,independentlyRegistered:true)
+        // An opening can mask almost all of a taper. The extrema of
+        // the linear separation occur at the ends of the shared interval.
+        let startGap = overlap.first.start.distance(to: overlap.second.start)
+        let endGap = overlap.first.end.distance(to: overlap.second.end)
+        let fullSpread = abs(startGap - endGap)
+        guard fullSpread <= 0.020 else { return unknown(.unstableSamples,samples:separations.count) }
+        var measurement = SharedWallMeasurement.estimate(roomIDs:[a.roomID,b.roomID],wallIDs:[a.wallID,b.wallID],separations:separations,independentlyRegistered:true)
+        if measurement.thickness != nil { measurement.spread = fullSpread }
         let sorted = separations.sorted(),median = sorted[sorted.count/2],deviations = separations.map { abs($0-median) }.sorted()
         return .init(measurement:measurement,reason:measurement.thickness == nil ? .unstableSamples : nil,sampleCount:separations.count,median:median,medianAbsoluteDeviation:deviations[deviations.count/2])
     }
@@ -186,44 +223,19 @@ extension SharedWallEstimator {
         return result.sorted { $0.id < $1.id }
     }
     private static func blockingFloors(between a:Face,and b:Face,floors:[OccupiedFloor]) -> [UUID] {
-        let u = a.segment.direction
-        func along(_ p:Point2D) -> Double { let d = p-a.segment.start;return d.x*u.x+d.y*u.y }
-        let low = max(0,min(along(b.segment.start),along(b.segment.end)))
-        let high = min(a.segment.length,max(along(b.segment.start),along(b.segment.end)))
+        guard let overlap = Overlap(a.segment, b.segment) else { return [] }
+        let footprint = overlap.interior
+        let bounds = Rect2D.bounding(footprint)
         var blocking = Set<UUID>()
-        for i in 0..<9 {
-            let p = a.segment.start+u*(low+(high-low)*(Double(i)+0.5)/9)
-            let q = b.segment.closestPoint(to:p)
-            guard !a.openings.contains(where:{$0.distance(to:p)<0.1}),!b.openings.contains(where:{$0.distance(to:q)<0.1}) else { continue }
-            let gap = Segment2D(start:p,end:q),bounds = Rect2D.bounding([p,q])
-            for floor in floors where !blocking.contains(floor.roomID) {
-                guard bounds.minX <= floor.bounds.maxX,floor.bounds.minX <= bounds.maxX,
-                      bounds.minY <= floor.bounds.maxY,floor.bounds.minY <= bounds.maxY else { continue }
-                if crossesInterior(gap,polygon:floor.polygon) { blocking.insert(floor.roomID) }
+        // A short corridor or recess can fall entirely between sample rays.
+        // Check the whole common strip against observed same-storey interiors.
+        for floor in floors {
+            guard bounds.minX <= floor.bounds.maxX, floor.bounds.minX <= bounds.maxX,
+                  bounds.minY <= floor.bounds.maxY, floor.bounds.minY <= bounds.maxY else { continue }
+            if Polygon2D.intersectionArea([footprint, floor.polygon]) > 1e-8 {
+                blocking.insert(floor.roomID)
             }
         }
-        return blocking.sorted {$0.uuidString < $1.uuidString}
-    }
-    private static func crossesInterior(_ segment:Segment2D,polygon:[Point2D]) -> Bool {
-        let d = segment.end-segment.start
-        guard segment.length > 0.002 else { return false }
-        var cuts = [0.0,1.0]
-        for i in polygon.indices {
-            let a = polygon[i],b = polygon[(i+1)%polygon.count],edge = b-a
-            let cross = d.x*edge.y-d.y*edge.x
-            guard abs(cross)>1e-12 else { continue }
-            let delta = a-segment.start
-            let t = (delta.x*edge.y-delta.y*edge.x)/cross
-            let v = (delta.x*d.y-delta.y*d.x)/cross
-            if t>0,t<1,v>=0,v<=1 { cuts.append(t) }
-        }
-        cuts.sort()
-        for (start,end) in zip(cuts,cuts.dropFirst()) where (end-start)*segment.length>0.002 {
-            let p = segment.start+d*((start+end)/2)
-            guard Polygon2D.contains(polygon,p) else { continue }
-            let edgeDistance = polygon.indices.map { Segment2D(start:polygon[$0],end:polygon[($0+1)%polygon.count]).distance(to:p) }.min() ?? 0
-            if edgeDistance>0.001 { return true }
-        }
-        return false
+        return blocking.sorted { $0.uuidString < $1.uuidString }
     }
 }

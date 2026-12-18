@@ -1,6 +1,17 @@
 import XCTest
 @testable import RoomScanner
 final class RoomFeatureAlignmentTests:XCTestCase {
+    func testDrawingPositionInversePreservesZoomedPannedCoordinates() throws {
+        let bounds = Rect2D.bounding([.init(x:-2,y:-3),.init(x:8,y:5)]),size = Size2D(width:500,depth:300)
+        let viewport = FeatureSelectionViewport(zoom:5,offset:.init(x:30,y:-40)),point = Point2D(x:1.75,y:0.6)
+        let screen = viewport.screen(point,bounds:bounds,size:size)
+        let restored = try XCTUnwrap(viewport.planPoint(at:screen,bounds:bounds,size:size))
+        XCTAssertEqual(restored.x,point.x,accuracy:1e-10)
+        XCTAssertEqual(restored.y,point.y,accuracy:1e-10)
+        XCTAssertNil(viewport.planPoint(at:screen,bounds:bounds,size:.init(width:0,depth:300)))
+        XCTAssertNil(FeatureSelectionViewport(zoom:.infinity).planPoint(at:screen,bounds:bounds,size:size))
+    }
+
     func testDoorJambsAndCornerRecoverRigidPlacement() throws {
         let expected = Transform2D(translation:.init(x:4,y:3),rotation:0.7)
         let points:[Point2D] = [.init(x:0,y:0),.init(x:0.9,y:0),.init(x:2,y:3)]

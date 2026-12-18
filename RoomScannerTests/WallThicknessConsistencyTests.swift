@@ -40,3 +40,17 @@ final class WallThicknessConsistencyTests:XCTestCase {
         XCTAssertTrue(ProjectFloorReview.messages(floor).contains { $0.contains(issue.id) })
     }
 }
+
+extension WallThicknessConsistencyTests {
+    func testDirectFieldEntryCannotReplaceLockedLengthOrChangeTolerance() throws {
+        let original = floor(thickness: 0.24)
+        let id = try XCTUnwrap(original.house.allRooms.first?.walls.first?.id)
+        let saved = try LayoutMeasurementResolution.recordingLength(.init(wallID: id, metres: 4.01, tolerance: 0.005), in: original)
+        XCTAssertEqual(try LayoutMeasurementResolution.recordingLength(.init(wallID: id, metres: 4.01), in: saved), saved)
+        XCTAssertThrowsError(try LayoutMeasurementResolution.recordingLength(.init(wallID: id, metres: 1), in: saved))
+        XCTAssertThrowsError(try LayoutMeasurementResolution.recordingLength(.init(wallID: UUID(), metres: 1), in: saved))
+        XCTAssertThrowsError(try LayoutMeasurementResolution.recordingLength(.init(wallID: id, metres: .nan), in: saved))
+        XCTAssertEqual(saved.house, original.house)
+        XCTAssertEqual(saved.wallMeasurements, original.wallMeasurements)
+    }
+}

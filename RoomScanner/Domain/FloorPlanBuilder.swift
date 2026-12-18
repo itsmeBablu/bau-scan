@@ -124,8 +124,22 @@ struct FloorPlanBuilder {
     /// Floor elevation: `floor` surface if present, otherwise bottom of walls.
     private func floorLevel(of scan: ScanInput) -> Double {
         if let f = scan.floors.first { return Double(f.transform.translation.y) }
-        let bottoms = scan.walls.map { Double($0.transform.translation.y) - Double($0.dimensions.y) / 2 }
-        return bottoms.min() ?? 0
+        // Without a floor plane, one wall extending below the room must not
+        // raise every window sill. Require a majority cluster of reliable bases.
+        let bases = scan.walls.compactMap { wall -> (Double, Confidence)? in
+            guard wall.dimensions.y > 0 else { return nil }
+            let y = Double(wall.transform.translation.y) - Double(wall.dimensions.y) / 2
+            return y.isFinite ? (y, wall.confidence) : nil
+        }
+        let reliable = bases.filter { $0.1 >= .medium }.map { $0.0 }.sorted()
+        if reliable.count >= 3 {
+            let center = reliable[reliable.count / 2]
+            let cluster = reliable.filter { abs($0 - center) <= 0.03 }
+            if cluster.count > reliable.count / 2 {
+                return (cluster[(cluster.count - 1) / 2] + cluster[cluster.count / 2]) / 2
+            }
+        }
+        return bases.map { $0.0 }.min() ?? 0
     }
 
     // MARK: - Helpers

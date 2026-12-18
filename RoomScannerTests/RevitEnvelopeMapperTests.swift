@@ -1,4 +1,6 @@
 import XCTest
+import PDFKit
+import ImageIO
 @testable import RoomScanner
 final class RevitEnvelopeMapperTests:XCTestCase {
     func testClosedGableIFCSpaceInspectionFixture() throws {
@@ -83,6 +85,77 @@ final class RevitEnvelopeMapperTests:XCTestCase {
         let house = House(id:UUID(),name:"Two attics",stories:[.init(index:0,rooms:[room,second])])
         let floor = ProjectLayoutRevision.Floor(id:UUID(),name:"Attic",order:0,elevation:6,house:house,sources:[],envelope:.init(faces:shell+shifted))
         let original = floor
+        var single = floor;single.house = House(room:room);single.envelope = .init(faces:shell)
+        let cut = Segment2D(start:.init(x:0,y:-2.5),end:.init(x:4,y:-2.5))
+        let section = try XCTUnwrap(single.envelope).section(along:cut,openings:[],elevation:6)
+        XCTAssertEqual(section.lines.count,5)
+        let heights = section.lines.flatMap {[$0.segment.start.y,$0.segment.end.y]}
+        XCTAssertEqual(try XCTUnwrap(heights.min()),6,accuracy:1e-8)
+        XCTAssertEqual(try XCTUnwrap(heights.max()),9,accuracy:1e-8)
+        let roofID = shell[4].id
+        let window = InclinedOpening(id:UUID(),hostFaceID:roofID,corners:[p(2.5,2.5,2),p(3.5,1.5,2),p(3.5,1.5,3),p(2.5,2.5,3)],confirmed:true)
+        let windowCut = try XCTUnwrap(single.envelope).section(along:cut,openings:[window],elevation:6)
+        let roofLines = windowCut.lines.filter {$0.faceID == roofID}
+        XCTAssertEqual(roofLines.count,2)
+        XCTAssertEqual(windowCut.openingCuts.count,1)
+        XCTAssertEqual(windowCut.openingCuts.first?.openingID,window.id)
+        XCTAssertEqual(roofLines.reduce(0){$0+$1.segment.length},sqrt(2),accuracy:1e-8)
+        single.inclinedOpenings = [window]
+        let drawing = try ProjectDrawingSet.pdf(.init(projectID:UUID(),revision:1,floors:[single],unresolved:[]),projectName:"Attic",locale:Locale(identifier:"en"),unit:.meters)
+        let drawingPDF = try XCTUnwrap(PDFDocument(data:drawing))
+        XCTAssertEqual(drawingPDF.pageCount,3)
+        let sectionRevision = ProjectLayoutRevision(projectID:UUID(),revision:1,floors:[single],unresolved:[])
+        let customPDF = try ProjectDrawingSet.pdf(sectionRevision,projectName:"Custom",locale:Locale(identifier:"en"),unit:.meters,sectionCuts:[single.id:[cut]])
+        XCTAssertEqual(PDFDocument(data:customPDF)?.pageCount,2)
+        let planPDF = try ProjectDrawingSet.pdf(sectionRevision,projectName:"Plan",locale:Locale(identifier:"en"),unit:.meters,includeSections:false)
+        XCTAssertEqual(PDFDocument(data:planPDF)?.pageCount,1)
+        let preview = try ProjectDrawingSet.previewPage(sectionRevision,floorID:single.id,projectName:"Preview",preset:.init(),locale:Locale(identifier:"en"),unit:.meters,pageIndex:1)
+        XCTAssertEqual(preview.pageCount,3);XCTAssertEqual(preview.pageIndex,1)
+        let imageSource = try XCTUnwrap(CGImageSourceCreateWithData(preview.png as CFData,nil))
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(imageSource,0,nil))
+        XCTAssertEqual(image.width,842);XCTAssertEqual(image.height,595)
+        let customPreview = try ProjectDrawingSet.previewPage(sectionRevision,floorID:single.id,projectName:"Preview",preset:.init(),locale:Locale(identifier:"en"),unit:.meters,pageIndex:1,sectionCuts:[single.id:[cut]])
+        XCTAssertEqual(customPreview.pageCount,2)
+        let disabledPreview = try ProjectDrawingSet.previewPage(sectionRevision,floorID:single.id,projectName:"Preview",preset:.init(),locale:Locale(identifier:"en"),unit:.meters,pageIndex:9,includeSections:false)
+        XCTAssertEqual(disabledPreview.pageCount,1);XCTAssertEqual(disabledPreview.pageIndex,0)
+        XCTAssertNotEqual(preview.png,disabledPreview.png)
+        XCTAssertThrowsError(try ProjectDrawingSet.previewPage(sectionRevision,floorID:single.id,projectName:"Preview",preset:.init(),locale:Locale(identifier:"en"),unit:.meters,pageIndex:-1))
+        XCTAssertThrowsError(try ProjectDrawingSet.pdf(sectionRevision,projectName:"Missed cut",locale:Locale(identifier:"en"),unit:.meters,sectionCuts:[single.id:[.init(start:.init(x:-100,y:-100),end:.init(x:-99,y:-100))]])) { error in
+            XCTAssertTrue(error.localizedDescription.contains("drawable observed section"))
+        }
+        let diagonal = Segment2D(start:.init(x:0,y:-5),end:.init(x:4,y:0))
+        let diagonalSection = try XCTUnwrap(single.envelope).section(along:diagonal,openings:[],elevation:6)
+        let reversedSection = try XCTUnwrap(single.envelope).section(along:.init(start:diagonal.end,end:diagonal.start),openings:[],elevation:6)
+        let lengths = diagonalSection.lines.map {$0.segment.length}.sorted(),reverseLengths = reversedSection.lines.map {$0.segment.length}.sorted()
+        XCTAssertEqual(lengths.count,reverseLengths.count)
+        for (a,b) in zip(lengths,reverseLengths) { XCTAssertEqual(a,b,accuracy:1e-8) }
+        XCTAssertEqual(drawingPDF.page(at:1)?.bounds(for:.mediaBox).size,CGSize(width:842,height:595))
+        XCTAssertTrue(drawingPDF.page(at:1)?.string?.contains("Cut location") == true)
+        XCTAssertTrue(drawingPDF.page(at:1)?.string?.contains("Opening") == true)
+        XCTAssertTrue(drawingPDF.page(at:1)?.string?.contains("1:25") == true)
+        XCTAssertTrue(drawingPDF.page(at:2)?.string?.contains("Physical accuracy unknown") == true)
+        var tall = single
+        tall.envelope?.faces = shell.map { face in
+            var face = face;face.vertices = face.vertices.map {p($0.x,$0.y*10,$0.z)};return face
+        }
+        tall.inclinedOpenings = []
+        let tallRevision = ProjectLayoutRevision(projectID:UUID(),revision:1,floors:[tall],unresolved:[])
+        let selectedScale = ProjectSheetPreset(scaleDenominator:50)
+        XCTAssertNoThrow(try ProjectDrawingSet.pdf(tallRevision,projectName:"Tall attic",preset:selectedScale,locale:Locale(identifier:"en"),unit:.meters,includeSections:false))
+        XCTAssertThrowsError(try ProjectDrawingSet.pdf(tallRevision,projectName:"Tall attic",preset:selectedScale,locale:Locale(identifier:"en"),unit:.meters))
+        if let path = ProcessInfo.processInfo.environment["DWALK_MULTISHELL_INSPECTION"] {
+            let root = URL(fileURLWithPath:path,isDirectory:true)
+            try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+            try drawing.write(to:root.appendingPathComponent("sections.pdf"))
+            let provider = try XCTUnwrap(CGDataProvider(data:drawing as CFData)),document = try XCTUnwrap(CGPDFDocument(provider))
+            let page = try XCTUnwrap(document.page(at:2)),rect = CGRect(x:0,y:0,width:1200,height:850)
+            let context = try XCTUnwrap(CGContext(data:nil,width:1200,height:850,bitsPerComponent:8,bytesPerRow:0,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.setFillColor(CGColor(gray:1,alpha:1));context.fill(rect)
+            context.concatenate(page.getDrawingTransform(.mediaBox,rect:rect,rotate:0,preserveAspectRatio:true));context.drawPDFPage(page)
+            let png = try XCTUnwrap(PlanRenderer.encodePNG(XCTUnwrap(context.makeImage())))
+            try png.write(to:root.appendingPathComponent("section.png"))
+        }
+        XCTAssertEqual(floor,original)
         func spaces(_ candidate:ProjectLayoutRevision.Floor) -> [UUID:RevitEnvelopeMapper.ClosedSpace] {
             RevitEnvelopeMapper.closedSpaces(candidate,model:IFCModel(options:.init(),key:"rooms",name:"Rooms"))
         }
@@ -107,8 +180,47 @@ final class RevitEnvelopeMapperTests:XCTestCase {
                 }
             }
         }
+        let volumeLines = ProjectQuantitiesCSV.observedVolumeLines(floor,locale:Locale(identifier:"en"))
+        XCTAssertEqual(volumeLines.filter {$0.contains("40.000")}.count,2)
+        XCTAssertTrue(volumeLines.last?.contains("physical accuracy unknown") == true)
+        let report = ProjectReport(name:"Two attics",generatedAt:Date(),notes:"",scans:[.init(title:floor.name,house:floor.architecturalHouse,detailLines:volumeLines)],photos:[],unresolved:[])
+        let pdf = try ProjectReportRenderer.pdf(report,locale:Locale(identifier:"en"),includePhotos:false)
+        let pdfText = try XCTUnwrap(PDFDocument(data:pdf)?.string)
+        XCTAssertTrue(pdfText.contains("Observed enclosed volume"))
+        XCTAssertEqual(pdfText.components(separatedBy:"40.000").count-1,2)
+        let german = ProjectQuantitiesCSV.observedVolumeLines(floor,locale:Locale(identifier:"de"))
+        XCTAssertEqual(german.filter {$0.contains("40,000")}.count,2)
+        XCTAssertTrue(german.first?.contains("Beobachtetes umschlossenes Volumen") == true)
+#if os(macOS)
+        // Exercise the actual accepted-layout archive route, not only the PDF
+        // helper, and read the published floor report with PDFKit.
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:directory) }
+        let zip = directory.appendingPathComponent("Observed.zip"),unpacked = directory.appendingPathComponent("unpacked")
+        let accepted = ProjectLayoutRevision(projectID:UUID(),revision:3,floors:[floor],unresolved:[])
+        try ProjectLayoutExporter.write(accepted,projectName:"Observed",locale:Locale(identifier:"en"),unit:.meters,floorFolders:true,selection:.reports,to:zip)
+        let unzip = Process();unzip.executableURL = URL(fileURLWithPath:"/usr/bin/unzip");unzip.arguments = ["-q",zip.path,"-d",unpacked.path]
+        try unzip.run();unzip.waitUntilExit();XCTAssertEqual(unzip.terminationStatus,0)
+        let invalid = directory.appendingPathComponent("invalid.zip"),retained = Data("retained existing export".utf8)
+        try retained.write(to:invalid)
+        XCTAssertThrowsError(try ProjectLayoutExporter.write(sectionRevision,projectName:"Observed",locale:Locale(identifier:"en"),unit:.meters,sectionCuts:[UUID():[cut]],selection:.pdf,to:invalid))
+        XCTAssertEqual(try Data(contentsOf:invalid),retained)
+        let customZip = directory.appendingPathComponent("custom.zip"),customOut = directory.appendingPathComponent("custom")
+        try ProjectLayoutExporter.write(sectionRevision,projectName:"Custom",locale:Locale(identifier:"en"),unit:.meters,sectionCuts:[single.id:[cut]],floorFolders:true,selection:.pdf,to:customZip)
+        let extract = Process();extract.executableURL = URL(fileURLWithPath:"/usr/bin/unzip");extract.arguments = ["-q",customZip.path,"-d",customOut.path]
+        try extract.run();extract.waitUntilExit();XCTAssertEqual(extract.terminationStatus,0)
+        for path in ["Custom/Floors/00_Attic/00_Attic.pdf","Custom/Custom-Drawings.pdf"] {
+            XCTAssertEqual(PDFDocument(url:customOut.appendingPathComponent(path))?.pageCount,2)
+        }
+        let reportURL = unpacked.appendingPathComponent("Observed/Floors/00_Attic/00_Attic-Report.pdf")
+        let publishedText = try XCTUnwrap(PDFDocument(url:reportURL)?.string)
+        XCTAssertEqual(publishedText.components(separatedBy:"40.000").count-1,2)
+        XCTAssertTrue(publishedText.contains("physical accuracy unknown"))
+#endif
         var incomplete = floor;incomplete.envelope?.faces.removeLast()
         XCTAssertTrue(spaces(incomplete).isEmpty)
+        XCTAssertTrue(ProjectQuantitiesCSV.observedVolumeLines(incomplete,locale:Locale(identifier:"en")).isEmpty)
         var inferred = floor;inferred.envelope?.faces[0].inferred = true
         XCTAssertTrue(spaces(inferred).isEmpty)
         var mismatch = floor;mismatch.house.stories[0].rooms[1].transform.translation.x += 1

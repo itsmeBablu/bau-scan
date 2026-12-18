@@ -26,6 +26,7 @@ struct PlanRenderer {
         var architecturalFeatures:[ArchitecturalFeature] = []
         var roofWindows:[InclinedOpening] = []
         var highlightedWallIDs:Set<UUID> = []
+        var highlightedOpeningIDs:Set<UUID> = []
         var reviewNotice:String? = nil
         var showScaleBar = false
         var showDimensions = true
@@ -602,6 +603,21 @@ struct PlanRenderer {
             ctx.setLineDash(phase: 0, lengths: [])
         }
 
+        if options.highlightedOpeningIDs.contains(o.id) {
+            // Review overlay only. Retain the original symbol/dimensions and
+            // identify both jambs so a long host wall is not the selected item.
+            ctx.saveGState()
+            ctx.setLineDash(phase:0,lengths:[])
+            ctx.setStrokeColor(CGColor(red:1,green:0.48,blue:0,alpha:1))
+            ctx.setLineWidth(2)
+            ctx.move(to:a);ctx.addLine(to:b);ctx.strokePath()
+            ctx.setFillColor(CGColor(gray:1,alpha:1))
+            for point in [a,b] {
+                ctx.addEllipse(in:.init(x:point.x-3,y:point.y-3,width:6,height:6))
+                ctx.drawPath(using:.fillStroke)
+            }
+            ctx.restoreGState()
+        }
         if options.showOpeningDimensions {
             let widthStr = MeasurementFormat.openingWidth(o.width, unit: options.unit, locale: options.locale)
             let heightStr = MeasurementFormat.openingHeight(o.height, unit: options.unit, locale: options.locale)

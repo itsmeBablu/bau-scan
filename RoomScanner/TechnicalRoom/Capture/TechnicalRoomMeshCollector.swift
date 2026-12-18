@@ -3,6 +3,25 @@ import ARKit
 
 /// Copies one bounded snapshot on request, never retains Metal buffer pointers.
 enum TechnicalRoomMeshCollector {
+    /// Caller owns the read lock for the lifetime of this call.
+    static func cameraColor(_ image: CVPixelBuffer, x: Int, y: Int, kr: Double, kb: Double) -> TechnicalPoint3? {
+        let pixelFormat = CVPixelBufferGetPixelFormatType(image)
+        guard pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange || pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+              x >= 0, y >= 0, x < CVPixelBufferGetWidth(image), y < CVPixelBufferGetHeight(image),
+              let yPlane = CVPixelBufferGetBaseAddressOfPlane(image, 0),
+              let uvPlane = CVPixelBufferGetBaseAddressOfPlane(image, 1) else { return nil }
+        let rawY = Double(yPlane.load(fromByteOffset: y * CVPixelBufferGetBytesPerRowOfPlane(image, 0) + x, as: UInt8.self))
+        let uvOffset = (y / 2) * CVPixelBufferGetBytesPerRowOfPlane(image, 1) + (x / 2) * 2
+        let video = pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        let luma = video ? (rawY - 16) / 219 : rawY / 255
+        let cb = (Double(uvPlane.load(fromByteOffset: uvOffset, as: UInt8.self)) - 128) / (video ? 224 : 255)
+        let cr = (Double(uvPlane.load(fromByteOffset: uvOffset + 1, as: UInt8.self)) - 128) / (video ? 224 : 255)
+        let r = luma + 2 * (1 - kr) * cr
+        let b = luma + 2 * (1 - kb) * cb
+        let g = (luma - kr * r - kb * b) / (1 - kr - kb)
+        return .init(x: min(1, max(0, r)), y: min(1, max(0, g)), z: min(1, max(0, b)))
+    }
+
     static func snapshot(frame: ARFrame, alignmentVerified: Bool, maximumVertices: Int = 250_000,includeColors: Bool = true,maximumTriangles: Int = .max,anchorIDs:Set<UUID>? = nil) -> TechnicalMeshSnapshot {
         let image = frame.capturedImage
         let depth = includeColors ? (frame.sceneDepth ?? frame.smoothedSceneDepth)?.depthMap : nil
@@ -23,8 +42,6 @@ enum TechnicalRoomMeshCollector {
         func sample(_ world: SIMD4<Float>) -> TechnicalPoint3? {
             // Only colour points visible in this frame, checked against LiDAR depth.
             guard supported, let depth,
-                  let yPlane = CVPixelBufferGetBaseAddressOfPlane(image, 0),
-                  let uvPlane = CVPixelBufferGetBaseAddressOfPlane(image, 1),
                   let depthBase = CVPixelBufferGetBaseAddress(depth) else { return nil }
             let p = cameraInverse * world
             let distance = -p.z
@@ -38,16 +55,7 @@ enum TechnicalRoomMeshCollector {
             let measured = depthBase.advanced(by: dy * CVPixelBufferGetBytesPerRow(depth) + dx * 4).load(as: Float.self)
             guard measured.isFinite, measured > 0, abs(measured - distance) < 0.08 else { return nil }
             let x = Int(u), y = Int(v)
-            let rawY = Double(yPlane.load(fromByteOffset: y * CVPixelBufferGetBytesPerRowOfPlane(image, 0) + x, as: UInt8.self))
-            let uvOffset = (y / 2) * CVPixelBufferGetBytesPerRowOfPlane(image, 1) + (x / 2) * 2
-            let video = pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-            let luma = video ? (rawY - 16) / 219 : rawY / 255
-            let cb = (Double(uvPlane.load(fromByteOffset: uvOffset, as: UInt8.self)) - 128) / (video ? 224 : 255)
-            let cr = (Double(uvPlane.load(fromByteOffset: uvOffset + 1, as: UInt8.self)) - 128) / (video ? 224 : 255)
-            let r = luma + 2 * (1 - kr) * cr
-            let b = luma + 2 * (1 - kb) * cb
-            let g = (luma - kr * r - kb * b) / (1 - kr - kb)
-            return .init(x: min(1, max(0, r)), y: min(1, max(0, g)), z: min(1, max(0, b)))
+            return cameraColor(image, x:x, y:y, kr:kr, kb:kb)
         }
         var patches: [TechnicalMeshSnapshot.Patch] = []
         var count = 0

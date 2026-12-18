@@ -71,6 +71,12 @@ Supported shallow attic seam defect fixed in existing observed-face reconstructi
 
 **Sections 20–21: not implemented as the requested controlled modeling workflow.** Existing Google AI functionality is not completion. Create scan-to-dwalkscan skill using skill-authoring instructions when this phase begins. Restrict operations to validated structured JSON proposals; inspect sources, use calibrated evidence, render matched views and iterate with discrepancies. Engineering geometry requires user approval. Maintain observed/scan-derived/manual/reconstructed/AI-inferred/designed/user-verified provenance; unverified AI cannot enter engineering IFC, certified reports, takeoffs or calculations. Never upload voice notes.
 
+## Observed engineering drawings increment — 13 December
+
+Accepted PDF drawing sets now include initial automatic center sections of retained envelope geometry, with cut-location keys, opening gaps/labels, elevation, explicit print scale and incomplete/inferred scope. Floor PNG/preview remains plan-only. Generated section geometry and PDF text/scale/clipping have synthetic tests and a locally inspected raster. Export-only custom two-point cuts and an include/exclude control are now implemented with zoom/pan/coordinate editing and immutable per-floor/combined PDF routing; phone interaction acceptance is still open. Stair-void sections, facade elevations, broader architecture/MEP sections, whole-building coordination and physical/reader acceptance remain unfinished; this is not the final drawings outcome.
+
+Drawing preview follow-up: actual PDF plan/room-key/section pages can now be selected before export, with matching selected floors/cuts/options and bounded PNG rasterization. Paper/scale/unit changes invalidate cached/in-flight prepared artifacts. iOS34 focused checks and final simulator build passed; native UI/sharing lifecycle acceptance remains open. See PROGRESS.md.
+
 ## Cross-cutting work (sections 27–33)
 
 - Workspaces: evolve Survey, CAD Studio, Technik, Reality, Studio AI, BIM and Deliverables coherently using existing navigation; preserve latest Liquid Glass UI.

@@ -3,6 +3,39 @@ import CoreGraphics
 @testable import RoomScanner
 
 final class PlanRendererTests: XCTestCase {
+    func testOpeningReviewHighlightsOnlySelectedJambsInTransformedRoom() throws {
+        var room = FloorPlanBuilder().build(from:SyntheticRooms.rectangularRoom().scan,name:"Review")
+        room.floorPolygon = [.zero,.init(x:4,y:0),.init(x:4,y:3),.init(x:0,y:3)]
+        room.transform = .init(translation:.init(x:7,y:-3),rotation:0.41)
+        room.walls = [];room.objects = []
+        let first = UUID(),second = UUID()
+        room.openings = [first,second].enumerated().map { index,id in
+            .init(id:id,kind:.opening,wallID:nil,center:.init(x:index == 0 ? 1 : 3,y:1),width:0.7,height:2,sillHeight:0,angle:0,confidence:.high)
+        }
+        let original = room,house = House(room:room),size = CGSize(width:800,height:600)
+        var renderer = PlanRenderer();renderer.options.mode = .fill
+        renderer.options.showDimensions = false;renderer.options.showOpeningDimensions = false
+        renderer.options.showObjects = false;renderer.options.showRoomLabels = false
+        func orangeX(_ image:CGImage) throws -> [Int] {
+            let (data,stride) = try XCTUnwrap(pixels(image))
+            return (0..<image.height).flatMap { y in (0..<image.width).filter { x in
+                let i = y*stride+x*4
+                return data[i]>230 && data[i+1]>80 && data[i+1]<160 && data[i+2]<40
+            } }
+        }
+        XCTAssertTrue(try orangeX(XCTUnwrap(renderer.image(house,pixels:size))).isEmpty)
+        renderer.options.highlightedOpeningIDs = [first]
+        let a = try orangeX(XCTUnwrap(renderer.image(house,pixels:size)))
+        XCTAssertGreaterThan(a.count,20)
+        renderer.options.highlightedOpeningIDs = [second]
+        let b = try orangeX(XCTUnwrap(renderer.image(house,pixels:size)))
+        XCTAssertGreaterThan(b.count,20)
+        XCTAssertLessThan(Double(a.reduce(0,+))/Double(max(1,a.count))+50,Double(b.reduce(0,+))/Double(max(1,b.count)))
+        renderer.options.highlightedOpeningIDs = [UUID()]
+        XCTAssertTrue(try orangeX(XCTUnwrap(renderer.image(house,pixels:size))).isEmpty)
+        XCTAssertEqual(room,original)
+    }
+
     func testMeasuredTextOccupancyUsesDrawnGlyphRotationAndBaseline() throws {
         let context = try XCTUnwrap(CGContext(data:nil,width:400,height:400,bitsPerComponent:8,bytesPerRow:0,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
         let renderer = PlanRenderer(),center = CGPoint(x:200,y:200)

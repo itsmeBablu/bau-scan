@@ -189,3 +189,80 @@ extension ArchitecturalEnvelope {
         return Polygon2D.triangulation(flat).complete
     }
 }
+
+extension ArchitecturalEnvelope {
+    struct SectionLine {
+        var faceID:UUID
+        var segment:Segment2D
+        var inferred:Bool
+    }
+    struct SectionOpening {
+        var openingID:UUID
+        var segment:Segment2D
+    }
+    struct Section {
+        var lines:[SectionLine]
+        var omittedCoplanar:Set<UUID>
+        var openingCuts:[SectionOpening] = []
+    }
+    /// Vertical cut through actual opening-cut polygons. X is distance along
+    /// the selected plan line, Y is accepted building height, all in metres.
+    /// Numerical interval union removes triangulation seams, never real gaps.
+    func section(along cut:Segment2D,openings:[InclinedOpening],elevation:Double) throws -> Section {
+        guard cut.length.isFinite,cut.length>0.001,elevation.isFinite,faces.count<=2000,openings.count<=2000,
+              faces.reduce(0,{$0+$1.vertices.count})<=10_000,
+              [cut.start.x,cut.start.y,cut.end.x,cut.end.y].allSatisfy(\.isFinite) else { throw CocoaError(.fileReadCorruptFile) }
+        let d = cut.direction,epsilon = 1e-8
+        func side(_ p:TechnicalPoint3) -> Double { let v = Point2D(x:p.x,y:-p.z)-cut.start;return v.x*d.y-v.y*d.x }
+        func project(_ p:TechnicalPoint3) -> Point2D { let v = Point2D(x:p.x,y:-p.z)-cut.start;return .init(x:v.x*d.x+v.y*d.y,y:p.y+elevation) }
+        var result = Section(lines:[],omittedCoplanar:[])
+        for face in faces where face.kind != .stairVoid {
+            try Task.checkCancellation()
+            guard ArchitecturalEnvelope.validPolygon(face) else { throw CocoaError(.fileReadCorruptFile) }
+            if face.vertices.allSatisfy({abs(side($0))<=epsilon}) { result.omittedCoplanar.insert(face.id);continue }
+            var segments:[Segment2D] = []
+            for polygon in try EnvelopeOpeningCuts.polygons(face:face,openings:openings) {
+                var hits:[Point2D] = []
+                func add(_ p:TechnicalPoint3) {
+                    let q = project(p)
+                    if !hits.contains(where:{$0.distance(to:q)<=epsilon}) { hits.append(q) }
+                }
+                for i in polygon.indices {
+                    let a = polygon[i],b = polygon[(i+1)%polygon.count],sa = side(a),sb = side(b)
+                    if abs(sa)<=epsilon { add(a) }
+                    if (sa < -epsilon && sb > epsilon) || (sa > epsilon && sb < -epsilon) {
+                        let t = sa/(sa-sb)
+                        add(.init(x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t))
+                    }
+                }
+                guard hits.count>=2 else { continue }
+                var longest:Segment2D?
+                for i in hits.indices { for j in hits.indices where j>i {
+                    let candidate = Segment2D(start:hits[i],end:hits[j])
+                    if candidate.length>(longest?.length ?? epsilon) { longest = candidate }
+                } }
+                if let longest { segments.append(longest) }
+            }
+            guard let first = segments.first else { continue }
+            let axis = first.direction,origin = first.start
+            func parameter(_ p:Point2D) -> Double { let v=p-origin;return v.x*axis.x+v.y*axis.y }
+            let intervals = segments.map { edge in (min(parameter(edge.start),parameter(edge.end)),max(parameter(edge.start),parameter(edge.end))) }.sorted {$0.0<$1.0}
+            var merged:[(Double,Double)] = []
+            for interval in intervals {
+                if let last = merged.last,interval.0<=last.1+epsilon { merged[merged.count-1].1 = max(last.1,interval.1) }
+                else { merged.append(interval) }
+            }
+            result.lines += merged.map { .init(faceID:face.id,segment:.init(start:origin+axis*$0.0,end:origin+axis*$0.1),inferred:face.inferred) }
+        }
+        for opening in openings where opening.confirmed {
+            let hosts = faces.filter {$0.id == opening.hostFaceID}
+            guard hosts.count == 1,let host = hosts.first else { throw CocoaError(.fileReadCorruptFile) }
+            _ = try opening.measure(host:host)
+            // Locate the aperture without inventing glass or a reveal solid.
+            let aperture = ArchitecturalEnvelope(faces:[.init(id:opening.id,kind:.window,vertices:opening.corners,inferred:false)])
+            let intersection = try aperture.section(along:cut,openings:[],elevation:elevation)
+            result.openingCuts += intersection.lines.map {.init(openingID:opening.id,segment:$0.segment)}
+        }
+        return result
+    }
+}

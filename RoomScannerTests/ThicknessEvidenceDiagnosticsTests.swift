@@ -53,4 +53,18 @@ final class ThicknessEvidenceDiagnosticsTests:XCTestCase {
         var bad = b;bad.segment.start.x = .nan
         XCTAssertEqual(SharedWallEstimator.evaluate(a,bad).reason,.invalidGeometry)
     }
+
+    func testOpeningCannotHideTaperAtFarEnd() throws {
+        var (a,b) = faces()
+        a.openings = [.init(start:.init(x:1.5,y:0),end:.init(x:4,y:0))]
+        b.segment.end.y += 0.04
+        b.inward = b.segment.leftNormal
+        let rejected = SharedWallEstimator.evaluate(a,b)
+        XCTAssertEqual(rejected.sampleCount,3)
+        XCTAssertEqual(rejected.reason,.unstableSamples)
+        XCTAssertNil(rejected.measurement.thickness)
+        b.segment.end.y -= 0.03
+        b.inward = b.segment.leftNormal
+        XCTAssertEqual(try XCTUnwrap(SharedWallEstimator.estimate(a,b).spread),0.01,accuracy:0.0001)
+    }
 }

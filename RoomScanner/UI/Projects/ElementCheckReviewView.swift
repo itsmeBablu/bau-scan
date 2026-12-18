@@ -85,7 +85,7 @@ private struct ElementReviewHistoryView:View {
                     if let snapshot = document.snapshots.first(where:{$0.id == event.snapshotID}) {
                         NavigationLink {
                             List {
-                                Plan2DView(house:House(room:snapshot.room),highlightedWallIDs:Set(event.elementID.map { [$0] } ?? [])).frame(height:350)
+                                Plan2DView(house:House(room:snapshot.room),highlightedWallIDs:Set(event.elementID.map { [$0] } ?? []),highlightedOpeningIDs:Set(event.elementID.map { [$0] } ?? [])).frame(height:350)
                                 Text(event.note)
                                 ElementLinkedNoteRows(ids:event.noteIDs,notes:notes)
                                 Text(AppLanguage.text(event.status.title,locale:locale))
@@ -150,7 +150,7 @@ private struct ElementCheckDetailView:View {
     var body:some View {
         List {
             if let room = floor.observationHouse.allRooms.first(where:{$0.id == flag.roomID}) {
-                Plan2DView(house:House(room:room),highlightedWallIDs:flag.wallIDs).frame(height:350)
+                Plan2DView(house:House(room:room),highlightedWallIDs:flag.wallIDs,highlightedOpeningIDs:Set(flag.elementID.map { [$0] } ?? [])).frame(height:350)
                 Text(room.name)
                 Text(flag.elementID?.uuidString ?? flag.roomID.uuidString).font(.caption).textSelection(.enabled)
                 if let value = flag.value { Text("Observed value: \(value,format:.number.precision(.fractionLength(3))) m") }
@@ -165,7 +165,7 @@ private struct ElementCheckDetailView:View {
                 }
                 if let context {
                     NavigationLink("Record measurement evidence") {
-                        ElementMeasurementEntryView(floor:$floor,context:context,roomID:room.id,initialElementID:flag.elementID,allowsApplying:allowsMeasurements)
+                        ElementMeasurementEntryView(floor:$floor,context:context,roomID:room.id,initialElementID:flag.elementID,initialQuantity:measurementQuantity,allowsApplying:allowsMeasurements)
                     }
                 }
                 if context?.onRescanRoom != nil {
@@ -239,6 +239,14 @@ private struct ElementCheckDetailView:View {
                 Button("OK") { error = nil }
             } message: { Text(error ?? "") }
     }
+    private var measurementQuantity:ElementMeasurement.Quantity? {
+        switch flag.reason {
+        case .openingHeight:return .openingHeight
+        case .openingWidth:return .openingWidth
+        case .heightSurrogate:return .clearCeilingHeight
+        default:return nil
+        }
+    }
     private func saveNote() {
         guard let context,let document,!busy else { return }
         let snapshot = floor,roomID = flag.roomID,elementID = flag.elementID,text = note,selectedStatus = status
@@ -259,11 +267,31 @@ private struct ElementCheckDetailView:View {
 /// Final save precedes review. Continuous multi-room capture is never interrupted.
 struct SavedElementCheckReview:View {
     let house:House
+    var reveals: OpeningRevealReview.Summary? = nil
+    @AppStorage("measurementUnit") private var appUnit: MeasurementUnit = .both
+    @Environment(\.projectPreferences) private var preferences
+    @Environment(\.locale) private var locale
     let done:() -> Void
     var body:some View {
         NavigationStack {
             List {
                 Text("Scan saved. Review each floor; checks do not change the original.")
+                if let reveals, !reveals.entries.isEmpty {
+                    Section("Wall thickness at openings") {
+                        ForEach(house.allRooms) { room in
+                            ForEach(Array(room.openings.enumerated()), id: \.element.id) { index, opening in
+                                if let result = reveals.value(for: opening.id, in: room) {
+                                    VStack(alignment: .leading) {
+                                        Text(RoomNaming.displayName(room.name, label: room.label, locale: locale)
+                                             + " · " + AppLanguage.text(opening.kind == .door ? "opening.door" : "opening.window", locale: locale)
+                                             + " #"+String(index + 1))
+                                        RevealMeasurementRow(result: result, unit: ProjectPreferenceResolution.unit(preferences, appDefault: appUnit))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 ForEach(Array(house.stories.enumerated()),id:\.offset) { _,story in
                     let floor = ProjectLayoutRevision.Floor(id:story.rooms.first?.id ?? house.id,name:house.name,order:story.index,elevation:story.floorElevation,house:House(name:house.name,stories:[story]),sources:[])
                     NavigationLink(String(story.index)) { ElementCheckReviewView(floor:.constant(floor),allowsMeasurements:false) }

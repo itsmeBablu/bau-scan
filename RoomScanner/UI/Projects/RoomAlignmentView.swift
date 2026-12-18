@@ -101,6 +101,8 @@ struct RoomAlignmentView:View {
 struct FeatureSelectionPlan:View {
     let house:House
     @Binding var selected:[Point2D]
+    var maximumSelectionCount = 12
+    var allowsDrawingPositions = false
     @State private var viewport = FeatureSelectionViewport()
     @GestureState private var pinch:MagnifyGesture.Value?
     @GestureState private var translation = CGSize.zero
@@ -127,7 +129,11 @@ struct FeatureSelectionPlan:View {
                         var path = Path();path.move(to:map(room.transform.apply(wall.start)));path.addLine(to:map(room.transform.apply(wall.end)))
                         context.stroke(path,with:.color(.primary),lineWidth:1)
                     } }
-                    for point in points {
+                    if allowsDrawingPositions,selected.count == 2 {
+                        var cut = Path();cut.move(to:map(selected[0]));cut.addLine(to:map(selected[1]))
+                        context.stroke(cut,with:.color(.orange),style:.init(lineWidth:2,dash:[5,3]))
+                    }
+                    for point in (allowsDrawingPositions ? Array(Set(points+selected)) : points) {
                         let p = map(point)
                         context.fill(Path(ellipseIn:CGRect(x:p.x-6,y:p.y-6,width:12,height:12)),with:.color(selected.contains(point) ? .orange : .blue))
                     }
@@ -138,7 +144,10 @@ struct FeatureSelectionPlan:View {
                 }
                 .contentShape(Rectangle())
                 .gesture(SpatialTapGesture().onEnded { value in
-                    if let point = shown.pick(at:.init(x:value.location.x,y:value.location.y),points:points,bounds:bounds,size:size) { toggle(point) }
+                    let location = Point2D(x:value.location.x,y:value.location.y)
+                    let candidates = allowsDrawingPositions ? Array(Set(points+selected)) : points
+                    if let point = shown.pick(at:location,points:candidates,bounds:bounds,size:size) { toggle(point) }
+                    else if allowsDrawingPositions,let point = shown.planPoint(at:location,bounds:bounds,size:size) { toggle(point) }
                 })
                 .simultaneousGesture(DragGesture(minimumDistance:8)
                     .updating($translation) { value,state,_ in state = value.translation }
@@ -155,7 +164,7 @@ struct FeatureSelectionPlan:View {
                 .clipped()
                 .accessibilityRepresentation {
                     VStack {
-                        ForEach(Array(points.enumerated()),id: \.offset) { index,point in
+                        ForEach(Array((allowsDrawingPositions ? Array(Set(points+selected)) : points).enumerated()),id: \.offset) { index,point in
                             Button { toggle(point) } label: { Text("Corner or jamb \(index+1)") }
                                 .accessibilityAddTraits(selected.contains(point) ? .isSelected : [])
                         }
@@ -177,6 +186,6 @@ struct FeatureSelectionPlan:View {
     }
     private func toggle(_ point:Point2D) {
         if let index = selected.firstIndex(of:point) { selected.remove(at:index) }
-        else if selected.count < 12 { selected.append(point) }
+        else if selected.count < maximumSelectionCount { selected.append(point) }
     }
 }

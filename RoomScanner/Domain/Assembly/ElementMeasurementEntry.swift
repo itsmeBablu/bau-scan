@@ -2,6 +2,24 @@ import Foundation
 
 /// Entered values only. No saved scan value is promoted into field evidence.
 enum ElementMeasurementEntry {
+    struct Target:Equatable {
+        var quantity:ElementMeasurement.Quantity
+        var elementID:UUID?
+    }
+    /// A review route chooses a quantity, never borrows a host wall's identity
+    /// as an opening or converts a wall-height surrogate into a saved reading.
+    static func target(room:FloorPlan?,elementID:UUID?,quantity:ElementMeasurement.Quantity? = nil) -> Target {
+        let walls = room?.walls.filter {$0.id == elementID} ?? []
+        let openings = room?.openings.filter {$0.id == elementID} ?? []
+        let selected = quantity ?? (openings.count == 1 && walls.isEmpty ? .openingWidth : .wallLength)
+        let id:UUID?
+        switch selected {
+        case .clearCeilingHeight:id = nil
+        case .wallLength:id = walls.count == 1 && openings.isEmpty ? elementID : nil
+        case .openingWidth,.openingHeight,.sillHeight:id = openings.count == 1 && walls.isEmpty ? elementID : nil
+        }
+        return .init(quantity:selected,elementID:id)
+    }
     static func metres(_ text:String,inches:String = "",unit:MeasurementUnit,locale:Locale) -> Double? {
         func parse(_ text:String) -> Double? {
             let value = text.trimmingCharacters(in:.whitespacesAndNewlines)

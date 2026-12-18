@@ -3,8 +3,18 @@ import SwiftUI
 struct WallMeasurementEditor:View {
     @Binding var floor:ProjectLayoutRevision.Floor
     @State private var selected:UUID?
-    @State private var thickness = 0.24
-    @State private var clearLength = 1.0
+    @State private var thicknessText = ""
+    @State private var lengthText = ""
+    private var thickness: Double? {
+        guard let value = ElementMeasurementEntry.metres(thicknessText, unit: .meters, locale: locale),
+              (0.02..<2).contains(value) else { return nil }
+        return value
+    }
+    private var clearLength: Double? {
+        guard let value = ElementMeasurementEntry.metres(lengthText, unit: .meters, locale: locale),
+              value > 0, value < 1000 else { return nil }
+        return value
+    }
     @State private var error:String?
     @State private var reviews:[SharedWallEstimator.Evaluation] = []
     @State private var thicknessConflicts:[WallThicknessReview.Issue] = []
@@ -27,12 +37,12 @@ struct WallMeasurementEditor:View {
                     Text("Choose wall").tag(Optional<UUID>.none)
                     ForEach(walls) { wall in Text(wallTitle(wall)).tag(Optional(wall.id)) }
                 }
-                TextField("Thickness in metres",value:$thickness,format:.number)
-                Button("Save verified thickness and lock") { save() }.disabled(selected == nil || !thickness.isFinite || !(0.02...2).contains(thickness))
+                TextField("Thickness in metres",text:$thicknessText)
+                Button("Save verified thickness and lock") { save() }.disabled(selected == nil || thickness == nil)
             }
             Section("Clear wall length") {
-                TextField("Field length in metres",value:$clearLength,format:.number)
-                Button("Save field length and lock wall") { saveLength() }.disabled(selected == nil || !clearLength.isFinite || clearLength <= 0 || clearLength >= 1000)
+                TextField("Field length in metres",text:$lengthText)
+                Button("Save field length and lock wall") { saveLength() }.disabled(selected == nil || clearLength == nil)
                 Text("Use the wall selected above. The field value is retained separately; locking prevents automatic endpoint repairs. A discrepancy needs review and does not silently rescale the room.").font(.caption)
                 Toggle("Keep wall start fixed",isOn:$keepStart)
                 Button("Preview measured-length correction") {
@@ -104,6 +114,12 @@ struct WallMeasurementEditor:View {
                 }
             }
         }.navigationTitle("Wall measurements")
+            .onChange(of: selected) { _, _ in
+                thicknessText = ""
+                lengthText = ""
+                correction = nil
+            }
+            .onChange(of: keepStart) { _, _ in correction = nil }
             .onDisappear { reviewTask?.cancel();reviewTask = nil }
             .alert("Measurement conflict",isPresented:Binding(get:{error != nil},set:{if !$0 {error = nil}})) { Button("OK") { error = nil } } message:{Text(error ?? "")}
     }
@@ -127,16 +143,24 @@ struct WallMeasurementEditor:View {
         String(wall.id.uuidString.prefix(8))+" · "+String(format:"%.2f",wall.length)+" m"
     }
     private func saveLength() {
-        guard let selected else { return }
-        let field = FieldWallLength(wallID:selected,metres:clearLength)
-        guard (try? field.validate()) != nil else { return }
-        floor.fieldWallLengths = (floor.fieldWallLengths ?? []).filter {$0.wallID != selected}+[field]
+        guard let selected, let clearLength else { return }
+        do {
+            floor = try LayoutMeasurementResolution.recordingLength(.init(wallID: selected, metres: clearLength), in: floor)
+            correction = nil
+            lengthText = ""
+        } catch {
+            self.error = AppLanguage.text("Review or remove the existing wall length before changing it.", locale: locale)
+        }
     }
     private func save() {
-        guard let selected else { return }
+        guard let selected, let thickness else { return }
         let roomIDs = floor.house.allRooms.filter { $0.walls.contains { $0.id == selected } }.map(\.id)
+        guard !roomIDs.isEmpty else { return }
         let value = SharedWallMeasurement(roomIDs:roomIDs,wallIDs:[selected],thickness:thickness,spread:nil,source:.manuallyVerified,locked:true)
-        do { floor = try LayoutMeasurementResolution.merging(value,into:floor) }
+        do {
+            floor = try LayoutMeasurementResolution.merging(value,into:floor)
+            thicknessText = ""
+        }
         catch { self.error = AppLanguage.text("This value conflicts with a locked thickness. Review or remove the existing measurement before replacing it.") }
     }
 }

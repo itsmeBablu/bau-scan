@@ -170,7 +170,7 @@ struct HouseDetailView: View {
                     ViewerView(house: shown(house), evidenceHouse: self.house ?? house, state: viewerState, radiators: radiators,photoPackageURL:store.packageURL(for:currentRecord))
                     ViewerControls(state: viewerState, usdzURL: HousePackage.usdzURL(in: store.packageURL(for: currentRecord)),onVoiceNote: { showingVoiceNotes = true })
                 }
-            case .measures: HouseMeasuresView(house: shown(house),onRename: { room in
+            case .measures: HouseMeasuresView(house: shown(house), reveals: acceptedLayout == nil && store.latestRevealSummary?.captureID == currentRecord.id ? store.latestRevealSummary : nil, originalPackage: acceptedLayout == nil && observedRecovery?.applied != true ? store.packageURL(for: currentRecord) : nil, onRename: { room in
                 newRoomName = room.name; roomToRename = room
             })
             case .photos:
@@ -262,6 +262,9 @@ struct HouseDetailView: View {
 /// House measurements: overall totals followed by a section per story and room.
 struct HouseMeasuresView: View {
     let house: House
+    var reveals: OpeningRevealReview.Summary? = nil
+    var originalPackage: URL? = nil
+    @State private var review: NativeWallFaceReview.Capture?
     var onRename: ((FloorPlan) -> Void)? = nil
     @AppStorage("measurementUnit") private var appUnit: MeasurementUnit = .both
     @Environment(\.projectPreferences) private var projectPreferences
@@ -270,11 +273,13 @@ struct HouseMeasuresView: View {
 
     var body: some View {
         let hm = HouseMeasurements(house: house)
+        let check = review.map { NativeWallFaceReview.reconciled($0, for: house, reveals: reveals) }
         List {
             // House area is the union of rooms on the same story: it is smaller
             // than the sum of rooms below because adjoining rooms share walls.
             // Explanatory note clarifies the difference between union and arithmetic sum.
             Section("measures.summary") {
+                Text("Walls show length × height. Doors and windows show width × height. Verify critical dimensions with a laser or tape.").font(.footnote).foregroundStyle(.secondary)
                 row(Text("house.area"), MeasurementFormat.squareMeters(hm.floorArea))
                 row(Text("house.rooms"), "\(hm.roomCount)")
                 row(Text("house.stories"), "\(hm.storyCount)")
@@ -299,11 +304,27 @@ struct HouseMeasuresView: View {
                             row(Text(RoomNaming.displayName(room.name,label:room.label,locale:locale)), "\(areaText) · \(MeasurementFormat.length(m.perimeter, unit:unit,locale:locale))")
                         }
                         ForEach(Array(m.walls.enumerated()),id:\.element.id) { index,wall in
-                            WallMeasurementValueRow(index:index+1,wall:wall,unit:unit)
+                            WallMeasurementValueRow(index:index+1,wall:wall,unit:unit,reviewThickness:check?.estimates[wall.id],patch:reveals?.patch(for:wall.id,in:room))
+                            if check?.conflicts.contains(wall.id) == true {
+                                Label("Face readings disagree. Verify with a tape.", systemImage: "exclamationmark.triangle")
+                                    .font(.caption).foregroundStyle(DS.ColorToken.warning.color)
+                            }
+                        }
+                        ForEach(m.openings) { opening in
+                            OpeningMeasurementValueRow(opening: opening, room: room, unit: unit, reveal: reveals?.value(for: opening.id, in: room))
                         }
                     }
                 }
             }
+        }
+        .task(id: originalPackage) {
+            review = nil
+            guard let url = originalPackage else { return }
+            let result = await Task.detached(priority: .utility) { () -> NativeWallFaceReview.Capture? in
+                guard let original = try? HousePackage.readStructure(from: url) else { return nil }
+                return try? NativeWallFaceReview.review(originalSharedFrame: original)
+            }.value
+            if !Task.isCancelled { review = result }
         }
     }
 
